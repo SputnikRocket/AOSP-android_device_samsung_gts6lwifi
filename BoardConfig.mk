@@ -77,7 +77,7 @@ endif
 BOARD_BOOTIMAGE_PARTITION_SIZE := 67108864
 BOARD_DTBOIMG_PARTITION_SIZE := 10485760
 
-# At most 511 bytes in all, with what the kernel CI or a test adds: the
+# At most 511 bytes in all, with what a diagnostic build adds: the
 # bootloader ignores the header's extra_cmdline, where mkbootimg puts the
 # rest of a longer line
 BOARD_KERNEL_CMDLINE := \

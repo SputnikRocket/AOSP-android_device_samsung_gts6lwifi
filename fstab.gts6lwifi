@@ -2,8 +2,8 @@
 #
 # The stock partition layout, without dynamic partitions. cache, unused by
 # AOSP, is the metadata partition. userdata is f2fs, with ext4 as the
-# fallback (format it in TWRP before the first boot: stock data is
-# encrypted with keys AOSP does not have).
+# fallback. Both have to be blank on the first boot, for Android to format
+# them (see README.md): stock data is encrypted with keys AOSP does not have.
 #
 #<src>                                             <mnt_point>          <type> <mnt_flags and options>                                                                                <fs_mgr_flags>
 /dev/block/by-name/system                          /system              erofs  ro                                                                                                     wait,first_stage_mount
