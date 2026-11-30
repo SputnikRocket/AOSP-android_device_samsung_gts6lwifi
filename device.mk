@@ -43,7 +43,12 @@ PRODUCT_OTA_ENFORCE_VINTF_KERNEL_REQUIREMENTS := false
 
 PRODUCT_CHARACTERISTICS := tablet
 PRODUCT_AAPT_PREF_CONFIG := xhdpi
-DEVICE_PACKAGE_OVERLAYS := $(LOCAL_PATH)/overlay
+
+# Everything for this hardware is on the vendor partition, so that a generic
+# system image (GSI) runs on it too: the framework's settings come from a
+# vendor overlay, not from overlays built into the system's framework.
+PRODUCT_PACKAGES += \
+    FrameworkOverlayGts6lwifi
 
 PRODUCT_SOONG_NAMESPACES += \
     device/samsung/gts6lwifi \
@@ -261,7 +266,7 @@ PRODUCT_COPY_FILES += \
 # server), and the class of device: networking, capturing and object
 # transfer services, computer, tablet. No LE Audio: the controller and the
 # audio HAL have no support for it.
-PRODUCT_PRODUCT_PROPERTIES += \
+PRODUCT_VENDOR_PROPERTIES += \
     bluetooth.device.class_of_device=26,1,28 \
     bluetooth.profile.a2dp.source.enabled=true \
     bluetooth.profile.asha.central.enabled=true \
@@ -281,8 +286,7 @@ PRODUCT_PRODUCT_PROPERTIES += \
     bluetooth.profile.ccp.server.enabled=false \
     bluetooth.profile.csip.set_coordinator.enabled=false \
     bluetooth.profile.hap.client.enabled=false \
-    bluetooth.profile.vcp.controller.enabled=false \
-    persist.bluetooth.a2dp_aac.vbr_supported=true
+    bluetooth.profile.vcp.controller.enabled=false
 
 DEVICE_MANIFEST_FILE := $(LOCAL_PATH)/manifest.xml
 

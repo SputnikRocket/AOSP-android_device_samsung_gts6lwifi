@@ -15,10 +15,12 @@
      limitations under the License.
 -->
 
-<!-- Framework resource overrides for the Wi-Fi only SM-T860 -->
 <resources>
+    <!-- Wi-Fi only: no voice calls or SMS -->
     <bool name="config_voice_capable">false</bool>
     <bool name="config_sms_capable">false</bool>
+
+    <!-- No navigation keys -->
     <bool name="config_showNavigationBar">true</bool>
 
     <!-- The panel is natively landscape (2560x1600) -->
