@@ -256,6 +256,34 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.bluetooth.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.bluetooth.xml \
     frameworks/native/data/etc/android.hardware.bluetooth_le.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.bluetooth_le.xml
 
+# The Bluetooth profiles, which the stack only enables when told to (db845c's
+# set, less the ones that need a SIM or telephony: SIM access and the message
+# server), and the class of device: networking, capturing and object
+# transfer services, computer, tablet. No LE Audio: the controller and the
+# audio HAL have no support for it.
+PRODUCT_PRODUCT_PROPERTIES += \
+    bluetooth.device.class_of_device=26,1,28 \
+    bluetooth.profile.a2dp.source.enabled=true \
+    bluetooth.profile.asha.central.enabled=true \
+    bluetooth.profile.avrcp.target.enabled=true \
+    bluetooth.profile.gatt.enabled=true \
+    bluetooth.profile.hfp.ag.enabled=true \
+    bluetooth.profile.hid.device.enabled=true \
+    bluetooth.profile.hid.host.enabled=true \
+    bluetooth.profile.mcp.server.enabled=true \
+    bluetooth.profile.opp.enabled=true \
+    bluetooth.profile.pan.nap.enabled=true \
+    bluetooth.profile.pan.panu.enabled=true \
+    bluetooth.profile.pbap.server.enabled=true \
+    bluetooth.profile.bap.broadcast.assist.enabled=false \
+    bluetooth.profile.bap.unicast.client.enabled=false \
+    bluetooth.profile.bas.client.enabled=false \
+    bluetooth.profile.ccp.server.enabled=false \
+    bluetooth.profile.csip.set_coordinator.enabled=false \
+    bluetooth.profile.hap.client.enabled=false \
+    bluetooth.profile.vcp.controller.enabled=false \
+    persist.bluetooth.a2dp_aac.vbr_supported=true
+
 DEVICE_MANIFEST_FILE := $(LOCAL_PATH)/manifest.xml
 
 # adb asks to trust a computer on the screen, which may not work yet. Keys
