@@ -230,6 +230,7 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     hostapd \
     libwpa_client \
+    WifiOverlayGts6lwifi \
     wpa_supplicant \
     wpa_supplicant.conf
 
