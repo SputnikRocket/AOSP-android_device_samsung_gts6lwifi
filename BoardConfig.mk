@@ -82,7 +82,7 @@ BOARD_DTBOIMG_PARTITION_SIZE := 10485760
 # rest of a longer line
 BOARD_KERNEL_CMDLINE := \
     androidboot.hardware=gts6lwifi \
-    androidboot.boot_devices=soc/1d84000.ufshc \
+    androidboot.boot_devices=soc@0/1d84000.ufshc \
     androidboot.usbcontroller=a600000.usb \
     androidboot.memcg=1 \
     androidboot.verifiedbootstate=orange \
@@ -95,6 +95,10 @@ BOARD_KERNEL_CMDLINE := \
     fbcon=font:TER16x32
 # Samsung keeps a RAM log the bootloader copies to the debug partition
 BOARD_KERNEL_CMDLINE += sec_log=0x200000@0xC1600000
+# The bootloader only acts on a restart reason ("reboot recovery", "reboot
+# bootloader") after a warm reset: PSCI SYSTEM_RESET2, not mainline's cold
+# SYSTEM_RESET
+BOARD_KERNEL_CMDLINE += reboot=warm
 # Bring-up: SELinux denials are logged, not enforced (userdebug and eng only)
 BOARD_KERNEL_CMDLINE += androidboot.selinux=permissive
 
