@@ -3,27 +3,28 @@
 AOSP device configuration (`device/samsung/gts6lwifi`) for Android 17
 (`android17-release`). It runs on the
 [android-mainline kernel port](https://github.com/SputnikRocket/linux-android-gts6lwifi)
-with mainline graphics: Mesa freedreno (GL) and turnip (Vulkan), drm_hwcomposer
-and minigbm. That is how AOSP's own Qualcomm board, db845c
+with mainline graphics: Mesa freedreno (GL) and turnip (Vulkan),
+drm_hwcomposer and minigbm. That is how AOSP's own Qualcomm board, db845c
 (`device/linaro/dragonboard`), runs android-mainline, and this tree reuses
-its graphics configuration and its Qualcomm userspace helpers.
+its graphics configuration, its Qualcomm userspace helpers and their
+SELinux policy.
 
-**Status: bring-up.** It builds, and the tablet boots to the lock screen,
-with SurfaceFlinger rendering through Mesa. SELinux is permissive
-(`androidboot.selinux=permissive`) and still logs many denials. During
-bring-up the tablet sometimes restarted by itself after a few minutes; that
-has not been looked into yet.
+Everything for this hardware is on the vendor partition (see [GSI](#gsi)).
+
+## Status
+
+**Bring-up.** The tablet boots Android 17. SELinux is permissive
+(`androidboot.selinux=permissive`) and still logs denials.
 
 | Area | State |
 | --- | --- |
-| Boot, storage (UFS, microSD) | Kernel side works (tested with the stock Android 12 system and vendor) |
-| USB (adb) | Works; see [Building](#building) for adb without the screen |
+| Storage (UFS, microSD), USB (adb, MTP) | Work; see [Installing](#installing) for adb without the screen |
 | Display (AMSA05RB06, dual DSI, command mode) | Works, through drm_hwcomposer, which also sets the brightness (the panel's `/sys/class/backlight` device) |
-| GPU (Adreno 640) | Works for SurfaceFlinger: Mesa from the Linaro vendor package; the zap shader comes from the device's firmware partition |
-| Touchscreen | Works, from kernel run 43 (earlier kernels report it rotated) |
+| GPU (Adreno 640) | Works: Mesa from the Linaro vendor package; the zap shader comes from the device's firmware partition |
+| Touchscreen | Works |
+| Wi-Fi (WCN3998, ath10k) | Station, hotspot (2.4 GHz) and Wi-Fi Direct work, through wpa_supplicant and hostapd over nl80211, without a vendor Wi-Fi HAL (as on db845c). See [Known issues](#known-issues) for 5 GHz |
+| Bluetooth (WCN3998, hci_qca) | Works, A2DP included: the default Bluetooth HAL over the kernel's HCI user channel, with an address set at boot. The fix for Bluetooth at boot (kernel run 67 on) still has to be tested |
 | KeyMint, Gatekeeper | Software implementations: the mainline kernel has no Qualcomm TEE (qseecom) driver |
-| Wi-Fi (WCN3998, ath10k), hotspot, Wi-Fi Direct | Being brought up: wpa_supplicant and hostapd over nl80211, no vendor Wi-Fi HAL (as on db845c). The WLAN firmware runs on the modem DSP; not tested yet |
-| Bluetooth (WCN3998, hci_qca) | Being brought up: the default Bluetooth HAL over the kernel's HCI user channel, an address set at boot; A2DP through the audio HAL's Bluetooth module; not tested yet |
 | Audio, sensors, cameras, battery | Not yet (the health HAL reports a full battery) |
 
 ## Partitions
@@ -33,13 +34,14 @@ keeps the stock layout:
 
 | Partition | Contents |
 | --- | --- |
-| `boot` | Kernel (`Image-dtb`: the DTB appended, as the bootloader wants it) and AOSP's first stage ramdisk, boot image header v1 |
-| `dtbo` | A placeholder overlay from the kernel build (the bootloader requires a valid one) |
+| `boot` | Kernel (`Image-dtb`: the DTBs appended, as the bootloader wants them) and AOSP's first stage ramdisk, boot image header v1 |
+| `dtbo` | The kernel's overlay (the bootloader requires one that applies) |
 | `system` | erofs: system, with system_ext and product inside |
-| `vendor` | erofs |
-| `cache` | `/metadata` (ext4, formatted on first boot) |
-| `userdata` | `/data` (f2fs or ext4) |
+| `vendor` | erofs, with the kernel modules |
+| `cache` | `/metadata` (ext4, formatted on the first boot) |
+| `userdata` | `/data` (f2fs, or ext4) |
 | `apnhlos` | The stock firmware partition, mounted read-only at `/mnt/vendor/apnhlos` |
+| `modem`, `modemst1`, `modemst2`, `fsg`, `fsc` | The modem's firmware and file system, read only (rmtfs `-r`): never written |
 | `vbmeta` | Must be one with verification disabled |
 
 `system.img` and `vendor.img` are sized to their contents and written raw,
@@ -69,28 +71,27 @@ and 64 GB of RAM.
    ./device/linaro/dragonboard/fetch-vendor-package.sh
    ```
 
-3. Get the kernel. From the
-   [kernel's Actions](https://github.com/SputnikRocket/linux-android-gts6lwifi/actions),
-   take a build of the plain variant (no `usbcon`, `reboot` or `drmdebug`
-   suffix: the USB console variant takes the USB port for itself), run 42
-   or later: earlier kernels leave the panel dark. Put its
-   `Image-dtb` (from the `gts6lwifi-mainline-kernel-N` artifact) and
-   `dtbo.img` (from `gts6lwifi-mainline-boot-img-N`) in
-   `device/samsung/gts6lwifi-kernel/`, and, from run 65 on, the Wi-Fi
-   stack's modules (and from run 67 on, Bluetooth's: `btqca` and
-   `hci_uart`), from `gts6lwifi-mainline-modules-N` of the same run, in its
-   `modules/` directory:
+3. Get the kernel. From one run of the
+   [kernel's CI](https://github.com/SputnikRocket/linux-android-gts6lwifi/actions)
+   (run 68 or later, without the `-diag` suffix), put `Image-dtb` and
+   `dtbo.img`, from `gts6lwifi-mainline-kernel-<run>`, in
+   `device/samsung/gts6lwifi-kernel/`, and the modules this device loads,
+   from `gts6lwifi-mainline-modules-<run>` of the **same run**, in its
+   `modules/` directory. The modules only load into the kernel they were
+   built with.
 
    ```bash
    mkdir -p device/samsung/gts6lwifi-kernel/modules /tmp/gts6lwifi-modules
    tar -xzf modules-*.tar.gz -C /tmp/gts6lwifi-modules
-   for m in libarc4 cfg80211 mac80211 ath ath10k_core ath10k_snoc btqca hci_uart; do
+   for m in qcom_pil_info qcom_common qcom_q6v5 qcom_q6v5_pas libarc4 cfg80211 mac80211 ath ath10k_core ath10k_snoc btqca hci_uart; do
      find /tmp/gts6lwifi-modules -name "$m.ko" -exec cp {} device/samsung/gts6lwifi-kernel/modules/ \;
    done
    ```
 
-   The modules only load into the kernel they were built with. To use
-   another directory, set `TARGET_KERNEL_DIR`.
+   They are the drivers that load firmware from `/vendor` (see
+   [How it starts](#how-it-starts)); `BoardConfig.mk` lists them, and the
+   build warns if one is missing. To use another directory, set
+   `TARGET_KERNEL_DIR`.
 
 4. Copy Samsung's firmware for the modem (which runs the WLAN firmware),
    Wi-Fi and Bluetooth from the tablet's own stock partitions; it can't be
@@ -112,14 +113,14 @@ and 64 GB of RAM.
 
    It writes `vendor/samsung/gts6lwifi` (see
    [proprietary-files.txt](proprietary-files.txt)), about 90 MB. Without it
-   the build warns and has no Wi-Fi.
+   the build warns, and has no modem, Wi-Fi or Bluetooth.
 
 5. Let adb in without the screen: adb asks to trust a computer on the
-   tablet's screen, which may not work yet. Put the `adbkey.pub` of each
-   computer you will use (on Windows `%UserProfile%\.android\adbkey.pub`,
-   elsewhere `~/.android/adbkey.pub`) into
-   `device/samsung/gts6lwifi-local/adb_keys`, one per line; the build trusts
-   them (`PRODUCT_ADB_KEYS`). That directory is not part of this repository.
+   tablet's screen. Put the `adbkey.pub` of each computer you will use (on
+   Windows `%UserProfile%\.android\adbkey.pub`, elsewhere
+   `~/.android/adbkey.pub`) into `device/samsung/gts6lwifi-local/adb_keys`,
+   one per line; the build trusts them (`PRODUCT_ADB_KEYS`). That directory
+   is not part of this repository.
 
 6. Build:
 
@@ -143,11 +144,21 @@ and 64 GB of RAM.
 
 ## Installing
 
-From TWRP, with a vbmeta that disables verification already flashed:
+The bootloader must be unlocked (OEM unlock), and `vbmeta` must have
+verification disabled: with it on, the bootloader hands the kernel a verity
+table only Samsung's kernel understands. Make one with AOSP's `avbtool`,
+and write it to `vbmeta` once, as the images below (add `vbmeta` to the
+list in step 2):
 
-1. Samsung's own boot images end with a `SEANDROIDENFORCE` trailer, which
-   the kernel's CI adds too; AOSP's `mkbootimg` does not. Add it to be safe
-   (the bootloader ignores what follows the image, apart from this):
+```bash
+avbtool make_vbmeta_image --flags 2 --padding_size 4096 --output vbmeta.img
+```
+
+Then, from TWRP:
+
+1. Samsung's own boot images end with a `SEANDROIDENFORCE` trailer; AOSP's
+   `mkbootimg` doesn't write one. Add it to be safe (the bootloader ignores
+   what follows the image, apart from this):
 
    ```bash
    printf SEANDROIDENFORCE >> out/target/product/gts6lwifi/boot.img
@@ -184,21 +195,90 @@ From TWRP, with a vbmeta that disables verification already flashed:
 4. Reboot. The first boot takes longer: it formats `/metadata` and `/data`.
    To go back to stock, flash the stock firmware with Odin.
 
+A new kernel needs a new `boot.img` and `dtbo.img`, and a new `vendor.img`
+for its modules: build again with the files from the new run.
+
+## How it starts
+
+* **First stage** (the ramdisk) mounts `system`, `vendor` and `/metadata`,
+  by `/dev/block/by-name` (the kernel command line names the boot device,
+  `soc@0/1d84000.ufshc`).
+* **`on fs`** mounts the rest of the fstab, the firmware partition
+  (`apnhlos`) included. `/vendor/firmware/qcom/sm8150/samsung/gts6lwifi`
+  is a link to its `image/` directory.
+* **`on post-fs`** loads the kernel modules, the drivers that load firmware
+  from `/vendor/firmware` (`firmware_class.path`) when they probe; built
+  in, they would probe before it is mounted:
+  * `qcom_q6v5_pas`, the remote processors' loader, which starts the ADSP,
+    CDSP and SLPI at once;
+  * the Wi-Fi stack: cfg80211 reads `regulatory.db` as it loads, ath10k
+    its firmware description and board data;
+  * `hci_uart`: hci_qca loads the Bluetooth firmware on its first setup.
+* **`on post-fs-data`** starts rmtfs, which serves the modem its file
+  system (read-only) and starts it, and tqftpserv, which serves the modem
+  its configuration and the WLAN firmware. The modem then starts the WLAN
+  firmware, and ath10k brings `wlan0` up.
+* At boot, `set_bdaddr.sh` gives the Bluetooth controller, which has no
+  address of its own, a random static address derived from the serial
+  number: the same at every boot.
+* The kernel command line has `reboot=warm`: the bootloader acts on a
+  restart reason (recovery, bootloader) only after a warm reset.
+
 ## Firmware
 
-| File | From |
+| File under `/vendor/firmware` | From |
 | --- | --- |
-| `qcom/a630_sqe.fw`, `qcom/a640_gmu.bin` | linux-firmware, in [`firmware/`](firmware) (with its license) |
-| `qcom/sm8150/samsung/gts6lwifi/*` | The device's own firmware partition: a link to `/mnt/vendor/apnhlos/image` |
+| `qcom/a630_sqe.fw`, `qcom/a640_gmu.bin` | linux-firmware, in [`firmware/`](firmware) (with its license): the GPU's |
+| `qcom/sm8150/samsung/gts6lwifi/*` | The device's firmware partition: a link to `/mnt/vendor/apnhlos/image`. The ADSP, CDSP and SLPI firmware and the GPU's zap shader (`a640_zap.mdt`, `.b00` to `.b02`), signed for the device |
+| `qcom/sm8150/samsung/gts6lwifi-modem/*` | The modem's firmware, from the stock `modem` partition's `image/`, and `wlanmdsp.mbn`, the WLAN firmware the modem runs, from the stock vendor partition: the modem fetches it through tqftpserv, which only looks next to the modem's firmware (`extract-files.sh`) |
 | `ath10k/WCN3990/hw1.0/firmware-5.bin` | linux-firmware, in [`firmware/`](firmware) (with its license): ath10k's description of the WLAN firmware |
-| `qcom/sm8150/samsung/gts6lwifi-modem/*` | The modem's firmware, from the stock `modem` partition's `image/` (`extract-files.sh`), and `wlanmdsp.mbn`, the WLAN firmware it runs, from the stock vendor partition: the modem fetches that through tqftpserv, which only looks next to the modem firmware |
-| `ath10k/WCN3990/hw1.0/board.bin`, `qca/crbtfw21.tlv`, `qca/crnv21.bin` | Samsung's, from the stock vendor partition (`extract-files.sh`): the WLAN board data, the Bluetooth firmware and its NVM |
+| `ath10k/WCN3990/hw1.0/board.bin` | Samsung's `bdwlan.bin`, from the stock vendor partition (`extract-files.sh`): the board's WLAN RF data, for which linux-firmware's `board-2.bin` has no entry |
+| `qca/crbtfw21.tlv`, `qca/crnv21.bin` | Samsung's, from the stock vendor partition (`extract-files.sh`): the Bluetooth firmware and its NVM |
 | `regulatory.db` | [wireless-regdb](https://git.kernel.org/pub/scm/linux/kernel/git/wens/wireless-regdb.git), in [`firmware/`](firmware) (with its license): the regulatory database for cfg80211 |
 
-The kernel loads all of them from `firmware_class.path=/vendor/firmware`. The
-remote processors start before `/mnt/vendor/apnhlos` is mounted, so
-`init.gts6lwifi.rc` starts them again once it is.
+## GSI
 
-The GPU zap shader is signed for the device, so it comes from the device
-too: `a640_zap.mdt` and `a640_zap.b00` to `.b02` are in the firmware
-partition's `image/` directory, next to the remote processor firmware.
+Everything for this hardware is on the vendor partition, so that a generic
+system image can replace `system`:
+
+* the HALs: drm_hwcomposer and minigbm, Mesa (EGL, GLES, Vulkan), the
+  default audio and Bluetooth HALs, KeyMint and Gatekeeper (software),
+  health, power and thermal;
+* wpa_supplicant and hostapd, rmtfs, tqftpserv, the firmware and the kernel
+  modules;
+* the init scripts, the fstab, ueventd's rules and the SELinux policy
+  (Treble compliant: no `coredomain`, no labels on system files);
+* the framework's and the Wi-Fi service's settings, as runtime resource
+  overlays on `/vendor/overlay`, and the properties (display density,
+  graphics, Wi-Fi interfaces, Bluetooth profiles) in `vendor/build.prop`.
+
+A GSI has not been tried on the tablet yet. It has to fit the 6.1 GiB
+`system` partition and be written raw, as `system.img` above.
+
+## Known issues
+
+* **5 GHz disconnect**: the WLAN firmware crashes every time the station
+  leaves a 5 GHz access point; ath10k restarts it, and Wi-Fi comes back.
+  The kernel's README has the details and the switches that test it.
+* **5 GHz hotspot**: Android sets the access point's country through a
+  vendor Wi-Fi HAL, which this device doesn't have; the hotspot works on
+  2.4 GHz.
+* **Modem restarts**: at some boots the modem restarts every 40 s, until
+  ath10k has finished its handshake with the WLAN firmware.
+* **Bluetooth** can't wake the tablet from suspend: the UART's wakeup
+  interrupt kept Bluetooth from starting at boot.
+* No audio, sensors, cameras, S Pen or battery readings: no drivers yet.
+
+## Diagnostic builds
+
+For a kernel that doesn't boot: run the kernel's CI with `diagnostics`, and
+add the boot diagnostics' options to `BOARD_KERNEL_CMDLINE` (at most 511
+bytes in all):
+
+```
+gts6lwifi_diag.save_every=15 gts6lwifi_diag.reboot_after=60
+```
+
+The kernel then saves its log to the `debug` partition every 15 s, and
+restarts into TWRP 60 s into the boot, where the log can be read; the
+kernel's README says how.
