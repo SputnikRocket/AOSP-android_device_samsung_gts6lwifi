@@ -45,12 +45,20 @@ BOARD_MKBOOTIMG_ARGS := \
     --board SRPSD11A005
 BOARD_PREBUILT_DTBOIMAGE := $(TARGET_KERNEL_DIR)/dtbo.img
 
-# The WCN3998's kernel modules, from the same kernel CI run as Image-dtb, in
-# $(TARGET_KERNEL_DIR)/modules: the Wi-Fi stack (cfg80211, mac80211, ath10k
-# and what they need) and Bluetooth's UART driver (hci_uart, with btqca).
-# init.gts6lwifi.rc loads them once /vendor is mounted, so that cfg80211
-# finds its regulatory database and hci_qca the controller's firmware there.
+# The kernel modules, from the same kernel CI run as Image-dtb, in
+# $(TARGET_KERNEL_DIR)/modules: the drivers that load firmware from /vendor
+# when they probe. init.gts6lwifi.rc loads them once /vendor is mounted.
+#  - the remote processors' loader (qcom_q6v5_pas and what it needs): the
+#    ADSP, CDSP, SLPI and modem firmware
+#  - the Wi-Fi stack (cfg80211, mac80211, ath10k and what they need): the
+#    regulatory database, the WLAN firmware's description and board data
+#  - Bluetooth's UART driver (hci_uart, with btqca): the controller's
+#    firmware and NVM
 GTS6LWIFI_KERNEL_MODULES := \
+    qcom_pil_info.ko \
+    qcom_common.ko \
+    qcom_q6v5.ko \
+    qcom_q6v5_pas.ko \
     libarc4.ko \
     cfg80211.ko \
     mac80211.ko \
@@ -64,7 +72,7 @@ BOARD_VENDOR_KERNEL_MODULES := \
 # The kernel CI strips them already; stripping again drops their signatures
 BOARD_DO_NOT_STRIP_VENDOR_MODULES := true
 ifneq ($(words $(BOARD_VENDOR_KERNEL_MODULES)),$(words $(GTS6LWIFI_KERNEL_MODULES)))
-  $(warning Missing kernel modules in $(TARGET_KERNEL_DIR)/modules (no Wi-Fi or Bluetooth): see device/samsung/gts6lwifi/README.md)
+  $(warning Missing kernel modules in $(TARGET_KERNEL_DIR)/modules (no remote processors, Wi-Fi or Bluetooth): see device/samsung/gts6lwifi/README.md)
 endif
 BOARD_BOOTIMAGE_PARTITION_SIZE := 67108864
 BOARD_DTBOIMG_PARTITION_SIZE := 10485760

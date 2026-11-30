@@ -33,19 +33,17 @@ on early-fs
 on fs
     mount_all /vendor/etc/fstab.${ro.hardware} --early
 
-    # The remote processors started (and failed) before their firmware was
-    # mounted: start them now, all but the modem, which rmtfs starts
-    start gts6lwifi_rproc
-
 on post-fs
     # RLIMIT_MEMLOCK to 64 MiB
     setrlimit 8 67108864 67108864
 
-    # The Wi-Fi stack (cfg80211, mac80211, ath10k) and Bluetooth's UART
-    # driver (hci_uart): as modules, so that cfg80211 reads
-    # /vendor/firmware/regulatory.db as it loads, and hci_qca finds the
-    # controller's firmware (/vendor/firmware/qca) on its first setup
-    exec u:r:vendor_modprobe:s0 -- /vendor/bin/modprobe -a -d /vendor/lib/modules ath10k_snoc hci_uart
+    # The drivers that load firmware from /vendor/firmware when they probe,
+    # now that it is mounted, with the firmware partition linked into it:
+    # the remote processors' loader (which starts the ADSP, CDSP and SLPI;
+    # rmtfs starts the modem), the Wi-Fi stack (cfg80211 reads
+    # regulatory.db as it loads) and Bluetooth's UART driver (hci_qca loads
+    # the controller's firmware on its first setup)
+    exec u:r:vendor_modprobe:s0 -- /vendor/bin/modprobe -a -d /vendor/lib/modules qcom_q6v5_pas ath10k_snoc hci_uart
 
 on late-fs
     mount_all /vendor/etc/fstab.${ro.hardware} --late
@@ -85,12 +83,6 @@ on sys-boot-completed-set && property:persist.sys.zram_enabled=1
 
 on shutdown
     stop rmtfs
-
-service gts6lwifi_rproc /vendor/bin/init.gts6lwifi.rproc.sh
-    user root
-    group system
-    disabled
-    oneshot
 
 # -s: rmtfs starts the modem (and the WLAN firmware with it) once it serves
 # the modem's file system
