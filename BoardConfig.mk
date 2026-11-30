@@ -133,8 +133,9 @@ BOARD_USE_CUSTOMIZED_MESA := true
 
 #
 # Wi-Fi: the WCN3998's WLAN, on the upstream ath10k_snoc driver, through
-# nl80211. No vendor library (wpa_supplicant and hostapd then build their
-# stub) and no vendor Wi-Fi HAL, as on db845c.
+# nl80211. No vendor library for wpa_supplicant and hostapd (they then build
+# their stub). With BOARD_WLAN_DEVICE unset, AOSP's Wi-Fi HAL links no vendor
+# library either, and loads this device's (wifi/hal) instead.
 #
 WPA_SUPPLICANT_VERSION := VER_0_8_X
 BOARD_WPA_SUPPLICANT_DRIVER := NL80211

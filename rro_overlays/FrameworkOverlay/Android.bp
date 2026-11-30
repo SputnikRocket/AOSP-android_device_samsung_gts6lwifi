@@ -14,6 +14,10 @@
 // limitations under the License.
 //
 
+package {
+    default_applicable_licenses: ["device_samsung_gts6lwifi_license"],
+}
+
 // The framework's settings for the SM-T860, from /vendor so that they also
 // apply under a generic system image
 runtime_resource_overlay {

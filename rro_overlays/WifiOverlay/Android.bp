@@ -14,6 +14,10 @@
 // limitations under the License.
 //
 
+package {
+    default_applicable_licenses: ["device_samsung_gts6lwifi_license"],
+}
+
 // The Wi-Fi service's settings for the WCN3998 (ath10k)
 runtime_resource_overlay {
     name: "WifiOverlayGts6lwifi",

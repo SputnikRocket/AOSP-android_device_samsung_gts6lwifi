@@ -1,0 +1,443 @@
+/*
+ * Copyright (C) 2026 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/*
+ * The Wi-Fi HAL's vendor library (its "legacy HAL") for the WCN3998 on the
+ * upstream ath10k driver. AOSP's Wi-Fi HAL (android.hardware.wifi-service)
+ * loads it from /vendor/etc/wifi/vendor_hals/gts6lwifi.xml.
+ *
+ * Samsung's stock Wi-Fi HAL is the same AOSP service with Qualcomm's library,
+ * which drives the downstream qca_cld3 driver through Qualcomm's own nl80211
+ * vendor commands. ath10k has none of those: this library uses standard
+ * nl80211 (through cfg80211, as any upstream driver) for what Android needs
+ * from a vendor HAL:
+ *
+ *  - the wireless interfaces, and waiting for the driver's (the WLAN firmware
+ *    starts on the modem, some time into the boot);
+ *  - the country code, which Android sets through the HAL before it starts
+ *    an access point on 5 GHz;
+ *  - the feature set, from the driver's capabilities;
+ *  - the driver and firmware versions, for bug reports.
+ *
+ * The rest is left to the HAL's stubs (WIFI_ERROR_NOT_SUPPORTED): Android
+ * then uses wpa_supplicant, hostapd and wificond, as it does with no HAL.
+ */
+
+#define LOG_TAG "WifiHalGts6lwifi"
+
+#include <dirent.h>
+#include <errno.h>
+#include <linux/ethtool.h>
+#include <linux/nl80211.h>
+#include <linux/sockios.h>
+#include <net/if.h>
+#include <poll.h>
+#include <string.h>
+#include <sys/eventfd.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include <chrono>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <cutils/properties.h>
+#include <log/log.h>
+#include <netlink/attr.h>
+#include <netlink/genl/ctrl.h>
+#include <netlink/genl/genl.h>
+#include <netlink/msg.h>
+#include <netlink/netlink.h>
+
+#include <hardware_legacy/wifi_hal.h>
+
+struct wifi_interface_info {
+    std::string name;
+};
+
+struct wifi_info {
+    std::mutex lock;
+    int stop_fd = -1;  // the event loop runs until this is written to
+    // By name, for the whole life of the process, so that handles stay valid
+    std::map<std::string, std::unique_ptr<wifi_interface_info>> ifaces;
+    std::vector<wifi_interface_handle> handles;  // what wifi_get_ifaces() returns
+};
+
+namespace {
+
+// The WLAN firmware starts on the modem, which rmtfs starts in post-fs-data
+constexpr auto kDriverReadyTimeout = std::chrono::seconds(10);
+constexpr auto kDriverReadyPoll = std::chrono::milliseconds(100);
+
+std::string wlanIfaceName() {
+    char name[PROPERTY_VALUE_MAX];
+
+    property_get("wifi.interface", name, "wlan0");
+    return name;
+}
+
+struct DirCloser {
+    void operator()(DIR* dir) const { closedir(dir); }
+};
+
+bool isWirelessIface(const std::string& name) {
+    return access(("/sys/class/net/" + name + "/phy80211").c_str(), F_OK) == 0;
+}
+
+wifi_error errnoToWifiError(int err) {
+    switch (err) {
+        case 0:
+            return WIFI_SUCCESS;
+        case -EINVAL:
+        case -ERANGE:
+            return WIFI_ERROR_INVALID_ARGS;
+        case -EOPNOTSUPP:
+            return WIFI_ERROR_NOT_SUPPORTED;
+        case -ENODEV:
+        case -ENETDOWN:
+            return WIFI_ERROR_NOT_AVAILABLE;
+        case -EBUSY:
+        case -EAGAIN:
+            return WIFI_ERROR_BUSY;
+        case -ETIMEDOUT:
+            return WIFI_ERROR_TIMED_OUT;
+        case -ENOMEM:
+            return WIFI_ERROR_OUT_OF_MEMORY;
+        default:
+            return WIFI_ERROR_UNKNOWN;
+    }
+}
+
+/*
+ * nl80211 requests, one socket each: they are few, and that keeps them
+ * independent of the HAL's threads.
+ */
+
+int finishHandler(nl_msg* /*msg*/, void* arg) {
+    *static_cast<int*>(arg) = 0;
+    return NL_SKIP;
+}
+
+int ackHandler(nl_msg* /*msg*/, void* arg) {
+    *static_cast<int*>(arg) = 0;
+    return NL_STOP;
+}
+
+int errorHandler(sockaddr_nl* /*nla*/, nlmsgerr* err, void* arg) {
+    *static_cast<int*>(arg) = err->error;
+    return NL_STOP;
+}
+
+// Sends @cmd with the attributes @fill puts, passing each reply to @valid.
+// Returns 0, or a negative errno.
+int nl80211Request(uint8_t cmd, int flags, const std::function<int(nl_msg*)>& fill,
+                   nl_recvmsg_msg_cb_t valid, void* arg) {
+    std::unique_ptr<nl_sock, decltype(&nl_socket_free)> sock(nl_socket_alloc(), nl_socket_free);
+    std::unique_ptr<nl_msg, decltype(&nlmsg_free)> msg(nlmsg_alloc(), nlmsg_free);
+    std::unique_ptr<nl_cb, decltype(&nl_cb_put)> cb(nl_cb_alloc(NL_CB_DEFAULT), nl_cb_put);
+    int err = 1;
+
+    if (!sock || !msg || !cb) return -ENOMEM;
+    if (genl_connect(sock.get())) return -ENOLINK;
+
+    int family = genl_ctrl_resolve(sock.get(), NL80211_GENL_NAME);
+    if (family < 0) return -ENOENT;
+
+    if (!genlmsg_put(msg.get(), NL_AUTO_PORT, NL_AUTO_SEQ, family, 0, flags, cmd, 0))
+        return -ENOBUFS;
+    if (fill && fill(msg.get()) < 0) return -EMSGSIZE;
+
+    nl_cb_err(cb.get(), NL_CB_CUSTOM, errorHandler, &err);
+    nl_cb_set(cb.get(), NL_CB_FINISH, NL_CB_CUSTOM, finishHandler, &err);
+    nl_cb_set(cb.get(), NL_CB_ACK, NL_CB_CUSTOM, ackHandler, &err);
+    if (valid) nl_cb_set(cb.get(), NL_CB_VALID, NL_CB_CUSTOM, valid, arg);
+
+    if (nl_send_auto(sock.get(), msg.get()) < 0) return -EIO;
+    while (err > 0) {
+        if (nl_recvmsgs(sock.get(), cb.get()) < 0 && err > 0) return -EIO;
+    }
+
+    return err;
+}
+
+struct PhyCaps {
+    bool found = false;
+    bool band_5ghz = false;
+    bool ap = false;
+    bool p2p_client = false;
+    bool p2p_go = false;
+    bool tdls = false;
+};
+
+// One part of a (split) wiphy dump: the attributes come spread over several
+int wiphyHandler(nl_msg* msg, void* arg) {
+    auto* caps = static_cast<PhyCaps*>(arg);
+    auto* gnlh = static_cast<genlmsghdr*>(nlmsg_data(nlmsg_hdr(msg)));
+    nlattr* tb[NL80211_ATTR_MAX + 1];
+    nlattr* pos;
+    int rem;
+
+    if (nla_parse(tb, NL80211_ATTR_MAX, genlmsg_attrdata(gnlh, 0), genlmsg_attrlen(gnlh, 0),
+                  nullptr))
+        return NL_SKIP;
+
+    caps->found = true;
+
+    if (tb[NL80211_ATTR_WIPHY_BANDS]) {
+        nla_for_each_nested(pos, tb[NL80211_ATTR_WIPHY_BANDS], rem) {
+            if (nla_type(pos) == NL80211_BAND_5GHZ) caps->band_5ghz = true;
+        }
+    }
+
+    if (tb[NL80211_ATTR_SUPPORTED_IFTYPES]) {
+        nla_for_each_nested(pos, tb[NL80211_ATTR_SUPPORTED_IFTYPES], rem) {
+            switch (nla_type(pos)) {
+                case NL80211_IFTYPE_AP:
+                    caps->ap = true;
+                    break;
+                case NL80211_IFTYPE_P2P_CLIENT:
+                    caps->p2p_client = true;
+                    break;
+                case NL80211_IFTYPE_P2P_GO:
+                    caps->p2p_go = true;
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+
+    if (tb[NL80211_ATTR_TDLS_SUPPORT]) caps->tdls = true;
+
+    return NL_SKIP;
+}
+
+// The driver's name and version and its firmware's version, from ethtool
+bool driverInfo(const std::string& ifname, ethtool_drvinfo* info) {
+    int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    ifreq ifr = {};
+    bool ok;
+
+    if (fd < 0) return false;
+
+    *info = {};
+    info->cmd = ETHTOOL_GDRVINFO;
+    strlcpy(ifr.ifr_name, ifname.c_str(), sizeof(ifr.ifr_name));
+    ifr.ifr_data = reinterpret_cast<char*>(info);
+    ok = ioctl(fd, SIOCETHTOOL, &ifr) == 0;
+    close(fd);
+
+    return ok;
+}
+
+wifi_error copyString(const std::string& str, char* buffer, int buffer_size) {
+    if (!buffer || buffer_size <= 0) return WIFI_ERROR_INVALID_ARGS;
+    strlcpy(buffer, str.c_str(), buffer_size);
+    return WIFI_SUCCESS;
+}
+
+/*
+ * The library's functions
+ */
+
+wifi_error halInitialize(wifi_handle* handle) {
+    // One state for the life of the process: the HAL stops the library, and
+    // starts it again, at every chip mode change.
+    static wifi_info* state = new wifi_info();
+
+    if (!handle) return WIFI_ERROR_INVALID_ARGS;
+
+    std::lock_guard<std::mutex> lock(state->lock);
+    // The HAL waits for the last event loop to return before starting again
+    if (state->stop_fd >= 0) close(state->stop_fd);
+    state->stop_fd = eventfd(0, EFD_CLOEXEC);
+    if (state->stop_fd < 0) {
+        ALOGE("eventfd: %s", strerror(errno));
+        return WIFI_ERROR_UNKNOWN;
+    }
+
+    *handle = state;
+    return WIFI_SUCCESS;
+}
+
+wifi_error halWaitForDriverReady() {
+    const std::string name = wlanIfaceName();
+    const auto deadline = std::chrono::steady_clock::now() + kDriverReadyTimeout;
+
+    while (!isWirelessIface(name)) {
+        if (std::chrono::steady_clock::now() >= deadline) {
+            ALOGE("%s did not appear: is the WLAN firmware up?", name.c_str());
+            return WIFI_ERROR_TIMED_OUT;
+        }
+        std::this_thread::sleep_for(kDriverReadyPoll);
+    }
+
+    return WIFI_SUCCESS;
+}
+
+void halCleanup(wifi_handle handle, wifi_cleaned_up_handler handler) {
+    if (handle) {
+        const uint64_t stop = 1;
+        std::lock_guard<std::mutex> lock(handle->lock);
+
+        if (handle->stop_fd >= 0 && write(handle->stop_fd, &stop, sizeof(stop)) != sizeof(stop))
+            ALOGE("Cannot stop the event loop: %s", strerror(errno));
+    }
+
+    // Synchronously, on the caller's thread, as the HAL expects
+    if (handler) handler(handle);
+}
+
+// Nothing comes from the driver asynchronously: wait to be stopped
+void halEventLoop(wifi_handle handle) {
+    int fd;
+
+    if (!handle) return;
+    {
+        std::lock_guard<std::mutex> lock(handle->lock);
+        fd = handle->stop_fd;
+    }
+
+    pollfd pfd = {.fd = fd, .events = POLLIN, .revents = 0};
+    while (poll(&pfd, 1, -1) < 0 && errno == EINTR) {
+    }
+}
+
+wifi_error halGetIfaces(wifi_handle handle, int* num, wifi_interface_handle** interfaces) {
+    if (!handle || !num || !interfaces) return WIFI_ERROR_INVALID_ARGS;
+
+    std::unique_ptr<DIR, DirCloser> dir(opendir("/sys/class/net"));
+    if (!dir) return WIFI_ERROR_UNKNOWN;
+
+    std::lock_guard<std::mutex> lock(handle->lock);
+    handle->handles.clear();
+    while (dirent* entry = readdir(dir.get())) {
+        const std::string name = entry->d_name;
+
+        if (name[0] == '.' || !isWirelessIface(name)) continue;
+
+        auto& iface = handle->ifaces[name];
+        if (!iface) {
+            iface = std::make_unique<wifi_interface_info>();
+            iface->name = name;
+        }
+        handle->handles.push_back(iface.get());
+    }
+
+    *num = handle->handles.size();
+    *interfaces = handle->handles.data();
+    return WIFI_SUCCESS;
+}
+
+wifi_error halGetIfaceName(wifi_interface_handle iface, char* name, size_t size) {
+    if (!iface || !name || size < iface->name.size() + 1) return WIFI_ERROR_INVALID_ARGS;
+
+    strlcpy(name, iface->name.c_str(), size);
+    return WIFI_SUCCESS;
+}
+
+wifi_error halGetSupportedFeatureSet(wifi_interface_handle iface, feature_set* set) {
+    PhyCaps caps;
+
+    if (!iface || !set) return WIFI_ERROR_INVALID_ARGS;
+
+    const unsigned int ifindex = if_nametoindex(iface->name.c_str());
+    if (!ifindex) return WIFI_ERROR_NOT_AVAILABLE;
+
+    int err = nl80211Request(
+            NL80211_CMD_GET_WIPHY, NLM_F_DUMP,
+            [ifindex](nl_msg* msg) {
+                if (nla_put_u32(msg, NL80211_ATTR_IFINDEX, ifindex) < 0) return -1;
+                return nla_put_flag(msg, NL80211_ATTR_SPLIT_WIPHY_DUMP);
+            },
+            wiphyHandler, &caps);
+    if (err < 0 || !caps.found) {
+        ALOGE("Cannot read %s's capabilities: %s", iface->name.c_str(), strerror(-err));
+        return err < 0 ? errnoToWifiError(err) : WIFI_ERROR_UNKNOWN;
+    }
+
+    // Passpoint (WIFI_FEATURE_HOTSPOT): wpa_supplicant does its GAS/ANQP
+    *set = WIFI_FEATURE_INFRA | WIFI_FEATURE_HOTSPOT;
+    if (caps.band_5ghz) *set |= WIFI_FEATURE_INFRA_5G;
+    if (caps.ap) *set |= WIFI_FEATURE_SOFT_AP;
+    if (caps.p2p_client && caps.p2p_go) *set |= WIFI_FEATURE_P2P;
+    if (caps.tdls) *set |= WIFI_FEATURE_TDLS;
+
+    return WIFI_SUCCESS;
+}
+
+// The regulatory domain is global: the interface doesn't matter
+wifi_error halSetCountryCode(wifi_interface_handle /*iface*/, const char* country_code) {
+    if (!country_code || strlen(country_code) != 2) return WIFI_ERROR_INVALID_ARGS;
+
+    const std::string alpha2 = country_code;
+    int err = nl80211Request(
+            NL80211_CMD_REQ_SET_REG, 0,
+            [&alpha2](nl_msg* msg) {
+                return nla_put_string(msg, NL80211_ATTR_REG_ALPHA2, alpha2.c_str());
+            },
+            nullptr, nullptr);
+    if (err == -EALREADY) err = 0;
+    if (err < 0)
+        ALOGE("Cannot set the country code to %s: %s", alpha2.c_str(), strerror(-err));
+    else
+        ALOGI("Country code: %s", alpha2.c_str());
+
+    return errnoToWifiError(err);
+}
+
+wifi_error halGetDriverVersion(wifi_interface_handle iface, char* buffer, int buffer_size) {
+    ethtool_drvinfo info;
+
+    if (!iface) return WIFI_ERROR_INVALID_ARGS;
+    if (!driverInfo(iface->name, &info)) return WIFI_ERROR_NOT_AVAILABLE;
+
+    return copyString(std::string(info.driver) + " " + info.version, buffer, buffer_size);
+}
+
+wifi_error halGetFirmwareVersion(wifi_interface_handle iface, char* buffer, int buffer_size) {
+    ethtool_drvinfo info;
+
+    if (!iface) return WIFI_ERROR_INVALID_ARGS;
+    if (!driverInfo(iface->name, &info)) return WIFI_ERROR_NOT_AVAILABLE;
+
+    return copyString(info.fw_version, buffer, buffer_size);
+}
+
+}  // namespace
+
+wifi_error init_wifi_vendor_hal_func_table(wifi_hal_fn* fn) {
+    if (!fn) return WIFI_ERROR_INVALID_ARGS;
+
+    fn->wifi_initialize = halInitialize;
+    fn->wifi_wait_for_driver_ready = halWaitForDriverReady;
+    fn->wifi_cleanup = halCleanup;
+    fn->wifi_event_loop = halEventLoop;
+    fn->wifi_get_ifaces = halGetIfaces;
+    fn->wifi_get_iface_name = halGetIfaceName;
+    fn->wifi_get_supported_feature_set = halGetSupportedFeatureSet;
+    fn->wifi_set_country_code = halSetCountryCode;
+    fn->wifi_get_driver_version = halGetDriverVersion;
+    fn->wifi_get_firmware_version = halGetFirmwareVersion;
+
+    return WIFI_SUCCESS;
+}

@@ -229,10 +229,14 @@ PRODUCT_PACKAGES += \
     gts6lwifi_firmware-5.bin \
     gts6lwifi_regulatory.db
 
-# Wi-Fi, hotspot (hostapd) and Wi-Fi Direct (wpa_supplicant's P2P device),
-# without a vendor Wi-Fi HAL
+# Wi-Fi, hotspot (hostapd) and Wi-Fi Direct (wpa_supplicant's P2P device).
+# AOSP's Wi-Fi HAL, with this device's vendor library over nl80211
+# (wifi/hal): Android sets the country code through it, which it must before
+# it starts an access point on 5 GHz.
 PRODUCT_PACKAGES += \
+    android.hardware.wifi-service \
     hostapd \
+    libwifi-hal-gts6lwifi \
     libwpa_client \
     WifiOverlayGts6lwifi \
     wpa_supplicant \

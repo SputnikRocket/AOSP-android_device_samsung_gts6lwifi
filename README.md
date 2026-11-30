@@ -22,7 +22,7 @@ Everything for this hardware is on the vendor partition (see [GSI](#gsi)).
 | Display (AMSA05RB06, dual DSI, command mode) | Works, through drm_hwcomposer, which also sets the brightness (the panel's `/sys/class/backlight` device) |
 | GPU (Adreno 640) | Works: Mesa from the Linaro vendor package; the zap shader comes from the device's firmware partition |
 | Touchscreen | Works |
-| Wi-Fi (WCN3998, ath10k) | Station, hotspot (2.4 GHz) and Wi-Fi Direct work, through wpa_supplicant and hostapd over nl80211, without a vendor Wi-Fi HAL (as on db845c). See [Known issues](#known-issues) for 5 GHz |
+| Wi-Fi (WCN3998, ath10k) | Station, hotspot (2.4 GHz) and Wi-Fi Direct work, through wpa_supplicant and hostapd over nl80211. AOSP's Wi-Fi HAL, with this device's library ([`wifi/hal`](wifi/hal)), is there for the 5 GHz hotspot: still to be tested. See [Known issues](#known-issues) |
 | Bluetooth (WCN3998, hci_qca) | Works, A2DP included: the default Bluetooth HAL over the kernel's HCI user channel, with an address set at boot. The fix for Bluetooth at boot (kernel run 67 on) still has to be tested |
 | KeyMint, Gatekeeper | Software implementations: the mainline kernel has no Qualcomm TEE (qseecom) driver |
 | Audio, sensors, cameras, battery | Not yet (the health HAL reports a full battery) |
@@ -242,8 +242,8 @@ Everything for this hardware is on the vendor partition, so that a generic
 system image can replace `system`:
 
 * the HALs: drm_hwcomposer and minigbm, Mesa (EGL, GLES, Vulkan), the
-  default audio and Bluetooth HALs, KeyMint and Gatekeeper (software),
-  health, power and thermal;
+  default audio, Wi-Fi and Bluetooth HALs, KeyMint and Gatekeeper
+  (software), health, power and thermal;
 * wpa_supplicant and hostapd, rmtfs, tqftpserv, the firmware and the kernel
   modules;
 * the init scripts, the fstab, ueventd's rules and the SELinux policy
@@ -255,14 +255,18 @@ system image can replace `system`:
 A GSI has not been tried on the tablet yet. It has to fit the 6.1 GiB
 `system` partition and be written raw, as `system.img` above.
 
+[HALS.md](HALS.md) lists the stock vendor partition's HALs, what they
+depended on, and the AIDL HALs that replace them here.
+
 ## Known issues
 
 * **5 GHz disconnect**: the WLAN firmware crashes every time the station
   leaves a 5 GHz access point; ath10k restarts it, and Wi-Fi comes back.
   The kernel's README has the details and the switches that test it.
-* **5 GHz hotspot**: Android sets the access point's country through a
-  vendor Wi-Fi HAL, which this device doesn't have; the hotspot works on
-  2.4 GHz.
+* **5 GHz hotspot**: Android sets the access point's country through the
+  Wi-Fi HAL, and refuses 5 GHz without it. The device now has AOSP's Wi-Fi
+  HAL, with a library that sets the country over nl80211, but a 5 GHz
+  hotspot hasn't been tried with it yet.
 * **Modem restarts**: at some boots the modem restarts every 40 s, until
   ath10k has finished its handshake with the WLAN firmware.
 * **Bluetooth** can't wake the tablet from suspend: the UART's wakeup
