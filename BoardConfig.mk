@@ -58,6 +58,8 @@ GTS6LWIFI_KERNEL_MODULES := \
     ath10k_snoc.ko
 BOARD_VENDOR_KERNEL_MODULES := \
     $(wildcard $(addprefix $(TARGET_KERNEL_DIR)/modules/,$(GTS6LWIFI_KERNEL_MODULES)))
+# The kernel CI strips them already; stripping again drops their signatures
+BOARD_DO_NOT_STRIP_VENDOR_MODULES := true
 ifneq ($(words $(BOARD_VENDOR_KERNEL_MODULES)),$(words $(GTS6LWIFI_KERNEL_MODULES)))
   $(warning Missing kernel modules in $(TARGET_KERNEL_DIR)/modules (no Wi-Fi): see device/samsung/gts6lwifi/README.md)
 endif
