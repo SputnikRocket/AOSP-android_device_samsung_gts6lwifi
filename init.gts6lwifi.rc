@@ -41,9 +41,11 @@ on post-fs
     # RLIMIT_MEMLOCK to 64 MiB
     setrlimit 8 67108864 67108864
 
-    # The Wi-Fi stack (cfg80211, mac80211, ath10k): as modules, so that
-    # cfg80211 reads /vendor/firmware/regulatory.db as it loads
-    exec u:r:vendor_modprobe:s0 -- /vendor/bin/modprobe -a -d /vendor/lib/modules ath10k_snoc
+    # The Wi-Fi stack (cfg80211, mac80211, ath10k) and Bluetooth's UART
+    # driver (hci_uart): as modules, so that cfg80211 reads
+    # /vendor/firmware/regulatory.db as it loads, and hci_qca finds the
+    # controller's firmware (/vendor/firmware/qca) on its first setup
+    exec u:r:vendor_modprobe:s0 -- /vendor/bin/modprobe -a -d /vendor/lib/modules ath10k_snoc hci_uart
 
 on late-fs
     mount_all /vendor/etc/fstab.${ro.hardware} --late
