@@ -76,8 +76,20 @@ and 64 GB of RAM.
    or later: earlier kernels leave the panel dark. Put its
    `Image-dtb` (from the `gts6lwifi-mainline-kernel-N` artifact) and
    `dtbo.img` (from `gts6lwifi-mainline-boot-img-N`) in
-   `device/samsung/gts6lwifi-kernel/`. To use another directory, set
-   `TARGET_KERNEL_DIR`.
+   `device/samsung/gts6lwifi-kernel/`, and, from run 65 on, the Wi-Fi
+   stack's modules (from `gts6lwifi-mainline-modules-N`, the same run) in
+   its `modules/` directory:
+
+   ```bash
+   mkdir -p device/samsung/gts6lwifi-kernel/modules /tmp/gts6lwifi-modules
+   tar -xzf modules-*.tar.gz -C /tmp/gts6lwifi-modules
+   for m in libarc4 cfg80211 mac80211 ath ath10k_core ath10k_snoc; do
+     find /tmp/gts6lwifi-modules -name "$m.ko" -exec cp {} device/samsung/gts6lwifi-kernel/modules/ \;
+   done
+   ```
+
+   The modules only load into the kernel they were built with. To use
+   another directory, set `TARGET_KERNEL_DIR`.
 
 4. Copy Samsung's firmware for the modem (which runs the WLAN firmware),
    Wi-Fi and Bluetooth from the tablet's own stock partitions; it can't be

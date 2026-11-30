@@ -44,6 +44,23 @@ BOARD_MKBOOTIMG_ARGS := \
     --tags_offset 0x01e00000 \
     --board SRPSD11A005
 BOARD_PREBUILT_DTBOIMAGE := $(TARGET_KERNEL_DIR)/dtbo.img
+
+# The Wi-Fi stack's kernel modules (cfg80211, mac80211, ath10k and what they
+# need), from the same kernel CI run as Image-dtb, in
+# $(TARGET_KERNEL_DIR)/modules. init.gts6lwifi.rc loads them once /vendor is
+# mounted, so that cfg80211 finds its regulatory database there as it loads.
+GTS6LWIFI_KERNEL_MODULES := \
+    libarc4.ko \
+    cfg80211.ko \
+    mac80211.ko \
+    ath.ko \
+    ath10k_core.ko \
+    ath10k_snoc.ko
+BOARD_VENDOR_KERNEL_MODULES := \
+    $(wildcard $(addprefix $(TARGET_KERNEL_DIR)/modules/,$(GTS6LWIFI_KERNEL_MODULES)))
+ifneq ($(words $(BOARD_VENDOR_KERNEL_MODULES)),$(words $(GTS6LWIFI_KERNEL_MODULES)))
+  $(warning Missing kernel modules in $(TARGET_KERNEL_DIR)/modules (no Wi-Fi): see device/samsung/gts6lwifi/README.md)
+endif
 BOARD_BOOTIMAGE_PARTITION_SIZE := 67108864
 BOARD_DTBOIMG_PARTITION_SIZE := 10485760
 
