@@ -170,9 +170,10 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.keystore.app_attest_key.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.keystore.app_attest_key.xml
 
 # Health: AOSP's HAL, which reads the power supplies: the battery's fuel
-# gauge (the SM5705's), and the USB port (the SM5705 MUIC's)
+# gauge (the SM5705's), and the USB port (the SM5705 MUIC's). This tablet's
+# build of it also counts the battery's charge cycles (health/).
 PRODUCT_PACKAGES += \
-    android.hardware.health-service.example
+    android.hardware.health-service.gts6lwifi
 
 # The vibrator, through its force feedback input device (vibrator/)
 PRODUCT_PACKAGES += \
