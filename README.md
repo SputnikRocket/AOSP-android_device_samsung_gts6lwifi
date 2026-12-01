@@ -27,7 +27,7 @@ Everything for this hardware is on the vendor partition (see [GSI](#gsi)).
 | KeyMint, Gatekeeper | Software implementations: the mainline kernel has no Qualcomm TEE (qseecom) driver |
 | Speakers (four CS35L41) | AOSP's audio HAL, with this device's primary module ([`audio`](audio)): stereo on all four, following the screen's rotation (see [Audio](#audio)). Needs the kernel's sound card: not tested yet |
 | Microphones | Not yet: no driver for their codec (CS48L33). The built-in microphone records silence |
-| Battery | The kernel has a driver for the fuel gauge, still to be tested; until then the health HAL reports a full battery |
+| Battery | The fuel gauge works (the kernel's SM5705 driver); AOSP's health HAL reads it, and whether the tablet is plugged in from the MUIC. The charger itself has no driver: charging is the hardware's own |
 | Vibrator | This device's vibrator HAL ([`vibrator`](vibrator)), over the kernel's pwm-vibrator: on and off, amplitude, and click effects. Needs kernel run 70 on: not tested yet |
 | Sensors | Qualcomm's sensor core, on the SLPI: hexagonrpcd serves it its files (needs `external/hexagonrpc`, in the local manifest); no sensors HAL yet |
 | Cameras | Not yet |
@@ -255,9 +255,9 @@ channel. Android reports the screen's rotation to the HAL
 post-processing module on the ADSP that mainline's audio drivers can't load.
 
 The HAL is AOSP's service (`hardware/interfaces/audio/aidl/default`) with
-that module in place of AOSP's primary one. It ships as an APEX,
-`com.android.hardware.audio.gts6lwifi`, as AOSP's does, with AOSP's effects.
-The Bluetooth and remote submix modules are AOSP's.
+that module in place of AOSP's primary one, installed in `/vendor`: it runs
+in place of the core service of AOSP's audio APEX, which provides the
+effects. The Bluetooth and remote submix modules are AOSP's.
 
 Which corner each amplifier drives comes from Samsung's sources, and still
 has to be confirmed on the tablet: play a left-right test track in

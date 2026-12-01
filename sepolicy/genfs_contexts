@@ -7,3 +7,7 @@ genfscon sysfs   /devices/platform/soc@0/4080000.remoteproc/wakeup		u:object_r:s
 genfscon sysfs   /devices/platform/9e400000.memory/rmtfs			u:object_r:sysfs_rmtfs:s0
 # The panel's backlight, which drm_hwcomposer sets
 genfscon sysfs   /devices/platform/soc@0/ae00000.display-subsystem/ae94000.dsi/ae94000.dsi.0/backlight	u:object_r:sysfs_gts6lwifi_backlight:s0
+# The power supplies, which the health HAL reads: the fuel gauge (I2C11),
+# and the USB port (the MUIC, I2C4)
+genfscon sysfs   /devices/platform/soc@0/ac0000.geniqup/a8c000.i2c/i2c-2/2-0071/power_supply	u:object_r:sysfs_batteryinfo:s0
+genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0025/power_supply	u:object_r:sysfs_batteryinfo:s0

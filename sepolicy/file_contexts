@@ -28,3 +28,9 @@
 # hexagonrpcd, and FastRPC to the DSPs
 /vendor/bin/hexagonrpcd						u:object_r:hexagonrpcd_exec:s0
 /dev/fastrpc-.*							u:object_r:gts6lwifi_fastrpc_device:s0
+
+# The audio HAL's core service (audio/)
+/vendor/bin/hw/android\.hardware\.audio\.service-aidl\.gts6lwifi		u:object_r:hal_audio_default_exec:s0
+
+# The thermal HAL (thermal/)
+/vendor/bin/hw/android\.hardware\.thermal-service\.gts6lwifi		u:object_r:hal_thermal_default_exec:s0

@@ -155,18 +155,21 @@ PRODUCT_PACKAGES += \
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.keystore.app_attest_key.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.keystore.app_attest_key.xml
 
-# No fuel gauge driver yet: the Cuttlefish health HAL reports a full battery
+# Health: AOSP's HAL, which reads the power supplies: the battery's fuel
+# gauge (the SM5705's), and the USB port (the SM5705 MUIC's)
 PRODUCT_PACKAGES += \
-    com.google.cf.health
+    android.hardware.health-service.example
 
 # The vibrator, through its force feedback input device (vibrator/)
 PRODUCT_PACKAGES += \
     android.hardware.vibrator-service.gts6lwifi
 
+# Power: AOSP's example HAL, which takes the hints and does nothing with
+# them. No power statistics HAL: AOSP's only reports made-up rails.
+# Thermal: this device's HAL (thermal/), from the kernel's thermal zones.
 PRODUCT_PACKAGES += \
     android.hardware.power-service.example \
-    android.hardware.power.stats-service.example \
-    com.android.hardware.thermal
+    android.hardware.thermal-service.gts6lwifi
 
 PRODUCT_PACKAGES += \
     suspend_blocker
@@ -177,9 +180,11 @@ PRODUCT_PACKAGES += \
 # Audio: AOSP's AIDL audio HAL, with this device's primary module (audio/):
 # the four speakers, which play stereo as the screen is turned. Android
 # reports the screen's rotation to the HAL when ro.audio.monitorRotation is
-# set. The Bluetooth and remote submix modules, and the effects, are AOSP's.
+# set. The Bluetooth and remote submix modules, and the effects (in AOSP's
+# audio APEX, whose core service this device's replaces), are AOSP's.
 PRODUCT_PACKAGES += \
-    com.android.hardware.audio.gts6lwifi \
+    com.android.hardware.audio \
+    android.hardware.audio.service-aidl.gts6lwifi \
     gts6lwifi_audio_policy_configuration.xml
 
 PRODUCT_VENDOR_PROPERTIES += \

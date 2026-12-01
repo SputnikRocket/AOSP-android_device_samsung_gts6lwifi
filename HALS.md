@@ -18,14 +18,14 @@ device uses AOSP's, on the mainline drivers.
 | `vendor.samsung.hardware.wifi@2.2` (`ISehWifi`) | Qualcomm's `libwifi-hal.so` | Not needed: only Samsung's framework calls it |
 | `android.hardware.bluetooth@1.0` (Qualcomm's) | Qualcomm's downstream UART and power driver | `android.hardware.bluetooth`: AOSP's, over the kernel's HCI user channel |
 | `android.hardware.bluetooth.audio@2.0`, `vendor.qti.hardware.bluetooth_audio@2.0`, `vendor.samsung.hardware.bluetooth.a2dp@1.0` | | The audio HAL's Bluetooth module |
-| `android.hardware.audio@6.0` and effects (Samsung's `audio.sec_primary`) | Qualcomm's downstream audio drivers on the ADSP, and Samsung's post-processing on it, which maps stereo onto the four speakers by the screen's rotation | `android.hardware.audio.core` and `.effect`: AOSP's, with this device's primary module ([`audio`](audio)), which does that mapping |
+| `android.hardware.audio@6.0` and effects (Samsung's `audio.sec_primary`) | Qualcomm's downstream audio drivers on the ADSP, and Samsung's post-processing on it, which maps stereo onto the four speakers by the screen's rotation | `android.hardware.audio.core` and `.effect`: AOSP's (its audio APEX), with this device's core service in place of AOSP's ([`audio`](audio)), whose primary module does that mapping |
 | `android.hardware.graphics.composer@2.4` (`hwcomposer.msmnile`), `vendor.qti.hardware.display.*`, `vendor.display.*` | sde | `android.hardware.graphics.composer3`: drm_hwcomposer |
 | `android.hardware.graphics.mapper@3.0`/`4.0`, `vendor.qti.hardware.display.allocator` | ion, kgsl | `android.hardware.graphics.allocator` and the stable-C mapper: minigbm |
 | `android.hardware.keymaster@4.0` (and StrongBox) | Keymaster in the TEE, through qseecom | `android.hardware.security.keymint`: software |
 | `android.hardware.gatekeeper@1.0` | qseecom | `android.hardware.gatekeeper`: software |
-| `android.hardware.health@2.1` (Samsung's) | Samsung's battery and charger drivers | `android.hardware.health`: Cuttlefish's, which reports a full battery until the SM5705's fuel gauge driver has been tested |
-| `android.hardware.power` (Samsung's, AIDL), `vendor.samsung.hardware.miscpower@2.0` | | `android.hardware.power`: AOSP's example |
-| `vendor.samsung.hardware.thermal@1.0` | | `android.hardware.thermal`: AOSP's |
+| `android.hardware.health@2.1` (Samsung's) | Samsung's battery and charger drivers | `android.hardware.health`: AOSP's, which reads the power supplies: the SM5705's fuel gauge, and the USB port (its MUIC) |
+| `android.hardware.power` (Samsung's, AIDL), `vendor.samsung.hardware.miscpower@2.0` | | `android.hardware.power`: AOSP's example, which takes the hints and does nothing with them. No power statistics HAL: AOSP's example only reports made-up rails |
+| `vendor.samsung.hardware.thermal@1.0` | | `android.hardware.thermal`: this device's ([`thermal`](thermal)), from the kernel's thermal zones; AOSP's example reports made-up temperatures |
 | `android.hardware.drm@1.3` (ClearKey, Widevine) | Widevine L1: qseecom | `android.hardware.drm`: ClearKey only |
 | `android.hardware.cas@1.2` | | `android.hardware.cas`: AOSP's |
 | `android.hardware.media.omx@1.0`, `samsung.software.media.c2@1.0` | Venus's downstream driver | `android.hardware.media.c2`: AOSP's software codecs |

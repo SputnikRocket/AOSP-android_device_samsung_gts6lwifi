@@ -40,5 +40,7 @@ cc_binary {
     cflags: [
         "-Wall",
         "-Werror",
+        // The decompression stubs (xz-decompress.h, zstd-decompress.h)
+        "-Wno-unused-parameter",
     ],
 }
