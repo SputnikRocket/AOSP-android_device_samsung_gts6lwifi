@@ -311,12 +311,14 @@ PRODUCT_COPY_FILES += \
 # set, less the ones that need a SIM or telephony: SIM access and the message
 # server), and the class of device: networking, capturing and object
 # transfer services, computer, tablet. No LE Audio: the controller and the
-# audio HAL have no support for it.
+# audio HAL have no support for it. The battery service client, which
+# shows LE devices' battery levels, isn't LE Audio: it's on.
 PRODUCT_VENDOR_PROPERTIES += \
     bluetooth.device.class_of_device=26,1,28 \
     bluetooth.profile.a2dp.source.enabled=true \
     bluetooth.profile.asha.central.enabled=true \
     bluetooth.profile.avrcp.target.enabled=true \
+    bluetooth.profile.bas.client.enabled=true \
     bluetooth.profile.gatt.enabled=true \
     bluetooth.profile.hfp.ag.enabled=true \
     bluetooth.profile.hid.device.enabled=true \
@@ -328,7 +330,6 @@ PRODUCT_VENDOR_PROPERTIES += \
     bluetooth.profile.pbap.server.enabled=true \
     bluetooth.profile.bap.broadcast.assist.enabled=false \
     bluetooth.profile.bap.unicast.client.enabled=false \
-    bluetooth.profile.bas.client.enabled=false \
     bluetooth.profile.ccp.server.enabled=false \
     bluetooth.profile.csip.set_coordinator.enabled=false \
     bluetooth.profile.hap.client.enabled=false \
