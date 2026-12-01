@@ -28,3 +28,12 @@ modem:/image/				qcom/sm8150/samsung/gts6lwifi-modem/			gts6lwifi_modem
 # hci_qca loads them
 /firmware/crbtfw21.tlv			qca/crbtfw21.tlv					gts6lwifi_crbtfw21.tlv
 /firmware/crnv21.bin			qca/crnv21.bin						gts6lwifi_crnv21.bin
+
+# The speaker amplifiers' DSP firmware: Cirrus's speaker protection, and
+# Samsung's tuning of it for these speakers, one for all four. The kernel's
+# CS35L41 driver loads them under the amplifiers' subsystem ID when the audio
+# HAL preloads the DSPs. (Stock's -calib.bin is the tuning for measuring the
+# speakers at the factory: not needed, their measurements are on the EFS
+# partition.)
+/firmware/cs35l41-dsp1-spk-prot.wmfw	cirrus/cs35l41-dsp1-spk-prot-samsung-gts6lwifi.wmfw	gts6lwifi_cs35l41-dsp1-spk-prot.wmfw
+/firmware/cs35l41-dsp1-spk-prot.bin	cirrus/cs35l41-dsp1-spk-prot-samsung-gts6lwifi.bin	gts6lwifi_cs35l41-dsp1-spk-prot.bin
