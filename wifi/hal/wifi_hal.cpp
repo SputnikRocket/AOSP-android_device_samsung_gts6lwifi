@@ -87,8 +87,10 @@ struct wifi_info {
 
 namespace {
 
-// The WLAN firmware starts on the modem, which rmtfs starts in post-fs-data
-constexpr auto kDriverReadyTimeout = std::chrono::seconds(10);
+// The WLAN firmware starts on the modem, which rmtfs starts in post-fs-data;
+// the HAL tries three times, so about a minute in all: long enough for a
+// modem that restarts once at boot
+constexpr auto kDriverReadyTimeout = std::chrono::seconds(20);
 constexpr auto kDriverReadyPoll = std::chrono::milliseconds(100);
 
 std::string wlanIfaceName() {
