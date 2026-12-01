@@ -7,6 +7,7 @@
 /dev/block/by-name/dtbo			u:object_r:dtbo_block_device:s0
 /dev/block/by-name/apnhlos		u:object_r:gts6lwifi_apnhlos_block_device:s0
 /dev/block/by-name/persist		u:object_r:gts6lwifi_persist_block_device:s0
+/dev/block/by-name/sec_efs		u:object_r:gts6lwifi_efs_block_device:s0
 /dev/block/by-name/misc			u:object_r:misc_block_device:s0
 /dev/block/by-name/modemst[12]		u:object_r:modem_block_device:s0
 /dev/block/by-name/fsg			u:object_r:modem_block_device:s0

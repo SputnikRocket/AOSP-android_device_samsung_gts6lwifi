@@ -23,7 +23,13 @@
 # restart into recovery, and gives up the restart if it cannot
 /dev/block/by-name/misc                            /misc                emmc   defaults                                                                                               defaults
 # Signed remote processor firmware and the GPU zap shader (see Android.bp)
-/dev/block/by-name/persist                         /mnt/vendor/persist  ext4   ro,nosuid,nodev,noatime,noload,context=u:object_r:gts6lwifi_persist_file:s0                             wait
 /dev/block/by-name/apnhlos                         /mnt/vendor/apnhlos  vfat   ro,shortname=lower,uid=1000,gid=1000,dmask=227,fmask=337,context=u:object_r:gts6lwifi_apnhlos_file:s0  wait
+# The sensors' registry, read-only and without replaying the journal: never
+# written
+/dev/block/by-name/persist                         /mnt/vendor/persist  ext4   ro,nosuid,nodev,noatime,noload,context=u:object_r:gts6lwifi_persist_file:s0                             wait
+# Samsung's /efs, the same way: the speakers' calibration (cirrus/), which
+# the audio HAL reads. Its owners and modes are stock's, so the HAL
+# (audioserver) can't read the rest.
+/dev/block/by-name/sec_efs                         /mnt/vendor/efs      ext4   ro,nosuid,nodev,noexec,noatime,noload,context=u:object_r:gts6lwifi_efs_file:s0                       wait,nofail
 /devices/platform/soc@0/8804000.mmc/mmc_host/mmc*  auto                 auto   defaults                                                                                               voldmanaged=sdcard1:auto
 /dev/block/zram0                                   none                 swap   defaults                                                                                               zramsize=50%

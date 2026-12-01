@@ -1,0 +1,4 @@
+# The speakers' calibration, on Samsung's /efs, mounted read-only (audio/)
+allow hal_audio_default mnt_vendor_file:dir search;
+allow hal_audio_default gts6lwifi_efs_file:dir search;
+allow hal_audio_default gts6lwifi_efs_file:file r_file_perms;
