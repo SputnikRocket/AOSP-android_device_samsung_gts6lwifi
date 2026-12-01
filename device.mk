@@ -32,7 +32,9 @@ endif
 
 $(call inherit-product, $(SRC_TARGET_DIR)/product/updatable_apex.mk)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/emulated_storage.mk)
-$(call inherit-product, frameworks/native/build/tablet-10in-xhdpi-2048-dalvik-heap.mk)
+# The tablet has 6 GiB of RAM (8 GiB in the 256 GB model): AOSP's heap sizes
+# for it
+$(call inherit-product, frameworks/native/build/phone-xhdpi-6144-dalvik-heap.mk)
 
 # Launched with Android 9 and non-dynamic partitions; keep the stock layout
 PRODUCT_SHIPPING_API_LEVEL := 28
