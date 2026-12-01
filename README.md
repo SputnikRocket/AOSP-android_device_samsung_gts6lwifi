@@ -44,7 +44,7 @@ keeps the stock layout:
 | `dtbo` | The kernel's overlay (the bootloader requires one that applies) |
 | `system` | erofs: system, with system_ext and product inside |
 | `vendor` | erofs, with the kernel modules |
-| `cache` | `/metadata` (ext4, formatted on the first boot) |
+| `cache` | `/metadata` (ext4, formatted on the first boot). It holds the keys of `/data`: never wipe it on its own (a recovery's "Wipe cache"), or `/data` can't be read any more and has to be formatted. Wiping both together, as a factory reset does, is fine |
 | `userdata` | `/data` (f2fs, or ext4) |
 | `apnhlos` | The stock firmware partition, mounted read-only at `/mnt/vendor/apnhlos` |
 | `persist` | Mounted read-only at `/mnt/vendor/persist`, without replaying its journal: the sensors' registry. Never written |
