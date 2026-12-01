@@ -50,3 +50,10 @@ install_symlink {
     installed_location: "etc/hexagonrpcd-root/socinfo",
     symlink_target: "/sys/devices/soc0",
 }
+
+prebuilt_etc {
+    name: "gts6lwifi_hexagonrpcd.rc",
+    vendor: true,
+    src: "gts6lwifi_hexagonrpcd.rc",
+    sub_dir: "init",
+}

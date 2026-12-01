@@ -1,0 +1,8 @@
+# hexagonrpcd's own (data/hexagonrpcd-sdsp.rc), with its output in the
+# kernel log (userdebug and eng builds): the SLPI's sensor domain, on the
+# SLPI's FastRPC channel
+service vendor.hexagonrpcd-sdsp /vendor/bin/hexagonrpcd -f /dev/fastrpc-sdsp -d sdsp -s -R /vendor/etc/hexagonrpcd-root
+    class core
+    user system
+    group system
+    stdio_to_kmsg

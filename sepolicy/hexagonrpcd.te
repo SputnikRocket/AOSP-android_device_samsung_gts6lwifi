@@ -16,3 +16,7 @@ allow hexagonrpcd gts6lwifi_persist_file:dir r_dir_perms;
 allow hexagonrpcd gts6lwifi_persist_file:file r_file_perms;
 allow hexagonrpcd sysfs_soc:dir r_dir_perms;
 allow hexagonrpcd sysfs_soc:file r_file_perms;
+
+userdebug_or_eng(`
+  allow hexagonrpcd kmsg_debug_device:chr_file { getattr ioctl write };
+')

@@ -228,7 +228,7 @@ PRODUCT_PACKAGES += \
 #
 PRODUCT_PACKAGES += \
     hexagonrpcd \
-    hexagonrpcd-sdsp.rc \
+    gts6lwifi_hexagonrpcd.rc \
     gts6lwifi_hexagonrpcd_sensors_config \
     gts6lwifi_hexagonrpcd_sns_reg_conf \
     gts6lwifi_hexagonrpcd_sensors_registry \
