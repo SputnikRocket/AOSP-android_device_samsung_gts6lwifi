@@ -203,11 +203,13 @@ PRODUCT_VENDOR_PROPERTIES += \
 #
 # Remote processors: the kernel has the protection domain mapper and the
 # QRTR name service built in; the modem (which also runs the WLAN firmware)
-# needs rmtfs for its file system and tqftpserv for its configuration.
+# needs rmtfs for its file system, and a TFTP server for its configuration
+# and the WLAN firmware's image: upstream tqftpserv (tqftpserv/), which
+# serves them as this modem's firmware asks.
 #
 PRODUCT_PACKAGES += \
     rmtfs \
-    tqftpserv
+    tqftpserv-gts6lwifi
 
 #
 # Wireless: the WCN3998 (Wi-Fi 5 and Bluetooth 5). Its WLAN firmware runs on

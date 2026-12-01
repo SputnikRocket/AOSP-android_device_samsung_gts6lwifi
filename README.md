@@ -299,8 +299,14 @@ depended on, and the AIDL HALs that replace them here.
   Wi-Fi HAL, and refuses 5 GHz without it. The device now has AOSP's Wi-Fi
   HAL, with a library that sets the country over nl80211, but a 5 GHz
   hotspot hasn't been tried with it yet.
-* **Modem restarts**: at some boots the modem restarts every 40 s, until
-  ath10k has finished its handshake with the WLAN firmware.
+* **Modem restarts**: at many boots the modem restarted every 40 s, up to
+  ten times, with no reason given, and the WLAN firmware only came up after
+  the last restart. The likely cause is the TFTP server the modem loads the
+  WLAN firmware through: db845c's copy of tqftpserv dates from 2020, and
+  rejects or mishandles requests that upstream has fixed since
+  ([`tqftpserv`](tqftpserv/README.md)). The device now uses upstream's,
+  still to be tested. tqftpserv and rmtfs log to the kernel log, to check
+  what the modem asks for.
 * **Bluetooth** can't wake the tablet from suspend: the UART's wakeup
   interrupt kept Bluetooth from starting at boot.
 * No microphones, sensors, cameras or S Pen: no drivers yet.

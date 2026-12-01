@@ -85,20 +85,23 @@ on shutdown
     stop rmtfs
 
 # -s: rmtfs starts the modem (and the WLAN firmware with it) once it serves
-# the modem's file system
+# the modem's file system. Both log to the kernel log (userdebug and eng
+# builds): what the modem asks for, and what fails.
 service rmtfs /vendor/bin/rmtfs -o /dev/block/by-name -P -r -s
     class core
     user root
     group system
     disabled
     oneshot
+    stdio_to_kmsg
 
-service tqftpserv /vendor/bin/tqftpserv
+service tqftpserv /vendor/bin/tqftpserv-gts6lwifi
     class core
     user root
     group system
     disabled
     oneshot
+    stdio_to_kmsg
 
 service suspend_blocker /vendor/bin/suspend_blocker
     class early_hal

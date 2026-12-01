@@ -14,7 +14,9 @@
 // limitations under the License.
 //
 
+// db845c's namespace for libqrtr (tqftpserv)
 soong_namespace {
+    imports: ["device/linaro/dragonboard"],
 }
 
 package {
