@@ -25,7 +25,7 @@ Everything for this hardware is on the vendor partition (see [GSI](#gsi)).
 | Wi-Fi (WCN3998, ath10k) | Station, hotspot (2.4 and 5 GHz) and Wi-Fi Direct work, through wpa_supplicant and hostapd over nl80211, with AOSP's Wi-Fi HAL and this device's library for it ([`wifi/hal`](wifi/hal)). See [Known issues](#known-issues) |
 | Bluetooth (WCN3998, hci_qca) | Works, A2DP included: the default Bluetooth HAL over the kernel's HCI user channel, with an address set at boot. The fix for Bluetooth at boot (kernel run 67 on) still has to be tested |
 | KeyMint, Gatekeeper | Software implementations: the mainline kernel has no Qualcomm TEE (qseecom) driver |
-| Speakers (four CS35L41) | AOSP's audio HAL, with this device's primary module ([`audio`](audio)): stereo on all four, following the screen's rotation (see [Audio](#audio)). Needs the kernel's sound card: not tested yet |
+| Speakers (four CS35L41) | AOSP's audio HAL, with this device's primary module ([`audio`](audio)): stereo on all four, following the screen's rotation, protected by stock's speaker protection on the amplifiers' DSPs, with each speaker's factory calibration (see [Audio](#audio)). Needs the kernel's sound card (and kernel run 75 on for the protection's firmware names): not tested yet |
 | Microphones | Not yet: no driver for their codec (CS48L33). The built-in microphone records silence |
 | Battery | The fuel gauge works (the kernel's SM5705 driver); AOSP's health HAL reads it, the battery's temperature (from its thermistor, kernel run 73 on), its health (cold, good or overheated, against stock's 0 and 50 degrees, kernel run 74 on) and whether the tablet is plugged in from the MUIC. This device's build of the HAL ([`health`](health)) counts the charge cycles, for apps (`BatteryManager.EXTRA_CYCLE_COUNT`) and `dumpsys battery`: neither the gauge nor stock's kernel counts them. AOSP's Settings has no page for them (its Battery information page is Pixel's). No state of health (capacity left): the gauge doesn't measure it. The charger itself has no driver: charging is the hardware's own |
 | Temperatures | Google's Pixel thermal HAL ([`pixel`](pixel)), configured by [`thermal/thermal_info_config.json`](thermal/thermal_info_config.json): the kernel's thermal zones (the SoC's sensors, the board's thermistors and the battery's), and the skin temperature, estimated from the thermistors with LineageOS's model, which Android throttles by from 41 degrees (stock's thresholds). The display manager caps the brightness then, as stock does. Needs kernel run 73 on: the HAL doesn't start if a zone of its configuration is missing |
@@ -49,6 +49,7 @@ keeps the stock layout:
 | `userdata` | `/data` (f2fs, or ext4) |
 | `apnhlos` | The stock firmware partition, mounted read-only at `/mnt/vendor/apnhlos` |
 | `persist` | Mounted read-only at `/mnt/vendor/persist`, without replaying its journal: the sensors' registry. Never written |
+| `sec_efs` | Samsung's `/efs`, mounted the same way at `/mnt/vendor/efs`: the speakers' calibration. Never written |
 | `modem`, `modemst1`, `modemst2`, `fsg`, `fsc` | The modem's firmware and file system, read only (rmtfs `-r`): never written |
 | `vbmeta` | Must be one with verification disabled |
 
@@ -242,8 +243,30 @@ for its modules: build again with the files from the new run.
 | `ath10k/WCN3990/hw1.0/firmware-5.bin` | linux-firmware, in [`firmware/`](firmware) (with its license): ath10k's description of the WLAN firmware |
 | `ath10k/WCN3990/hw1.0/board.bin` | Samsung's `bdwlan.bin`, from the stock vendor partition (`extract-files.sh`): the board's WLAN RF data, for which linux-firmware's `board-2.bin` has no entry |
 | `qca/crbtfw21.tlv`, `qca/crnv21.bin` | Samsung's, from the stock vendor partition (`extract-files.sh`): the Bluetooth firmware and its NVM |
+| `cirrus/cs35l41-dsp1-spk-prot-samsung-gts6lwifi.wmfw`, `.bin` | Samsung's `cs35l41-dsp1-spk-prot.wmfw` and `.bin`, from the stock vendor partition (`extract-files.sh`): Cirrus's speaker protection for the amplifiers' DSPs, and its tuning for these speakers, named after the amplifiers' subsystem ID |
 | `qcom/sm8150/samsung/gts6lwifi-sensors/*` | Samsung's sensor configuration (`/vendor/etc/sensors`), from the stock vendor partition (`extract-files.sh`): hexagonrpcd serves it the SLPI, with the registry stock generated from it, on the persist partition (mounted read-only) |
 | `regulatory.db` | [wireless-regdb](https://git.kernel.org/pub/scm/linux/kernel/git/wens/wireless-regdb.git), in [`firmware/`](firmware) (with its license): the regulatory database for cfg80211 |
+
+The rest of the stock vendor partition's `/vendor/firmware` isn't used:
+
+* `a630_sqe.fw`, Qualcomm's downstream build of the GPU's microcode: the
+  build is linux-firmware's, which mainline's GPU driver is tested with
+  (`a640_gmu.bin` is the same in both). `a612_rgmu.bin`, `a618_gmu.bin` and
+  `a630_gmu.bin` are other GPUs'.
+* `ipa_fws.*` and `ipa_uc.*`, the IP accelerator's, for the modem's data,
+  which this Wi-Fi only tablet doesn't use; mainline's IPA driver doesn't
+  support SM8150's either.
+* `CAMERA_ICP.elf`, the camera subsystem's image processor, which mainline's
+  camera drivers don't use.
+* `cs48l32-dsp1-ctrl.wmfw` and `.bin`, the microphone codec's (CS48L33)
+  voice control firmware, for wake words: recording doesn't need it, and the
+  codec has no driver yet.
+* `cs35l41-dsp1-spk-prot-calib.bin`, the speaker protection's tuning for
+  measuring the speakers at the factory: their measurements are on the EFS
+  partition.
+* In `wlan/qca_cld/`, besides `bdwlan.bin`: Qualcomm's downstream Wi-Fi
+  driver's settings and regulatory database, and other boards' RF data.
+* `Data.msc` and `dax_param.bin`: data for stock's own software.
 
 ## Audio
 
@@ -270,10 +293,21 @@ should come from the left of the screen each time. If it doesn't, the
 corners in [`SpeakerRouting.cpp`](audio/SpeakerRouting.cpp) are wrong.
 `atest gts6lwifi_speaker_routing_test` checks the routing for each rotation.
 
-The amplifiers run without their DSP firmware (Cirrus's speaker protection,
-on the stock vendor partition), which limits how hot the speakers get. Their
-mainline driver can load it, but that isn't set up yet: keep the volume
-moderate.
+The amplifiers' DSPs run Cirrus's speaker protection, as on stock: from a
+model of each speaker, it limits how hot the speaker gets and how far its
+cone moves. The firmware and its tuning are stock's (see
+[Firmware](#firmware)); the HAL ([`SpeakerAmps.h`](audio/SpeakerAmps.h))
+preloads it on the DSPs when it starts, routes the speakers through them from
+the next stream on, and writes each speaker's calibration to the firmware
+each time a stream starts, as stock does: the speaker's resistance and the
+temperature it was measured at, by Samsung's factory, on the EFS partition
+(`cirrus/rdc_cal*` and `temp_cal`), with stock's defaults if they are
+missing. Without the firmware (no `extract-files.sh`, or a kernel before run
+75), the amplifiers play unprotected: the HAL's log says so ("no speaker
+protection"), and the volume should be kept moderate.
+
+The ADSP's route from Android's stream to the speakers' TDM port is the HAL's
+too (`SEC_TDM_RX_0 Audio Mixer MultiMedia1`), set before each stream.
 
 ## GSI
 
