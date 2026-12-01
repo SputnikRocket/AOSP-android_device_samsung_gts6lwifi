@@ -28,6 +28,7 @@ Everything for this hardware is on the vendor partition (see [GSI](#gsi)).
 | Speakers (four CS35L41) | AOSP's audio HAL, with this device's primary module ([`audio`](audio)): stereo on all four, following the screen's rotation (see [Audio](#audio)). Needs the kernel's sound card: not tested yet |
 | Microphones | Not yet: no driver for their codec (CS48L33). The built-in microphone records silence |
 | Battery | The kernel has a driver for the fuel gauge, still to be tested; until then the health HAL reports a full battery |
+| Vibrator | This device's vibrator HAL ([`vibrator`](vibrator)), over the kernel's pwm-vibrator: on and off, amplitude, and click effects. Needs kernel run 70 on: not tested yet |
 | Sensors, cameras | Not yet |
 
 ## Partitions

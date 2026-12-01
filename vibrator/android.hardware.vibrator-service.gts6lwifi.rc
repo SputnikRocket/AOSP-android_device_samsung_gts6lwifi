@@ -1,0 +1,5 @@
+# The input group, for the vibrator's input device
+service vendor.vibrator-gts6lwifi /vendor/bin/hw/android.hardware.vibrator-service.gts6lwifi
+    class hal
+    user system
+    group system input

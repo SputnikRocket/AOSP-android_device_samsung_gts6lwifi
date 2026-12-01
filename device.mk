@@ -159,6 +159,10 @@ PRODUCT_COPY_FILES += \
 PRODUCT_PACKAGES += \
     com.google.cf.health
 
+# The vibrator, through its force feedback input device (vibrator/)
+PRODUCT_PACKAGES += \
+    android.hardware.vibrator-service.gts6lwifi
+
 PRODUCT_PACKAGES += \
     android.hardware.power-service.example \
     android.hardware.power.stats-service.example \
