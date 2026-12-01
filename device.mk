@@ -170,24 +170,26 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     android.hardware.drm-service.clearkey
 
-# Audio and media: the AIDL default audio HAL and the software codecs, with
-# db845c's (board independent) configuration. There is no audio driver yet.
+# Audio: AOSP's AIDL audio HAL, with this device's primary module (audio/):
+# the four speakers, which play stereo as the screen is turned. Android
+# reports the screen's rotation to the HAL when ro.audio.monitorRotation is
+# set. The Bluetooth and remote submix modules, and the effects, are AOSP's.
 PRODUCT_PACKAGES += \
-    com.android.hardware.audio \
-    audio.bluetooth.default \
-    audio.r_submix.default \
-    audio.usb.default
+    com.android.hardware.audio.gts6lwifi \
+    gts6lwifi_audio_policy_configuration.xml
+
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.audio.monitorRotation=true
 
 USE_XML_AUDIO_POLICY_CONF := 1
 PRODUCT_COPY_FILES += \
-    device/linaro/dragonboard/etc/audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_configuration.xml \
     hardware/interfaces/audio/aidl/default/audio_effects_config.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_effects_config.xml \
     frameworks/av/services/audiopolicy/config/bluetooth_audio_policy_configuration_7_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/bluetooth_audio_policy_configuration_7_0.xml \
     frameworks/av/services/audiopolicy/config/r_submix_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/r_submix_audio_policy_configuration.xml \
-    frameworks/av/services/audiopolicy/config/usb_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/usb_audio_policy_configuration.xml \
     frameworks/av/services/audiopolicy/config/default_volume_tables.xml:$(TARGET_COPY_OUT_VENDOR)/etc/default_volume_tables.xml \
     frameworks/av/services/audiopolicy/config/audio_policy_volumes.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_volumes.xml
 
+# Media: the software codecs, with db845c's (board independent) configuration
 PRODUCT_COPY_FILES += \
     device/linaro/dragonboard/etc/media_codecs.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs.xml \
     frameworks/av/media/libeffects/data/audio_effects.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_effects.xml \

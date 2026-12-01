@@ -1,0 +1,150 @@
+//
+// Copyright (C) 2026 The Android Open Source Project
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+
+package {
+    default_applicable_licenses: ["device_samsung_gts6lwifi_license"],
+}
+
+// AOSP's default audio HAL service, with this device's primary module: the
+// four speakers, which play stereo as the screen is turned
+// (StreamOutSpeakers.cpp). The other modules (Bluetooth, remote submix) are
+// AOSP's.
+cc_binary {
+    name: "android.hardware.audio.service-aidl.gts6lwifi",
+    relative_install_path: "hw",
+    defaults: [
+        "aidlaudioservice_defaults",
+        "latest_android_hardware_audio_core_sounddose_ndk_shared",
+        "latest_android_hardware_audio_core_ndk_shared",
+        "latest_android_hardware_bluetooth_audio_ndk_shared",
+        "latest_android_media_audio_common_types_ndk_shared",
+    ],
+    static_libs: [
+        "libaudioserviceexampleimpl",
+    ],
+    shared_libs: [
+        "android.hardware.bluetooth.audio-impl",
+        "libaudio_aidl_conversion_common_ndk",
+        "libbluetooth_audio_session_aidl",
+        "liblog",
+        "libmedia_helper",
+        "libstagefright_foundation",
+    ],
+    srcs: [
+        "PrimaryModule.cpp",
+        "SpeakerRouting.cpp",
+        "StreamOutSpeakers.cpp",
+        "main.cpp",
+    ],
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wthread-safety",
+        "-DBACKEND_NDK",
+    ],
+    installable: false, // in the APEX below
+}
+
+// How the speakers play stereo, for each rotation of the screen
+cc_test {
+    name: "gts6lwifi_speaker_routing_test",
+    host_supported: true,
+    srcs: [
+        "SpeakerRouting.cpp",
+        "SpeakerRoutingTest.cpp",
+    ],
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+}
+
+prebuilt_etc {
+    name: "android.hardware.audio.service-aidl.gts6lwifi.rc",
+    src: "android.hardware.audio.service-aidl.gts6lwifi.rc",
+    installable: false,
+}
+
+prebuilt_etc {
+    name: "android.hardware.audio.service-aidl.gts6lwifi.xml",
+    src: "android.hardware.audio.service-aidl.gts6lwifi.xml",
+    sub_dir: "vintf",
+    installable: false,
+}
+
+prebuilt_etc {
+    name: "gts6lwifi_audio_policy_configuration.xml",
+    vendor: true,
+    src: "audio_policy_configuration.xml",
+    filename: "audio_policy_configuration.xml",
+}
+
+// AOSP's audio HAL APEX (com.android.hardware.audio), with this device's
+// service in place of AOSP's: the same effects, Bluetooth audio and
+// configuration.
+apex {
+    name: "com.android.hardware.audio.gts6lwifi",
+    manifest: "apex/manifest.json",
+    file_contexts: "apex/file_contexts",
+    key: "com.android.hardware.key",
+    certificate: ":com.android.hardware.certificate",
+    updatable: false,
+    vendor: true,
+
+    binaries: [
+        "android.hardware.audio.service-aidl.gts6lwifi",
+        "android.hardware.audio.effect.service-aidl.example",
+    ],
+    native_shared_libs: [
+        "libaecsw",
+        "libagc1sw",
+        "libagc2sw",
+        "libbassboostsw",
+        "libbundleaidl",
+        "libdownmixaidl",
+        "libdynamicsprocessingaidl",
+        "libenvreverbsw",
+        "libequalizersw",
+        "liberaser",
+        "libextensioneffect",
+        "libhapticgeneratoraidl",
+        "libloudnessenhanceraidl",
+        "libnssw",
+        "libpreprocessingaidl",
+        "libpresetreverbsw",
+        "libreverbaidl",
+        "libspatializersw",
+        "libvirtualizersw",
+        "libvisualizeraidl",
+        "libvolumesw",
+    ],
+    prebuilts: [
+        "android.hardware.audio.service-aidl.gts6lwifi.rc",
+        "android.hardware.audio.service-aidl.gts6lwifi.xml",
+        "android.hardware.bluetooth.audio.xml",
+        "audio_eraser_classifier_model",
+        "audio_eraser_separator_model",
+    ],
+    required: [
+        "aidl_audio_set_configurations_bfbs",
+        "aidl_default_audio_set_configurations_json",
+        "aidl_audio_set_scenarios_bfbs",
+        "aidl_default_audio_set_scenarios_json",
+        "hfp_codec_capabilities_xml",
+    ],
+}

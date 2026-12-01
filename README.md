@@ -25,7 +25,10 @@ Everything for this hardware is on the vendor partition (see [GSI](#gsi)).
 | Wi-Fi (WCN3998, ath10k) | Station, hotspot (2.4 GHz) and Wi-Fi Direct work, through wpa_supplicant and hostapd over nl80211. AOSP's Wi-Fi HAL, with this device's library ([`wifi/hal`](wifi/hal)), is there for the 5 GHz hotspot: still to be tested. See [Known issues](#known-issues) |
 | Bluetooth (WCN3998, hci_qca) | Works, A2DP included: the default Bluetooth HAL over the kernel's HCI user channel, with an address set at boot. The fix for Bluetooth at boot (kernel run 67 on) still has to be tested |
 | KeyMint, Gatekeeper | Software implementations: the mainline kernel has no Qualcomm TEE (qseecom) driver |
-| Audio, sensors, cameras, battery | Not yet (the health HAL reports a full battery) |
+| Speakers (four CS35L41) | AOSP's audio HAL, with this device's primary module ([`audio`](audio)): stereo on all four, following the screen's rotation (see [Audio](#audio)). Needs the kernel's sound card: not tested yet |
+| Microphones | Not yet: no driver for their codec (CS48L33). The built-in microphone records silence |
+| Battery | The kernel has a driver for the fuel gauge, still to be tested; until then the health HAL reports a full battery |
+| Sensors, cameras | Not yet |
 
 ## Partitions
 
@@ -236,14 +239,43 @@ for its modules: build again with the files from the new run.
 | `qca/crbtfw21.tlv`, `qca/crnv21.bin` | Samsung's, from the stock vendor partition (`extract-files.sh`): the Bluetooth firmware and its NVM |
 | `regulatory.db` | [wireless-regdb](https://git.kernel.org/pub/scm/linux/kernel/git/wens/wireless-regdb.git), in [`firmware/`](firmware) (with its license): the regulatory database for cfg80211 |
 
+## Audio
+
+The tablet has four speakers, at the corners of its short edges, each with a
+CS35L41 amplifier on the secondary TDM interface. The kernel's sound card
+has a channel for each. Android plays stereo: this device's primary module
+for AOSP's audio HAL ([`audio`](audio)) maps it onto the four speakers as
+the screen is turned, the two on the left of the screen playing the left
+channel. Android reports the screen's rotation to the HAL
+(`ro.audio.monitorRotation`). Samsung's software does the same, in a
+post-processing module on the ADSP that mainline's audio drivers can't load.
+
+The HAL is AOSP's service (`hardware/interfaces/audio/aidl/default`) with
+that module in place of AOSP's primary one. It ships as an APEX,
+`com.android.hardware.audio.gts6lwifi`, as AOSP's does, with AOSP's effects.
+The Bluetooth and remote submix modules are AOSP's.
+
+Which corner each amplifier drives comes from Samsung's sources, and still
+has to be confirmed on the tablet: play a left-right test track in
+landscape (front camera at the top) and in portrait, both ways round. The
+left channel should come from the left of the screen each time. If it
+doesn't, the corners in [`SpeakerRouting.cpp`](audio/SpeakerRouting.cpp)
+are wrong. `atest gts6lwifi_speaker_routing_test` checks the routing for
+each rotation.
+
+The amplifiers run without their DSP firmware (Cirrus's speaker protection,
+on the stock vendor partition), which limits how hot the speakers get. Their
+mainline driver can load it, but that isn't set up yet: keep the volume
+moderate.
+
 ## GSI
 
 Everything for this hardware is on the vendor partition, so that a generic
 system image can replace `system`:
 
-* the HALs: drm_hwcomposer and minigbm, Mesa (EGL, GLES, Vulkan), the
-  default audio, Wi-Fi and Bluetooth HALs, KeyMint and Gatekeeper
-  (software), health, power and thermal;
+* the HALs: drm_hwcomposer and minigbm, Mesa (EGL, GLES, Vulkan), audio,
+  the default Wi-Fi and Bluetooth HALs, KeyMint and Gatekeeper (software),
+  health, power and thermal;
 * wpa_supplicant and hostapd, rmtfs, tqftpserv, the firmware and the kernel
   modules;
 * the init scripts, the fstab, ueventd's rules and the SELinux policy
@@ -271,7 +303,7 @@ depended on, and the AIDL HALs that replace them here.
   ath10k has finished its handshake with the WLAN firmware.
 * **Bluetooth** can't wake the tablet from suspend: the UART's wakeup
   interrupt kept Bluetooth from starting at boot.
-* No audio, sensors, cameras, S Pen or battery readings: no drivers yet.
+* No microphones, sensors, cameras or S Pen: no drivers yet.
 
 ## Diagnostic builds
 
