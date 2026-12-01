@@ -25,4 +25,8 @@
 
     <!-- The panel is natively landscape (2560x1600) -->
     <bool name="config_supportAutoRotation">true</bool>
+
+    <!-- The book cover's magnet (the hall sensor, SW_LID) puts the tablet to
+         sleep and wakes it, as on stock -->
+    <bool name="config_lidControlsSleep">true</bool>
 </resources>
