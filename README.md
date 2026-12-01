@@ -27,7 +27,8 @@ Everything for this hardware is on the vendor partition (see [GSI](#gsi)).
 | KeyMint, Gatekeeper | Software implementations: the mainline kernel has no Qualcomm TEE (qseecom) driver |
 | Speakers (four CS35L41) | AOSP's audio HAL, with this device's primary module ([`audio`](audio)): stereo on all four, following the screen's rotation (see [Audio](#audio)). Needs the kernel's sound card: not tested yet |
 | Microphones | Not yet: no driver for their codec (CS48L33). The built-in microphone records silence |
-| Battery | The fuel gauge works (the kernel's SM5705 driver); AOSP's health HAL reads it, and whether the tablet is plugged in from the MUIC. The charger itself has no driver: charging is the hardware's own |
+| Battery | The fuel gauge works (the kernel's SM5705 driver); AOSP's health HAL reads it, the battery's temperature (from its thermistor, kernel run 73 on) and whether the tablet is plugged in from the MUIC. The charger itself has no driver: charging is the hardware's own |
+| Temperatures | This device's thermal HAL ([`thermal`](thermal)): the kernel's thermal zones (the SoC's sensors; the board's thermistors and the battery's from kernel run 73 on), and the skin temperature, estimated from the thermistors as the stock firmware does, which Android throttles by from 41 degrees |
 | Vibrator | This device's vibrator HAL ([`vibrator`](vibrator)), over the kernel's pwm-vibrator: on and off, amplitude, and click effects. Needs kernel run 70 on: not tested yet |
 | Sensors | Qualcomm's sensor core, on the SLPI: hexagonrpcd serves it its files (needs `external/hexagonrpc`, in the local manifest); no sensors HAL yet |
 | Cameras | Not yet |

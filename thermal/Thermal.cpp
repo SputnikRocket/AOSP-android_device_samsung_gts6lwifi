@@ -15,12 +15,14 @@
  */
 
 /*
- * The temperatures are the kernel's thermal zones (the SoC's sensors), typed
- * by their names; how hot each is against its own trip points gives its
- * throttling status: passive (the kernel starts cooling) severe, hot
- * critical, critical (the kernel shuts down) shutdown. The cooling devices
- * are the kernel's, with their current states. A poll tells the callbacks
- * when a zone's status changes.
+ * The temperatures are the kernel's thermal zones (the SoC's sensors, the
+ * board's thermistors and the battery's), typed by their names; how hot each
+ * is against its own trip points gives its throttling status: passive (the
+ * kernel starts cooling) severe, hot critical, critical (the kernel shuts
+ * down) shutdown. Besides them, the skin temperature, which Android throttles
+ * by, is estimated from the thermistors as the stock firmware does. The
+ * cooling devices are the kernel's, with their current states. A poll tells
+ * the callbacks when a temperature's status changes.
  */
 
 #define LOG_TAG "ThermalGts6lwifi"
@@ -30,10 +32,12 @@
 #include <dirent.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <fstream>
 #include <limits>
+#include <optional>
 
 #include <android-base/logging.h>
 
@@ -43,6 +47,24 @@ namespace {
 
 constexpr char kThermalDir[] = "/sys/class/thermal/";
 constexpr auto kPollInterval = std::chrono::seconds(10);
+constexpr size_t kSeverities = static_cast<size_t>(ThrottlingSeverity::SHUTDOWN) + 1;
+
+// The board's thermistors' zones (see the kernel's device tree)
+constexpr char kApZone[] = "ap-thermal";
+constexpr char kChargerZone[] = "charger-thermal";
+constexpr char kPaZone[] = "pa-thermal";
+
+// The skin temperature, front and back, as weighted averages of the
+// thermistors' and the battery's temperatures (Celsius), and where its
+// throttling starts: the model of LineageOS's device tree for the LTE model
+// (gts6l, configs/thermal/thermal_info_config.json), which follows the stock
+// firmware. The skin is the hotter side.
+struct SkinModel {
+    float ap, battery, charger, pa, offset;
+};
+constexpr SkinModel kSkinFront = {0.297681f, 0.213250f, -0.002795f, 0.407237f, 2.8801f};
+constexpr SkinModel kSkinBack = {0.276954f, 0.371262f, 0.062073f, 0.213835f, 2.3138f};
+constexpr float kSkinModerate = 41, kSkinSevere = 43, kSkinHysteresis = 2;
 
 bool readString(const std::string& path, std::string* value) {
     std::ifstream file(path);
@@ -78,9 +100,13 @@ bool contains(const std::string& name, const char* part) {
 }
 
 TemperatureType zoneType(const std::string& name) {
+    if (name == kApZone) return TemperatureType::SOC;
+    if (name == kPaZone) return TemperatureType::POWER_AMPLIFIER;
     if (contains(name, "cpu")) return TemperatureType::CPU;
     if (contains(name, "gpu")) return TemperatureType::GPU;
-    if (contains(name, "battery") || contains(name, "bms")) return TemperatureType::BATTERY;
+    // The power supply's zone, named after its driver
+    if (contains(name, "battery") || contains(name, "bms") || contains(name, "fuel-gauge"))
+        return TemperatureType::BATTERY;
     if (contains(name, "skin") || contains(name, "quiet")) return TemperatureType::SKIN;
     if (contains(name, "npu")) return TemperatureType::NPU;
     if (contains(name, "modem") || contains(name, "mdm")) return TemperatureType::MODEM;
@@ -98,13 +124,64 @@ CoolingType coolingType(const std::string& name) {
     return CoolingType::COMPONENT;
 }
 
-// A thermal zone: its temperature, and where its trip points are (Celsius)
+constexpr std::array<float, kSeverities> kNoThresholds = [] {
+    std::array<float, kSeverities> thresholds;
+    thresholds.fill(std::numeric_limits<float>::quiet_NaN());
+    return thresholds;
+}();
+
+// A temperature: a thermal zone's or the skin's, and where each of its
+// throttling statuses starts (Celsius). Once there, a status lasts until the
+// temperature is the hysteresis below where it starts.
 struct Zone {
     std::string name;
     TemperatureType type;
     float celsius;
-    float passive = NAN, hot = NAN, critical = NAN;
+    std::array<float, kSeverities> hot = kNoThresholds;
+    float hysteresis = 0;
 };
+
+size_t slot(ThrottlingSeverity severity) {
+    return static_cast<size_t>(severity);
+}
+
+// The status a trip point's kind starts
+ThrottlingSeverity tripSeverity(const std::string& kind) {
+    if (kind == "passive") return ThrottlingSeverity::SEVERE;
+    if (kind == "hot") return ThrottlingSeverity::CRITICAL;
+    if (kind == "critical") return ThrottlingSeverity::SHUTDOWN;
+    return ThrottlingSeverity::NONE;
+}
+
+const Zone* find(const std::vector<Zone>& zones, const std::string& name) {
+    const auto it = std::find_if(zones.begin(), zones.end(),
+                                 [&](const Zone& zone) { return zone.name == name; });
+    return it == zones.end() ? nullptr : &*it;
+}
+
+// From the board's thermistors and the battery, if they are all there
+std::optional<Zone> estimateSkin(const std::vector<Zone>& zones) {
+    const Zone* ap = find(zones, kApZone);
+    const Zone* charger = find(zones, kChargerZone);
+    const Zone* pa = find(zones, kPaZone);
+    const auto battery = std::find_if(zones.begin(), zones.end(), [](const Zone& zone) {
+        return zone.type == TemperatureType::BATTERY;
+    });
+    if (!ap || !charger || !pa || battery == zones.end()) return std::nullopt;
+
+    const auto estimate = [&](const SkinModel& model) {
+        return model.ap * ap->celsius + model.battery * battery->celsius +
+               model.charger * charger->celsius + model.pa * pa->celsius + model.offset;
+    };
+    Zone skin;
+    skin.name = "skin";
+    skin.type = TemperatureType::SKIN;
+    skin.celsius = std::max(estimate(kSkinFront), estimate(kSkinBack));
+    skin.hot[slot(ThrottlingSeverity::MODERATE)] = kSkinModerate;
+    skin.hot[slot(ThrottlingSeverity::SEVERE)] = kSkinSevere;
+    skin.hysteresis = kSkinHysteresis;
+    return skin;
+}
 
 std::vector<Zone> readZones() {
     std::vector<Zone> zones;
@@ -125,52 +202,46 @@ std::vector<Zone> readZones() {
 
             if (!readString(trip + "_type", &tripType) || !readLong(trip + "_temp", &tripMilli))
                 break;
-            const float celsius = tripMilli / 1000.0f;
-            float* slot = tripType == "passive"    ? &zone.passive
-                          : tripType == "hot"      ? &zone.hot
-                          : tripType == "critical" ? &zone.critical
-                                                   : nullptr;
+            const ThrottlingSeverity starts = tripSeverity(tripType);
+            if (starts == ThrottlingSeverity::NONE) continue;
             // The lowest of each kind
-            if (slot && (std::isnan(*slot) || celsius < *slot)) *slot = celsius;
+            const float celsius = tripMilli / 1000.0f;
+            float& start = zone.hot[slot(starts)];
+            if (std::isnan(start) || celsius < start) start = celsius;
         }
         zones.push_back(std::move(zone));
     }
+    if (std::optional<Zone> skin = estimateSkin(zones)) zones.push_back(std::move(*skin));
     return zones;
 }
 
-ThrottlingSeverity severity(const Zone& zone) {
-    if (!std::isnan(zone.critical) && zone.celsius >= zone.critical)
-        return ThrottlingSeverity::SHUTDOWN;
-    if (!std::isnan(zone.hot) && zone.celsius >= zone.hot) return ThrottlingSeverity::CRITICAL;
-    if (!std::isnan(zone.passive) && zone.celsius >= zone.passive)
-        return ThrottlingSeverity::SEVERE;
+ThrottlingSeverity severity(const Zone& zone, ThrottlingSeverity previous) {
+    for (size_t i = kSeverities - 1; i > 0; i--) {
+        float start = zone.hot[i];
+        if (std::isnan(start)) continue;
+        if (slot(previous) >= i) start -= zone.hysteresis;
+        if (zone.celsius >= start) return static_cast<ThrottlingSeverity>(i);
+    }
     return ThrottlingSeverity::NONE;
 }
 
-Temperature toTemperature(const Zone& zone) {
+Temperature toTemperature(const Zone& zone, ThrottlingSeverity status) {
     Temperature temperature;
 
     temperature.type = zone.type;
     temperature.name = zone.name;
     temperature.value = zone.celsius;
-    temperature.throttlingStatus = severity(zone);
+    temperature.throttlingStatus = status;
     return temperature;
 }
 
 TemperatureThreshold toThreshold(const Zone& zone) {
-    constexpr size_t kSeverities = static_cast<size_t>(ThrottlingSeverity::SHUTDOWN) + 1;
     TemperatureThreshold threshold;
 
     threshold.type = zone.type;
     threshold.name = zone.name;
-    threshold.hotThrottlingThresholds.assign(kSeverities, NAN);
+    threshold.hotThrottlingThresholds.assign(zone.hot.begin(), zone.hot.end());
     threshold.coldThrottlingThresholds.assign(kSeverities, NAN);
-    threshold.hotThrottlingThresholds[static_cast<size_t>(ThrottlingSeverity::SEVERE)] =
-            zone.passive;
-    threshold.hotThrottlingThresholds[static_cast<size_t>(ThrottlingSeverity::CRITICAL)] =
-            zone.hot;
-    threshold.hotThrottlingThresholds[static_cast<size_t>(ThrottlingSeverity::SHUTDOWN)] =
-            zone.critical;
     return threshold;
 }
 
@@ -204,22 +275,28 @@ Thermal::~Thermal() {
     mPoller.join();
 }
 
-// Tells the callbacks about the zones whose throttling status changed
+// The temperature's throttling status at the last poll
+ThrottlingSeverity Thermal::lastSeverity(const std::string& name) {
+    std::lock_guard<std::mutex> lock(mLock);
+    const auto last = mLastSeverity.find(name);
+    return last == mLastSeverity.end() ? ThrottlingSeverity::NONE : last->second;
+}
+
+// Keeps the temperatures' throttling statuses, and tells the callbacks about
+// those that changed
 void Thermal::poll() {
     std::unique_lock<std::mutex> lock(mLock);
 
     while (!mCondition.wait_for(lock, kPollInterval, [this] { return mQuit; })) {
-        if (mCallbacks.empty()) continue;
-
         const std::vector<Callback> callbacks = mCallbacks;
         std::vector<Temperature> changed;
         for (const Zone& zone : readZones()) {
-            const ThrottlingSeverity now = severity(zone);
-            auto [last, added] = mLastSeverity.try_emplace(zone.name, now);
-            if (!added && last->second != now) changed.push_back(toTemperature(zone));
+            auto [last, added] = mLastSeverity.try_emplace(zone.name, ThrottlingSeverity::NONE);
+            const ThrottlingSeverity now = severity(zone, last->second);
+            if (!added && last->second != now) changed.push_back(toTemperature(zone, now));
             last->second = now;
         }
-        if (changed.empty()) continue;
+        if (changed.empty() || callbacks.empty()) continue;
 
         lock.unlock();
         for (const Temperature& temperature : changed) {
@@ -248,7 +325,10 @@ ndk::ScopedAStatus Thermal::getCoolingDevicesWithType(CoolingType in_type,
 
 ndk::ScopedAStatus Thermal::getTemperatures(std::vector<Temperature>* out_temperatures) {
     out_temperatures->clear();
-    for (const Zone& zone : readZones()) out_temperatures->push_back(toTemperature(zone));
+    for (const Zone& zone : readZones()) {
+        const ThrottlingSeverity status = severity(zone, lastSeverity(zone.name));
+        out_temperatures->push_back(toTemperature(zone, status));
+    }
     return ndk::ScopedAStatus::ok();
 }
 
@@ -256,7 +336,9 @@ ndk::ScopedAStatus Thermal::getTemperaturesWithType(TemperatureType in_type,
                                                     std::vector<Temperature>* out_temperatures) {
     out_temperatures->clear();
     for (const Zone& zone : readZones()) {
-        if (zone.type == in_type) out_temperatures->push_back(toTemperature(zone));
+        if (zone.type != in_type) continue;
+        const ThrottlingSeverity status = severity(zone, lastSeverity(zone.name));
+        out_temperatures->push_back(toTemperature(zone, status));
     }
     return ndk::ScopedAStatus::ok();
 }

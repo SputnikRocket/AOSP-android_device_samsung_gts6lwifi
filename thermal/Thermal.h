@@ -28,8 +28,8 @@
 
 namespace aidl::android::hardware::thermal::impl::gts6lwifi {
 
-// The kernel's thermal zones and cooling devices (/sys/class/thermal), as
-// Android's thermal HAL
+// The kernel's thermal zones and cooling devices (/sys/class/thermal), and
+// the skin temperature estimated from them, as Android's thermal HAL
 class Thermal : public BnThermal {
   public:
     Thermal();
@@ -69,6 +69,7 @@ class Thermal : public BnThermal {
     };
 
     void poll();
+    ThrottlingSeverity lastSeverity(const std::string& name);
 
     std::mutex mLock;
     std::condition_variable mCondition;
