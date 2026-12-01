@@ -78,10 +78,12 @@ bool isStereoPcm16(const StreamContext& context) {
 
 StreamOutSpeakers::StreamOutSpeakers(StreamContext&& context, const SourceMetadata& sourceMetadata,
                                      const std::optional<AudioOffloadInfo>& offloadInfo,
-                                     std::shared_ptr<const RotationState> rotation)
+                                     std::shared_ptr<const RotationState> rotation,
+                                     std::shared_ptr<SpeakerAmps> amps)
     : StreamOut(std::move(context), offloadInfo),
       StreamCommonImpl(&mContextInstance, sourceMetadata),
       mRotation(std::move(rotation)),
+      mAmps(std::move(amps)),
       mSampleRate(getContext().getSampleRate()),
       mRouter(currentRouting()) {}
 
@@ -136,6 +138,7 @@ StreamOutSpeakers::~StreamOutSpeakers() {
     config.start_threshold = kPeriodFrames * kPeriodCount / 2;
     config.stop_threshold = kPeriodFrames * kPeriodCount;
 
+    mAmps->route();
     mPcm = pcm_open(kCard, kDevice, PCM_OUT | PCM_MONOTONIC, &config);
     if (!pcm_is_ready(mPcm)) {
         // Keep Android's playback going, and say why there is no sound
@@ -144,6 +147,14 @@ StreamOutSpeakers::~StreamOutSpeakers() {
         pcm_close(mPcm);
         mPcm = nullptr;
         mDiscard = true;
+        return ::android::OK;
+    }
+
+    // Preparing the PCM turns the amplifiers on, and runs their DSPs
+    if (pcm_prepare(mPcm) != 0) {
+        LOG(WARNING) << __func__ << ": cannot prepare the speakers: " << pcm_get_error(mPcm);
+    } else {
+        mAmps->calibrate();
     }
     return ::android::OK;
 }

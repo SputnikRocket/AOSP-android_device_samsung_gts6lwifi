@@ -20,7 +20,8 @@ package {
 
 // AOSP's default audio HAL service, with this device's primary module: the
 // four speakers, which play stereo as the screen is turned
-// (StreamOutSpeakers.cpp). The other modules (Bluetooth, remote submix) are
+// (StreamOutSpeakers.cpp), protected by their amplifiers' DSPs
+// (SpeakerAmps.h). The other modules (Bluetooth, remote submix) are
 // AOSP's. It runs in place of the core service of AOSP's audio APEX
 // (com.android.hardware.audio), which provides the rest: the effects, their
 // service, and the VINTF declarations (see the init script).
@@ -49,6 +50,8 @@ cc_binary {
     ],
     srcs: [
         "PrimaryModule.cpp",
+        "SpeakerAmps.cpp",
+        "SpeakerCalibration.cpp",
         "SpeakerRouting.cpp",
         "StreamOutSpeakers.cpp",
         "main.cpp",
@@ -69,6 +72,21 @@ cc_test {
     srcs: [
         "SpeakerRouting.cpp",
         "SpeakerRoutingTest.cpp",
+    ],
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+}
+
+// How the speakers' calibration is read, and written to their DSPs
+cc_test {
+    name: "gts6lwifi_speaker_calibration_test",
+    host_supported: true,
+    srcs: [
+        "SpeakerCalibration.cpp",
+        "SpeakerCalibrationTest.cpp",
     ],
     cflags: [
         "-Wall",

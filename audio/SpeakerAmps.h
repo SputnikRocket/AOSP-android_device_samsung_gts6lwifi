@@ -1,0 +1,73 @@
+/*
+ * Copyright (C) 2026 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+#pragma once
+
+#include <array>
+#include <atomic>
+#include <mutex>
+#include <thread>
+
+#include "SpeakerCalibration.h"
+
+struct mixer;
+
+namespace aidl::android::hardware::audio::core::gts6lwifi {
+
+// The sound card's controls for the speakers: the ADSP's route from the
+// playback stream (MultiMedia1) to their TDM port, and their four CS35L41
+// amplifiers.
+//
+// The amplifiers' DSPs run Cirrus's speaker protection, as on stock: it
+// limits the speakers' temperature and excursion from a model of each one,
+// calibrated at the factory. Its firmware and tuning are stock's, from the
+// vendor partition (cs35l41-dsp1-spk-prot.wmfw and .bin, in
+// /vendor/firmware), and the calibration is on the EFS partition, mounted
+// read-only. The DSPs load the firmware when the HAL starts, in the
+// background, and the speakers play through them from the next stream on.
+// Until then, or without the firmware, the amplifiers play the TDM slots
+// directly, unprotected.
+class SpeakerAmps {
+  public:
+    SpeakerAmps();
+    ~SpeakerAmps();
+
+    SpeakerAmps(const SpeakerAmps&) = delete;
+    SpeakerAmps& operator=(const SpeakerAmps&) = delete;
+
+    // Before a stream opens the speakers' PCM: the route to the speakers,
+    // through the DSPs once they run the protection
+    void route();
+
+    // Once the stream's PCM is prepared, which runs the DSPs: their
+    // calibration, as stock writes it each time they start
+    void calibrate();
+
+    static constexpr size_t kAmpCount = 4;
+
+  private:
+    void loadProtection();
+
+    std::mutex mLock;  // for the mixer and mThroughDsp
+    struct mixer* mMixer = nullptr;
+    bool mThroughDsp = false;  // the amplifiers play through their DSPs
+
+    std::array<SpeakerCalibration, kAmpCount> mCalibration;  // set before mLoaded
+    std::atomic<bool> mLoaded = false;  // the DSPs run the protection
+    std::thread mLoader;
+};
+
+}  // namespace aidl::android::hardware::audio::core::gts6lwifi
