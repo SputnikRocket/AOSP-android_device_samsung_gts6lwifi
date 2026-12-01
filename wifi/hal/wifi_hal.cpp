@@ -30,6 +30,8 @@
  *  - the country code, which Android sets through the HAL before it starts
  *    an access point on 5 GHz;
  *  - the feature set, from the driver's capabilities;
+ *  - the channels usable for each interface mode, under the current
+ *    regulatory domain, from which Android picks its access point's;
  *  - the driver and firmware versions, for bug reports.
  *
  * The rest is left to the HAL's stubs (WIFI_ERROR_NOT_SUPPORTED): Android
@@ -51,6 +53,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <chrono>
 #include <functional>
 #include <map>
@@ -231,6 +234,102 @@ int wiphyHandler(nl_msg* msg, void* arg) {
     return NL_SKIP;
 }
 
+// A channel, with its regulatory flags, from the wiphy's bands
+struct Channel {
+    uint32_t freq = 0;
+    int band = -1;  // enum nl80211_band
+    bool disabled = false;
+    bool no_ir = false;  // no initiating radiation: no access point, no group owner
+    bool radar = false;  // DFS
+    bool no_ht40_minus = false;
+    bool no_ht40_plus = false;
+    bool no_80mhz = false;
+};
+
+// One part of a (split) wiphy dump: each part has some of a band's channels
+int channelsHandler(nl_msg* msg, void* arg) {
+    auto* channels = static_cast<std::vector<Channel>*>(arg);
+    auto* gnlh = static_cast<genlmsghdr*>(nlmsg_data(nlmsg_hdr(msg)));
+    nlattr* tb[NL80211_ATTR_MAX + 1];
+    nlattr* band;
+    int rem_band;
+
+    if (nla_parse(tb, NL80211_ATTR_MAX, genlmsg_attrdata(gnlh, 0), genlmsg_attrlen(gnlh, 0),
+                  nullptr) ||
+        !tb[NL80211_ATTR_WIPHY_BANDS])
+        return NL_SKIP;
+
+    nla_for_each_nested(band, tb[NL80211_ATTR_WIPHY_BANDS], rem_band) {
+        nlattr* tb_band[NL80211_BAND_ATTR_MAX + 1];
+        nlattr* freq;
+        int rem_freq;
+
+        if (nla_parse_nested(tb_band, NL80211_BAND_ATTR_MAX, band, nullptr) ||
+            !tb_band[NL80211_BAND_ATTR_FREQS])
+            continue;
+
+        nla_for_each_nested(freq, tb_band[NL80211_BAND_ATTR_FREQS], rem_freq) {
+            nlattr* tb_freq[NL80211_FREQUENCY_ATTR_MAX + 1];
+            Channel channel;
+
+            if (nla_parse_nested(tb_freq, NL80211_FREQUENCY_ATTR_MAX, freq, nullptr) ||
+                !tb_freq[NL80211_FREQUENCY_ATTR_FREQ])
+                continue;
+
+            channel.freq = nla_get_u32(tb_freq[NL80211_FREQUENCY_ATTR_FREQ]);
+            channel.band = nla_type(band);
+            channel.disabled = tb_freq[NL80211_FREQUENCY_ATTR_DISABLED];
+            channel.no_ir = tb_freq[NL80211_FREQUENCY_ATTR_NO_IR];
+            channel.radar = tb_freq[NL80211_FREQUENCY_ATTR_RADAR];
+            channel.no_ht40_minus = tb_freq[NL80211_FREQUENCY_ATTR_NO_HT40_MINUS];
+            channel.no_ht40_plus = tb_freq[NL80211_FREQUENCY_ATTR_NO_HT40_PLUS];
+            channel.no_80mhz = tb_freq[NL80211_FREQUENCY_ATTR_NO_80MHZ];
+            channels->push_back(channel);
+        }
+    }
+
+    return NL_SKIP;
+}
+
+// The legacy HAL's band, for one of nl80211's
+uint32_t bandMask(int band) {
+    switch (band) {
+        case NL80211_BAND_2GHZ:
+            return WLAN_MAC_2_4_BAND;
+        case NL80211_BAND_5GHZ:
+            return WLAN_MAC_5_0_BAND;
+        case NL80211_BAND_6GHZ:
+            return WLAN_MAC_6_0_BAND;
+        case NL80211_BAND_60GHZ:
+            return WLAN_MAC_60_0_BAND;
+        default:
+            return 0;
+    }
+}
+
+// The widest channel the regulatory rules allow around it
+wifi_channel_width maxWidth(const Channel& channel) {
+    const bool ht40 = !channel.no_ht40_minus || !channel.no_ht40_plus;
+
+    if (channel.band != NL80211_BAND_2GHZ && ht40 && !channel.no_80mhz)
+        return WIFI_CHAN_WIDTH_80;
+    return ht40 ? WIFI_CHAN_WIDTH_40 : WIFI_CHAN_WIDTH_20;
+}
+
+// The interface modes (BIT(WIFI_INTERFACE_*)) a channel can be used for: a
+// station's anywhere enabled, an access point's or group owner's only where
+// it may initiate radiation, and not on DFS channels (no radar detection)
+uint32_t usableModes(const Channel& channel) {
+    constexpr uint32_t kStationModes = (1 << WIFI_INTERFACE_STA) |
+                                       (1 << WIFI_INTERFACE_P2P_CLIENT) |
+                                       (1 << WIFI_INTERFACE_TDLS);
+    constexpr uint32_t kApModes = (1 << WIFI_INTERFACE_SOFTAP) | (1 << WIFI_INTERFACE_P2P_GO);
+
+    if (channel.disabled) return 0;
+    if (channel.no_ir || channel.radar) return kStationModes;
+    return kStationModes | kApModes;
+}
+
 // The driver's name and version and its firmware's version, from ethtool
 bool driverInfo(const std::string& ifname, ethtool_drvinfo* info) {
     int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
@@ -405,6 +504,58 @@ wifi_error halSetCountryCode(wifi_interface_handle /*iface*/, const char* countr
     return errnoToWifiError(err);
 }
 
+/*
+ * The channels usable now, under the current regulatory domain, for the
+ * given bands and interface modes. Android takes its access point's
+ * channels from these: without a country (the world domain), no 5 GHz
+ * channel allows one. The filters (cellular coexistence, concurrency, NAN)
+ * have nothing to remove here.
+ */
+wifi_error halGetUsableChannels(wifi_handle handle, u32 band_mask, u32 iface_mode_mask,
+                                u32 /*filter_mask*/, u32 max_size, u32* size,
+                                wifi_usable_channel* usable) {
+    std::vector<Channel> channels;
+
+    if (!handle || !size || (max_size && !usable)) return WIFI_ERROR_INVALID_ARGS;
+    *size = 0;
+
+    // The device has one wiphy
+    int err = nl80211Request(
+            NL80211_CMD_GET_WIPHY, NLM_F_DUMP,
+            [](nl_msg* msg) { return nla_put_flag(msg, NL80211_ATTR_SPLIT_WIPHY_DUMP); },
+            channelsHandler, &channels);
+    if (err < 0) {
+        ALOGE("Cannot read the channels: %s", strerror(-err));
+        return errnoToWifiError(err);
+    }
+
+    // By frequency: with several wiphys, a channel usable on any of them
+    std::map<uint32_t, wifi_usable_channel> byFreq;
+    for (const Channel& channel : channels) {
+        const uint32_t modes = usableModes(channel) & iface_mode_mask;
+
+        if (!(bandMask(channel.band) & band_mask) || !modes) continue;
+
+        const wifi_usable_channel entryValue = {
+                .freq = static_cast<wifi_channel>(channel.freq),
+                .width = maxWidth(channel),
+                .iface_mode_mask = modes,
+        };
+        auto [entry, added] = byFreq.try_emplace(channel.freq, entryValue);
+        if (!added) {
+            entry->second.iface_mode_mask |= modes;
+            entry->second.width = std::max(entry->second.width, maxWidth(channel));
+        }
+    }
+
+    for (const auto& [freq, channel] : byFreq) {
+        if (*size >= max_size) break;
+        usable[(*size)++] = channel;
+    }
+
+    return WIFI_SUCCESS;
+}
+
 wifi_error halGetDriverVersion(wifi_interface_handle iface, char* buffer, int buffer_size) {
     ethtool_drvinfo info;
 
@@ -436,6 +587,7 @@ wifi_error init_wifi_vendor_hal_func_table(wifi_hal_fn* fn) {
     fn->wifi_get_iface_name = halGetIfaceName;
     fn->wifi_get_supported_feature_set = halGetSupportedFeatureSet;
     fn->wifi_set_country_code = halSetCountryCode;
+    fn->wifi_get_usable_channels = halGetUsableChannels;
     fn->wifi_get_driver_version = halGetDriverVersion;
     fn->wifi_get_firmware_version = halGetFirmwareVersion;
 

@@ -22,7 +22,7 @@ Everything for this hardware is on the vendor partition (see [GSI](#gsi)).
 | Display (AMSA05RB06, dual DSI, command mode) | Works, through drm_hwcomposer, which also sets the brightness (the panel's `/sys/class/backlight` device) |
 | GPU (Adreno 640) | Works: Mesa from the Linaro vendor package; the zap shader comes from the device's firmware partition |
 | Touchscreen | Works |
-| Wi-Fi (WCN3998, ath10k) | Station, hotspot (2.4 GHz) and Wi-Fi Direct work, through wpa_supplicant and hostapd over nl80211. AOSP's Wi-Fi HAL, with this device's library ([`wifi/hal`](wifi/hal)), is there for the 5 GHz hotspot: still to be tested. See [Known issues](#known-issues) |
+| Wi-Fi (WCN3998, ath10k) | Station, hotspot (2.4 and 5 GHz) and Wi-Fi Direct work, through wpa_supplicant and hostapd over nl80211, with AOSP's Wi-Fi HAL and this device's library for it ([`wifi/hal`](wifi/hal)). See [Known issues](#known-issues) |
 | Bluetooth (WCN3998, hci_qca) | Works, A2DP included: the default Bluetooth HAL over the kernel's HCI user channel, with an address set at boot. The fix for Bluetooth at boot (kernel run 67 on) still has to be tested |
 | KeyMint, Gatekeeper | Software implementations: the mainline kernel has no Qualcomm TEE (qseecom) driver |
 | Speakers (four CS35L41) | AOSP's audio HAL, with this device's primary module ([`audio`](audio)): stereo on all four, following the screen's rotation (see [Audio](#audio)). Needs the kernel's sound card: not tested yet |
@@ -292,13 +292,18 @@ depended on, and the AIDL HALs that replace them here.
 
 ## Known issues
 
-* **5 GHz disconnect**: the WLAN firmware crashes every time the station
-  leaves a 5 GHz access point; ath10k restarts it, and Wi-Fi comes back.
-  The kernel's README has the details and the switches that test it.
-* **5 GHz hotspot**: Android sets the access point's country through the
-  Wi-Fi HAL, and refuses 5 GHz without it. The device now has AOSP's Wi-Fi
-  HAL, with a library that sets the country over nl80211, but a 5 GHz
-  hotspot hasn't been tried with it yet.
+* **Station teardown**: the WLAN firmware often crashes when the station
+  disconnects (`cmnos_thread.c:4005`), on either band: when it leaves an
+  access point, and when it stops for the hotspot. ath10k restarts it and
+  Wi-Fi comes back, but a hotspot started at that moment fails, and has to
+  be started again. The kernel's README has the details.
+* **5 GHz hotspot**: Android needs a country for it, which a tablet without
+  telephony only has from the access points around: right after the
+  station stops, it may have none. The library tells Android which channels
+  allow an access point under the current regulatory domain (none on
+  5 GHz without a country), so that a hotspot on "2.4 and 5 GHz" falls back
+  to 2.4 GHz rather than failing; and its 5 GHz channels leave out 165,
+  where hostapd can't set up a 40 MHz channel. Still to be tested.
 * **Modem restarts**: at many boots the modem restarted every 40 s, up to
   ten times, with no reason given, and the WLAN firmware only came up after
   the last restart. The likely cause is the TFTP server the modem loads the

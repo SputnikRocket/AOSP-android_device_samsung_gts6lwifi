@@ -25,4 +25,8 @@
          points around (their 802.11d country element): an access point on
          5 GHz needs one -->
     <bool translatable="false" name="config_wifiUpdateCountryCodeFromScanResultGeneric">true</bool>
+
+    <!-- The access point's 5 GHz channels: hostapd (its AIDL service) sets
+         up 40 MHz and wider channels as HT40+, which channel 165 can't be -->
+    <string translatable="false" name="config_wifiSoftap5gChannelList">36-48,149-161</string>
 </resources>
