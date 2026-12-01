@@ -77,6 +77,8 @@ on property:sys.boot_completed=1
     write /dev/cpuset/top-app/cpus 0-7
     write /dev/cpuset/background/cpus 0-1
     write /dev/cpuset/system-background/cpus 0-3
+    # The power HAL applies hints from now on (libperfmgr waits for this)
+    setprop vendor.powerhal.init 1
     trigger sys-boot-completed-set
 
 on sys-boot-completed-set && property:persist.sys.zram_enabled=1

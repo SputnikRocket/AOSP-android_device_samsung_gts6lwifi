@@ -178,12 +178,28 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     android.hardware.vibrator-service.gts6lwifi
 
-# Power: AOSP's example HAL, which takes the hints and does nothing with
-# them. No power statistics HAL: AOSP's only reports made-up rails.
-# Thermal: this device's HAL (thermal/), from the kernel's thermal zones.
+# Power and thermal: the Pixel HALs (pixel/, as AOSP last released them),
+# configured for this tablet. Power: libperfmgr's, which raises and caps the
+# CPU and GPU frequencies for Android's hints (power/powerhint.json, with
+# Google's SM8150 values) and boosts the threads of hint sessions (ADPF).
+# Thermal: the kernel's thermal zones, and the skin temperature estimated from
+# the board's thermistors (thermal/thermal_info_config.json). No power
+# statistics HAL: AOSP's only reports made-up rails.
+PRODUCT_SOONG_NAMESPACES += \
+    hardware/google/interfaces
 PRODUCT_PACKAGES += \
-    android.hardware.power-service.example \
-    android.hardware.thermal-service.gts6lwifi
+    android.hardware.power-service.pixel-libperfmgr \
+    android.hardware.thermal-service.pixel \
+    thermal_symlinks
+PRODUCT_PACKAGES_DEBUG += \
+    sendhint
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/power/powerhint.json:$(TARGET_COPY_OUT_VENDOR)/etc/powerhint.json \
+    $(LOCAL_PATH)/thermal/thermal_info_config.json:$(TARGET_COPY_OUT_VENDOR)/etc/thermal_info_config.json
+# Hint sessions for SurfaceFlinger's and the UI renderer's threads
+PRODUCT_VENDOR_PROPERTIES += \
+    debug.sf.enable_adpf_cpu_hint=true \
+    debug.hwui.use_hint_manager=true
 
 PRODUCT_PACKAGES += \
     suspend_blocker

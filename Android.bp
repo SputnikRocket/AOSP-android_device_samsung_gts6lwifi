@@ -16,7 +16,11 @@
 
 // db845c's namespace for libqrtr (tqftpserv)
 soong_namespace {
-    imports: ["device/linaro/dragonboard"],
+    imports: [
+        "device/linaro/dragonboard",
+        // google.hardware.power.extension.pixel, for the power HAL (pixel/)
+        "hardware/google/interfaces",
+    ],
 }
 
 package {
