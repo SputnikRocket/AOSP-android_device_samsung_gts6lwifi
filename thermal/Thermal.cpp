@@ -20,9 +20,9 @@
  * is against its own trip points gives its throttling status: passive (the
  * kernel starts cooling) severe, hot critical, critical (the kernel shuts
  * down) shutdown. Besides them, the skin temperature, which Android throttles
- * by, is estimated from the thermistors as the stock firmware does. The
- * cooling devices are the kernel's, with their current states. A poll tells
- * the callbacks when a temperature's status changes.
+ * by, is estimated from the thermistors, which stock's thermal HAL reads
+ * too. The cooling devices are the kernel's, with their current states. A
+ * poll tells the callbacks when a temperature's status changes.
  */
 
 #define LOG_TAG "ThermalGts6lwifi"
@@ -57,8 +57,9 @@ constexpr char kPaZone[] = "pa-thermal";
 // The skin temperature, front and back, as weighted averages of the
 // thermistors' and the battery's temperatures (Celsius), and where its
 // throttling starts: the model of LineageOS's device tree for the LTE model
-// (gts6l, configs/thermal/thermal_info_config.json), which follows the stock
-// firmware. The skin is the hotter side.
+// (gts6l, configs/thermal/thermal_info_config.json). The thresholds are
+// those of stock's thermal policy, by that tree's notes; where the weights
+// come from, it doesn't say. The skin is the hotter side.
 struct SkinModel {
     float ap, battery, charger, pa, offset;
 };

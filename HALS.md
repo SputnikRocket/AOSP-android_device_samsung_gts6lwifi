@@ -25,7 +25,7 @@ device uses AOSP's, on the mainline drivers.
 | `android.hardware.gatekeeper@1.0` | qseecom | `android.hardware.gatekeeper`: software |
 | `android.hardware.health@2.1` (Samsung's) | Samsung's battery and charger drivers | `android.hardware.health`: AOSP's, which reads the power supplies: the SM5705's fuel gauge, and the USB port (its MUIC) |
 | `android.hardware.power` (Samsung's, AIDL), `vendor.samsung.hardware.miscpower@2.0` | | `android.hardware.power`: AOSP's example, which takes the hints and does nothing with them. No power statistics HAL: AOSP's example only reports made-up rails |
-| `vendor.samsung.hardware.thermal@1.0` | | `android.hardware.thermal`: this device's ([`thermal`](thermal)), from the kernel's thermal zones, with the skin temperature estimated as stock does; AOSP's example reports made-up temperatures |
+| `vendor.samsung.hardware.thermal@1.0` | | `android.hardware.thermal`: this device's ([`thermal`](thermal)), from the kernel's thermal zones, with the skin temperature estimated from the board's thermistors (LineageOS's model); AOSP's example reports made-up temperatures |
 | `android.hardware.drm@1.3` (ClearKey, Widevine) | Widevine L1: qseecom | `android.hardware.drm`: ClearKey only |
 | `android.hardware.cas@1.2` | | `android.hardware.cas`: AOSP's |
 | `android.hardware.media.omx@1.0`, `samsung.software.media.c2@1.0` | Venus's downstream driver | `android.hardware.media.c2`: AOSP's software codecs |
