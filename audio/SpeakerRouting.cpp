@@ -31,17 +31,26 @@ namespace aidl::android::hardware::audio::core::gts6lwifi {
 namespace {
 
 // Where each speaker is, in the order of the sound card's channels, with the
-// tablet in its natural orientation (landscape, the front camera at the top).
-// Samsung names them front and rear, left and right: FL, FR, RL and RR. Its
-// amplifiers' calibration suffixes (FL "_b", FR "_br", RL none, RR "_r") put
-// the front ones at the bottom and the right ones on the right. Still to be
-// checked on the tablet, a speaker at a time.
+// tablet in its natural orientation here: landscape, as the panel is scanned
+// out.
+//
+// Samsung names them front and rear, left and right: FL, FR, RL and RR, in
+// the stock firmware's natural orientation, which is portrait: the panel
+// turned a quarter clockwise (its ro.surface_flinger.primary_display_orientation
+// is ORIENTATION_270). Its amplifiers' calibration suffixes (FL "_b", FR "_br",
+// RL none, RR "_r") put the front ones at the bottom of the portrait tablet
+// and the right ones on its right, and so does the table of TDM slots that
+// LineageOS's audio HAL wrapper for this tablet uses without Samsung's
+// effect: for each rotation, the speakers that take the left channel.
+// Turned to this landscape, a quarter counter-clockwise, the portrait bottom
+// is the right end, and the portrait right the top edge. Still to be checked
+// on the tablet, a speaker at a time.
 enum class Corner { kTopLeft, kTopRight, kBottomLeft, kBottomRight };
 constexpr std::array<Corner, kSpeakerCount> kSpeakers = {
-        Corner::kBottomLeft,   // FL
-        Corner::kBottomRight,  // FR
-        Corner::kTopLeft,      // RL
-        Corner::kTopRight,     // RR
+        Corner::kBottomRight,  // FL
+        Corner::kTopRight,     // FR
+        Corner::kBottomLeft,   // RL
+        Corner::kTopLeft,      // RR
 };
 
 // Whether the speaker in this corner is on the left, as the user sees the

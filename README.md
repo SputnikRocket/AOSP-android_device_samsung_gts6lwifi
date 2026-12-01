@@ -259,13 +259,14 @@ that module in place of AOSP's primary one, installed in `/vendor`: it runs
 in place of the core service of AOSP's audio APEX, which provides the
 effects. The Bluetooth and remote submix modules are AOSP's.
 
-Which corner each amplifier drives comes from Samsung's sources, and still
-has to be confirmed on the tablet: play a left-right test track in
-landscape (front camera at the top) and in portrait, both ways round. The
-left channel should come from the left of the screen each time. If it
-doesn't, the corners in [`SpeakerRouting.cpp`](audio/SpeakerRouting.cpp)
-are wrong. `atest gts6lwifi_speaker_routing_test` checks the routing for
-each rotation.
+Which corner each amplifier drives comes from Samsung's sources, which name
+the speakers in the stock firmware's portrait orientation, and from the TDM
+slots LineageOS's audio HAL wrapper for the LTE model sets for each
+rotation. It still has to be confirmed on the tablet: play a left-right test
+track in both landscape and both portrait orientations. The left channel
+should come from the left of the screen each time. If it doesn't, the
+corners in [`SpeakerRouting.cpp`](audio/SpeakerRouting.cpp) are wrong.
+`atest gts6lwifi_speaker_routing_test` checks the routing for each rotation.
 
 The amplifiers run without their DSP firmware (Cirrus's speaker protection,
 on the stock vendor partition), which limits how hot the speakers get. Their

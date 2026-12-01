@@ -24,18 +24,20 @@ namespace aidl::android::hardware::audio::core::gts6lwifi {
 namespace {
 
 // The speakers' channels: FL, FR, RL, RR
-constexpr Routing kLandscape = {kLeft, kRight, kLeft, kRight};
-constexpr Routing kPortrait = {kRight, kRight, kLeft, kLeft};
-constexpr Routing kLandscapeFlipped = {kRight, kLeft, kRight, kLeft};
-constexpr Routing kPortraitFlipped = {kLeft, kLeft, kRight, kRight};
+constexpr Routing kLandscape = {kRight, kRight, kLeft, kLeft};
+constexpr Routing kPortrait = {kRight, kLeft, kRight, kLeft};
+constexpr Routing kLandscapeFlipped = {kLeft, kLeft, kRight, kRight};
+constexpr Routing kPortraitFlipped = {kLeft, kRight, kLeft, kRight};
 
 TEST(SpeakerRoutingTest, Rotations) {
-    // Natural orientation: the left end's speakers play the left channel
+    // Natural orientation: the front speakers are at the right end
     EXPECT_EQ(routingFor(Rotation::kDeg0), kLandscape);
-    // Turned counter-clockwise: the top edge (the rear speakers) is on the left
+    // Turned counter-clockwise: the top edge (FR, RR) is on the left
     EXPECT_EQ(routingFor(Rotation::kDeg90), kPortrait);
     EXPECT_EQ(routingFor(Rotation::kDeg180), kLandscapeFlipped);
-    // Turned clockwise: the bottom edge (the front speakers) is on the left
+    // Turned clockwise: the bottom edge (FL, RL) is on the left. This is the
+    // stock firmware's natural orientation, where Samsung's names hold: the
+    // left speakers play the left channel.
     EXPECT_EQ(routingFor(Rotation::kDeg270), kPortraitFlipped);
 }
 
@@ -54,7 +56,7 @@ TEST(SpeakerRoutingTest, Route) {
     std::vector<int16_t> speakers(2 * kSpeakerCount);
     SpeakerRouter router(kLandscape);
     router.route(stereo.data(), speakers.data(), 2, kLandscape);
-    EXPECT_EQ(speakers, (std::vector<int16_t>{100, -200, 100, -200, 300, -400, 300, -400}));
+    EXPECT_EQ(speakers, (std::vector<int16_t>{-200, -200, 100, 100, -400, -400, 300, 300}));
 }
 
 TEST(SpeakerRoutingTest, FadesToNewRouting) {
@@ -69,16 +71,15 @@ TEST(SpeakerRoutingTest, FadesToNewRouting) {
     SpeakerRouter router(kLandscape);
     router.route(stereo.data(), speakers.data(), kFrames, kPortrait);
 
-    // FL goes from left to right, smoothly; RL stays on the left
-    EXPECT_EQ(speakers[0], kL);
-    int16_t previous = kL;
+    // FR goes from right to left, smoothly; RR stays on the left
+    EXPECT_EQ(speakers[1], kR);
+    int16_t previous = kR;
     for (size_t frame = 1; frame < SpeakerRouter::kFadeFrames; frame++) {
-        const int16_t fl = speakers[frame * kSpeakerCount];
-        EXPECT_LE(fl, previous);
-        EXPECT_GE(previous - fl, 0);
-        EXPECT_LE(previous - fl, 2 * (kL - kR) / int(SpeakerRouter::kFadeFrames));
-        EXPECT_EQ(speakers[frame * kSpeakerCount + 2], kL);
-        previous = fl;
+        const int16_t fr = speakers[frame * kSpeakerCount + 1];
+        EXPECT_GE(fr, previous);
+        EXPECT_LE(fr - previous, 2 * (kL - kR) / int(SpeakerRouter::kFadeFrames));
+        EXPECT_EQ(speakers[frame * kSpeakerCount + 3], kL);
+        previous = fr;
     }
     for (size_t frame = SpeakerRouter::kFadeFrames; frame < kFrames; frame++) {
         for (size_t speaker = 0; speaker < kSpeakerCount; speaker++) {
@@ -89,7 +90,7 @@ TEST(SpeakerRoutingTest, FadesToNewRouting) {
 
     // Once there, no more fading
     router.route(stereo.data(), speakers.data(), 1, kPortrait);
-    EXPECT_EQ(speakers[0], kR);
+    EXPECT_EQ(speakers[1], kL);
 }
 
 }  // namespace
