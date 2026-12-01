@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     Copyright (C) 2026 The Android Open Source Project
+
+     Licensed under the Apache License, Version 2.0 (the "License");
+     you may not use this file except in compliance with the License.
+     You may obtain a copy of the License at
+
+          http://www.apache.org/licenses/LICENSE-2.0
+
+     Unless required by applicable law or agreed to in writing, software
+     distributed under the License is distributed on an "AS IS" BASIS,
+     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+     See the License for the specific language governing permissions and
+     limitations under the License.
+-->
+
+<!--
+     The panel (AMSA05RB06), for the display manager. drm_hwcomposer reports
+     no EDID for it, so SurfaceFlinger identifies the primary display by its
+     port alone: 0.
+
+     The kernel's panel driver sets the brightness in nits, linearly, from 2
+     nits (0.0) to 360 (1.0): the stock panel's range, without its high
+     brightness mode above (up to 500 nits, in sunlight).
+
+     Stock's values, from its framework overlay and thermal policy (as
+     LineageOS's device tree for the LTE model has them): 162 nits by
+     default, at most 270 nits once the skin temperature is moderate (41
+     degrees, see the thermal HAL) and 181 nits once it is severe (43).
+-->
+<displayConfiguration>
+    <name>AMSA05RB06</name>
+    <screenBrightnessMap interpolation="linear">
+        <point>
+            <value>0.0</value>
+            <nits>2.0</nits>
+        </point>
+        <point>
+            <value>1.0</value>
+            <nits>360.0</nits>
+        </point>
+    </screenBrightnessMap>
+    <screenBrightnessDefault>0.4469</screenBrightnessDefault>
+    <thermalThrottling>
+        <brightnessThrottlingMap>
+            <brightnessThrottlingPoint>
+                <thermalStatus>moderate</thermalStatus>
+                <brightness>0.7486</brightness>
+            </brightnessThrottlingPoint>
+            <brightnessThrottlingPoint>
+                <thermalStatus>severe</thermalStatus>
+                <brightness>0.5</brightness>
+            </brightnessThrottlingPoint>
+        </brightnessThrottlingMap>
+    </thermalThrottling>
+</displayConfiguration>
