@@ -18,6 +18,8 @@
 
 #include "SpeakerAmps.h"
 
+#include <chrono>
+#include <optional>
 #include <string>
 
 #include <android-base/file.h>
@@ -107,16 +109,26 @@ std::optional<uint32_t> readCalibrationValue(const std::string& file, uint32_t m
     return value;
 }
 
-// As stock: the defaults unless both values are there
-SpeakerCalibration readCalibration(const Amp& amp) {
+// As stock: the defaults unless both values are there. The temperature is
+// the same for all four (temp_cal).
+SpeakerCalibration readCalibration(const Amp& amp, const std::optional<uint32_t>& ambient) {
     const auto rdc = readCalibrationValue(std::string("rdc_cal") + amp.calibrationSuffix, kMaxRdc);
-    const auto ambient = readCalibrationValue("temp_cal", kMaxAmbient);
     if (!rdc || !ambient) {
         LOG(WARNING) << amp.prefix << ": no calibration, using stock's defaults";
         return kDefaultSpeakerCalibration;
     }
     LOG(INFO) << amp.prefix << ": resistance " << *rdc << ", at " << *ambient << " degrees";
     return {.rdc = *rdc, .ambient = *ambient};
+}
+
+// Whether each DSP has the firmware's controls
+bool hasProtection(struct mixer* mixer) {
+    mixer_add_new_ctls(mixer);
+    for (const Amp& amp : kAmps) {
+        const std::string name = control(amp, std::string(kCoefficientPrefix) + "CAL_R");
+        if (mixer_get_ctl_by_name(mixer, name.c_str()) == nullptr) return false;
+    }
+    return true;
 }
 
 }  // namespace
@@ -135,10 +147,11 @@ SpeakerAmps::~SpeakerAmps() {
 }
 
 // On a mixer of its own, so that streams don't wait for it. Preloading a
-// DSP returns once its firmware is loaded, and its coefficients' controls
-// added.
+// DSP returns once its firmware is loaded; the driver adds the firmware's
+// controls right after, from a work queue.
 void SpeakerAmps::loadProtection() {
-    for (size_t i = 0; i < kAmps.size(); i++) mCalibration[i] = readCalibration(kAmps[i]);
+    const auto ambient = readCalibrationValue("temp_cal", kMaxAmbient);
+    for (size_t i = 0; i < kAmps.size(); i++) mCalibration[i] = readCalibration(kAmps[i], ambient);
 
     struct mixer* mixer = mixer_open(kCard);
     if (mixer == nullptr) {
@@ -155,20 +168,16 @@ void SpeakerAmps::loadProtection() {
         }
     }
     if (loaded) {
-        mixer_add_new_ctls(mixer);
-        for (const Amp& amp : kAmps) {
-            if (mixer_get_ctl_by_name(
-                        mixer, control(amp, std::string(kCoefficientPrefix) + "CAL_R").c_str()) ==
-                nullptr) {
-                LOG(ERROR) << amp.prefix << ": the speaker protection didn't load";
-                loaded = false;
-            }
-        }
+        constexpr auto kPoll = std::chrono::milliseconds(100);
+        constexpr int kPolls = 50;
+        int polls = 0;
+        while (!hasProtection(mixer) && ++polls < kPolls) std::this_thread::sleep_for(kPoll);
+        loaded = polls < kPolls;
     }
 
     if (!loaded) {
-        LOG(WARNING) << "no speaker protection (cs35l41-dsp1-spk-prot.wmfw and .bin, from "
-                        "extract-files.sh): the speakers play unprotected";
+        LOG(WARNING) << "no speaker protection (cirrus/cs35l41-dsp1-spk-prot-samsung-gts6lwifi"
+                        ".wmfw and .bin, from extract-files.sh): the speakers play unprotected";
         for (const Amp& amp : kAmps) {
             if (mixer_get_ctl_by_name(mixer, control(amp, "DSP1 Preload Switch").c_str())) {
                 setValue(mixer, control(amp, "DSP1 Preload Switch"), 0);

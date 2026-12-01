@@ -56,7 +56,8 @@ struct CalibrationCoefficient {
 
 // What stock writes to the firmware: the resistance, the temperature, the
 // status (1: calibrated) and their checksum (the status plus the resistance)
-std::array<CalibrationCoefficient, 4> calibrationCoefficients(const SpeakerCalibration& calibration);
+std::array<CalibrationCoefficient, 4> calibrationCoefficients(
+        const SpeakerCalibration& calibration);
 
 // A value as an ALSA control of the DSP's holds it: the DSP's word, big-endian
 std::array<uint8_t, 4> toDspWord(uint32_t value);

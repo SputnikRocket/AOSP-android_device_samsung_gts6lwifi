@@ -34,12 +34,12 @@ namespace aidl::android::hardware::audio::core::gts6lwifi {
 // The amplifiers' DSPs run Cirrus's speaker protection, as on stock: it
 // limits the speakers' temperature and excursion from a model of each one,
 // calibrated at the factory. Its firmware and tuning are stock's, from the
-// vendor partition (cs35l41-dsp1-spk-prot.wmfw and .bin, in
-// /vendor/firmware), and the calibration is on the EFS partition, mounted
-// read-only. The DSPs load the firmware when the HAL starts, in the
-// background, and the speakers play through them from the next stream on.
-// Until then, or without the firmware, the amplifiers play the TDM slots
-// directly, unprotected.
+// vendor partition (as cirrus/cs35l41-dsp1-spk-prot-samsung-gts6lwifi.wmfw
+// and .bin in /vendor/firmware), and the calibration is on the EFS
+// partition, mounted read-only. The DSPs load the firmware when the HAL
+// starts, in the background, and the speakers play through them from the
+// next stream on. Until then, or without the firmware, the amplifiers play
+// the TDM slots directly, unprotected.
 class SpeakerAmps {
   public:
     SpeakerAmps();
