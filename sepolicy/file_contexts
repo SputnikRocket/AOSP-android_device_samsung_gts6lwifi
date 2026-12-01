@@ -6,6 +6,7 @@
 /dev/block/by-name/boot			u:object_r:boot_block_device:s0
 /dev/block/by-name/dtbo			u:object_r:dtbo_block_device:s0
 /dev/block/by-name/apnhlos		u:object_r:gts6lwifi_apnhlos_block_device:s0
+/dev/block/by-name/persist		u:object_r:gts6lwifi_persist_block_device:s0
 /dev/block/by-name/misc			u:object_r:misc_block_device:s0
 /dev/block/by-name/modemst[12]		u:object_r:modem_block_device:s0
 /dev/block/by-name/fsg			u:object_r:modem_block_device:s0
@@ -23,3 +24,7 @@
 
 # The vibrator HAL (vibrator/)
 /vendor/bin/hw/android\.hardware\.vibrator-service\.gts6lwifi		u:object_r:hal_vibrator_default_exec:s0
+
+# hexagonrpcd, and FastRPC to the DSPs
+/vendor/bin/hexagonrpcd						u:object_r:hexagonrpcd_exec:s0
+/dev/fastrpc-.*							u:object_r:gts6lwifi_fastrpc_device:s0

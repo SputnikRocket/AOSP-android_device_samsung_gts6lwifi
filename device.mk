@@ -216,6 +216,23 @@ PRODUCT_PACKAGES += \
     tqftpserv-gts6lwifi
 
 #
+# Sensors: Qualcomm's sensor core, on the SLPI. hexagonrpcd serves it its
+# files: its configuration, and the registry stock generated from it, on
+# the persist partition (mounted read-only). qrtr-lookup lists the QRTR
+# services, the sensor core's among them (400).
+#
+PRODUCT_PACKAGES += \
+    hexagonrpcd \
+    hexagonrpcd-sdsp.rc \
+    gts6lwifi_hexagonrpcd_sensors_config \
+    gts6lwifi_hexagonrpcd_sns_reg_conf \
+    gts6lwifi_hexagonrpcd_sensors_registry \
+    gts6lwifi_hexagonrpcd_socinfo
+
+PRODUCT_PACKAGES_DEBUG += \
+    qrtr-lookup
+
+#
 # Wireless: the WCN3998 (Wi-Fi 5 and Bluetooth 5). Its WLAN firmware runs on
 # the modem DSP. Samsung's firmware for both (the modem's, from the modem
 # partition; the WLAN firmware, signed for this device, the WLAN board data

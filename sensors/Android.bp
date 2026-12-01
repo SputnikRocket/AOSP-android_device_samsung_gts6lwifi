@@ -1,0 +1,52 @@
+//
+// Copyright (C) 2026 The Android Open Source Project
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+
+package {
+    default_applicable_licenses: ["device_samsung_gts6lwifi_license"],
+}
+
+// hexagonrpcd's tree (-R /vendor/etc/hexagonrpcd-root), which it shows the
+// SLPI's sensors as the stock vendor and persist partitions' paths: the
+// sensors' configuration (Samsung's, from extract-files.sh), the registry
+// stock's SLPI generated from it (on the persist partition, read-only), and
+// the SoC's description.
+install_symlink {
+    name: "gts6lwifi_hexagonrpcd_sensors_config",
+    vendor: true,
+    installed_location: "etc/hexagonrpcd-root/sensors/config",
+    symlink_target: "/vendor/firmware/qcom/sm8150/samsung/gts6lwifi-sensors/config",
+}
+
+install_symlink {
+    name: "gts6lwifi_hexagonrpcd_sns_reg_conf",
+    vendor: true,
+    installed_location: "etc/hexagonrpcd-root/sensors/sns_reg.conf",
+    symlink_target: "/vendor/firmware/qcom/sm8150/samsung/gts6lwifi-sensors/sns_reg_config",
+}
+
+install_symlink {
+    name: "gts6lwifi_hexagonrpcd_sensors_registry",
+    vendor: true,
+    installed_location: "etc/hexagonrpcd-root/sensors/registry",
+    symlink_target: "/mnt/vendor/persist/sensors/registry/registry",
+}
+
+install_symlink {
+    name: "gts6lwifi_hexagonrpcd_socinfo",
+    vendor: true,
+    installed_location: "etc/hexagonrpcd-root/socinfo",
+    symlink_target: "/sys/devices/soc0",
+}

@@ -29,7 +29,8 @@ Everything for this hardware is on the vendor partition (see [GSI](#gsi)).
 | Microphones | Not yet: no driver for their codec (CS48L33). The built-in microphone records silence |
 | Battery | The kernel has a driver for the fuel gauge, still to be tested; until then the health HAL reports a full battery |
 | Vibrator | This device's vibrator HAL ([`vibrator`](vibrator)), over the kernel's pwm-vibrator: on and off, amplitude, and click effects. Needs kernel run 70 on: not tested yet |
-| Sensors, cameras | Not yet |
+| Sensors | Qualcomm's sensor core, on the SLPI: hexagonrpcd serves it its files (needs `external/hexagonrpc`, in the local manifest); no sensors HAL yet |
+| Cameras | Not yet |
 
 ## Partitions
 
@@ -45,6 +46,7 @@ keeps the stock layout:
 | `cache` | `/metadata` (ext4, formatted on the first boot) |
 | `userdata` | `/data` (f2fs, or ext4) |
 | `apnhlos` | The stock firmware partition, mounted read-only at `/mnt/vendor/apnhlos` |
+| `persist` | Mounted read-only at `/mnt/vendor/persist`, without replaying its journal: the sensors' registry. Never written |
 | `modem`, `modemst1`, `modemst2`, `fsg`, `fsc` | The modem's firmware and file system, read only (rmtfs `-r`): never written |
 | `vbmeta` | Must be one with verification disabled |
 
@@ -238,6 +240,7 @@ for its modules: build again with the files from the new run.
 | `ath10k/WCN3990/hw1.0/firmware-5.bin` | linux-firmware, in [`firmware/`](firmware) (with its license): ath10k's description of the WLAN firmware |
 | `ath10k/WCN3990/hw1.0/board.bin` | Samsung's `bdwlan.bin`, from the stock vendor partition (`extract-files.sh`): the board's WLAN RF data, for which linux-firmware's `board-2.bin` has no entry |
 | `qca/crbtfw21.tlv`, `qca/crnv21.bin` | Samsung's, from the stock vendor partition (`extract-files.sh`): the Bluetooth firmware and its NVM |
+| `qcom/sm8150/samsung/gts6lwifi-sensors/*` | Samsung's sensor configuration (`/vendor/etc/sensors`), from the stock vendor partition (`extract-files.sh`): hexagonrpcd serves it the SLPI, with the registry stock generated from it, on the persist partition (mounted read-only) |
 | `regulatory.db` | [wireless-regdb](https://git.kernel.org/pub/scm/linux/kernel/git/wens/wireless-regdb.git), in [`firmware/`](firmware) (with its license): the regulatory database for cfg80211 |
 
 ## Audio

@@ -19,6 +19,11 @@ modem:/image/				qcom/sm8150/samsung/gts6lwifi-modem/			gts6lwifi_modem
 # has no entry for this board
 /firmware/wlan/qca_cld/bdwlan.bin	ath10k/WCN3990/hw1.0/board.bin				gts6lwifi_ath10k_board.bin
 
+# The sensors' configuration (Qualcomm's sensor core, on the SLPI), which
+# hexagonrpcd serves the SLPI as stock's /vendor/etc/sensors
+/etc/sensors/config/			qcom/sm8150/samsung/gts6lwifi-sensors/config/		gts6lwifi_sensors_config
+/etc/sensors/sns_reg_config		qcom/sm8150/samsung/gts6lwifi-sensors/sns_reg_config	gts6lwifi_sns_reg_config
+
 # The Bluetooth firmware and its configuration (NVM) for this board, where
 # hci_qca loads them
 /firmware/crbtfw21.tlv			qca/crbtfw21.tlv					gts6lwifi_crbtfw21.tlv

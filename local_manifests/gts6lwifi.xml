@@ -7,4 +7,10 @@
            name="SputnikRocket/AOSP-android_device_samsung_gts6lwifi"
            remote="github"
            revision="main" />
+
+  <!-- hexagonrpcd: serves the SLPI's sensors their files (FastRPC) -->
+  <project path="external/hexagonrpc"
+           name="linux-msm/hexagonrpc"
+           remote="github"
+           revision="da7a3742ab8d5273a281b70ee11f16fb2cb6a690" />
 </manifest>
