@@ -154,4 +154,6 @@ BOARD_HAVE_BLUETOOTH := true
 BOARD_SEPOLICY_DIRS += \
     device/samsung/gts6lwifi/sepolicy/dragonboard \
     device/samsung/gts6lwifi/sepolicy/minigbm_msm \
+    device/samsung/gts6lwifi/sepolicy/pixel-power-libperfmgr \
+    device/samsung/gts6lwifi/sepolicy/pixel-thermal \
     device/samsung/gts6lwifi/sepolicy
