@@ -1,4 +1,0 @@
-service vendor.thermal-gts6lwifi /vendor/bin/hw/android.hardware.thermal-service.gts6lwifi
-    class hal
-    user system
-    group system

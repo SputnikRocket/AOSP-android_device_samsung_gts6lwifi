@@ -16,10 +16,8 @@
 
 #pragma once
 
-#include <aidl/android/frameworks/stats/IStats.h>
 #include <aidl/android/hardware/thermal/Temperature.h>
 #include <android-base/chrono_utils.h>
-#include <hardware/google/pixel/pixelstats/pixelatoms.pb.h>
 
 #include <chrono>
 #include <shared_mutex>
@@ -37,20 +35,30 @@ namespace implementation {
 
 class ThermalHelper;
 
-using aidl::android::frameworks::stats::IStats;
-using aidl::android::frameworks::stats::VendorAtomValue;
 using ::android::base::boot_clock;
-using ::android::hardware::google::pixel::PixelAtoms::ThermalSensorAbnormalityDetected;
 using std::chrono::system_clock;
 using SystemTimePoint = std::chrono::time_point<std::chrono::system_clock>;
 
-// Number of abnormal atoms to be logged per kUpdateIntervalMs
+/*
+ * The kinds of sensor abnormality, as Pixel's ThermalSensorAbnormalityDetected
+ * atom (pixelstats/pixelatoms.proto) numbers them. Pixel reports these and
+ * the residency stats to statsd as its own atoms; AOSP no longer has them
+ * (hardware/google/pixel), so here abnormalities are logged and the stats
+ * kept for the HAL's dump only.
+ */
+struct ThermalSensorAbnormalityDetected {
+    enum AbnormalityType {
+        UNKNOWN = 0,
+        SENSOR_STUCK = 1,
+        EXTREME_HIGH_TEMP = 2,
+        EXTREME_LOW_TEMP = 3,
+        HIGH_RISING_SPEED = 4,
+        TEMP_READ_FAIL = 5,
+    };
+};
+
+// Number of abnormalities to be logged per kUpdateIntervalMs
 constexpr int kMaxAbnormalLoggingPerUpdateInterval = 20;
-constexpr int kMaxStatsReportingFailCount = 3;
-// Proto messages are 1-indexed and VendorAtom field numbers start at 2, so
-// store everything in the values array at the index of the field number
-// -2.
-constexpr int kVendorAtomOffset = 2;
 constexpr float kPrecisionThreshold = 1e-4;
 
 struct StatsRecord {
@@ -144,11 +152,8 @@ class ThermalStatsHelper {
                                          const ThrottlingSeverity &severity);
     void updateSensorTempStatsByThreshold(std::string_view sensor, float temperature);
     /*
-     * Function to report all the stats by calling all specific stats reporting function.
-     * Returns:
-     *   0, if time_elapsed < kUpdateIntervalMs or if no failure in reporting
-     *  -1, if failed to get AIDL stats services
-     *  >0, count represents the number of stats failed to report.
+     * Starts a new interval for the abnormality logging limit, every
+     * kUpdateIntervalMs. Nothing is reported to statsd: returns 0.
      */
     int reportStats();
     bool reportThermalAbnormality(const ThermalSensorAbnormalityDetected::AbnormalityType &type,
@@ -185,17 +190,6 @@ class ThermalStatsHelper {
             const std::unordered_map<std::string, SensorInfo> &sensor_info_map_);
     void updateStatsRecord(StatsRecord *stats_record, int new_state);
     void verifySensorAbnormality(std::string_view sensor, float temperature);
-    int reportAllSensorTempStats(const std::shared_ptr<IStats> &stats_client);
-    bool reportSensorTempStats(const std::shared_ptr<IStats> &stats_client, std::string_view sensor,
-                               const SensorTempStats &sensor_temp_stats, StatsRecord *stats_record);
-    int reportAllSensorCdevRequestStats(const std::shared_ptr<IStats> &stats_client);
-    bool reportSensorCdevRequestStats(const std::shared_ptr<IStats> &stats_client,
-                                      std::string_view sensor, std::string_view cdev,
-                                      StatsRecord *stats_record);
-    bool reportAtom(const std::shared_ptr<IStats> &stats_client, const int32_t &atom_id,
-                    std::vector<VendorAtomValue> &&values);
-    std::vector<int64_t> processStatsRecordForReporting(StatsRecord *stats_record);
-    StatsRecord restoreStatsRecordOnFailure(StatsRecord &&stats_record_before_failure);
 };
 
 }  // namespace implementation

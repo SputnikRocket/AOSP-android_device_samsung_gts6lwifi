@@ -17,9 +17,9 @@
 #include "thermal_stats_helper.h"
 
 #include <android-base/logging.h>
-#include <android/binder_manager.h>
 
 #include <algorithm>
+#include <cmath>
 #include <numeric>
 #include <string_view>
 
@@ -31,28 +31,9 @@ namespace hardware {
 namespace thermal {
 namespace implementation {
 
-constexpr std::string_view kCustomThresholdSetSuffix("-TH-");
 constexpr std::string_view kCompressedThresholdSuffix("-CMBN-TH");
 
-using aidl::android::frameworks::stats::VendorAtom;
-namespace PixelAtoms = ::android::hardware::google::pixel::PixelAtoms;
-
 namespace {
-static std::shared_ptr<IStats> stats_client = nullptr;
-std::shared_ptr<IStats> getStatsService() {
-    static std::once_flag statsServiceFlag;
-    std::call_once(statsServiceFlag, []() {
-        const std::string instance = std::string() + IStats::descriptor + "/default";
-        bool isStatsDeclared = AServiceManager_isDeclared(instance.c_str());
-        if (!isStatsDeclared) {
-            LOG(ERROR) << "Stats service is not registered.";
-            return;
-        }
-        stats_client = IStats::fromBinder(
-                ndk::SpAIBinder(AServiceManager_waitForService(instance.c_str())));
-    });
-    return stats_client;
-}
 
 bool isRecordByDefaultThreshold(const std::variant<bool, std::unordered_set<std::string>>
                                         &record_by_default_threshold_all_or_name_set_,
@@ -404,168 +385,11 @@ int ThermalStatsHelper::reportStats() {
         return 0;
     }
 
-    const std::shared_ptr<IStats> stats_client = getStatsService();
-    if (!stats_client) {
-        LOG(ERROR) << "Unable to get AIDL Stats service";
-        return -1;
-    }
-    int count_failed_reporting =
-            reportAllSensorTempStats(stats_client) + reportAllSensorCdevRequestStats(stats_client);
+    // No statsd atoms to report the stats with (see the header): they stay
+    // here, for the dump
     last_total_stats_report_time = curTime;
     abnormal_stats_reported_per_update_interval = 0;
-    return count_failed_reporting;
-}
-
-int ThermalStatsHelper::reportAllSensorTempStats(const std::shared_ptr<IStats> &stats_client) {
-    int count_failed_reporting = 0;
-    std::unique_lock<std::shared_mutex> _lock(sensor_stats_mutex_);
-    for (auto &[sensor, temp_stats] : sensor_stats.temp_stats_map_) {
-        for (size_t threshold_set_idx = 0;
-             threshold_set_idx < temp_stats.stats_by_custom_threshold.size(); threshold_set_idx++) {
-            auto &stats_by_threshold = temp_stats.stats_by_custom_threshold[threshold_set_idx];
-            std::string sensor_name = stats_by_threshold.logging_name.value_or(
-                    sensor + kCustomThresholdSetSuffix.data() + std::to_string(threshold_set_idx));
-            if (!reportSensorTempStats(stats_client, sensor_name, temp_stats,
-                                       &stats_by_threshold.stats_record)) {
-                count_failed_reporting++;
-            }
-        }
-        if (temp_stats.stats_by_default_threshold.has_value()) {
-            if (!reportSensorTempStats(stats_client, sensor, temp_stats,
-                                       &temp_stats.stats_by_default_threshold.value())) {
-                count_failed_reporting++;
-            }
-        }
-        // Reset temp stats after reporting
-        temp_stats.max_temp = std::numeric_limits<float>::min();
-        temp_stats.min_temp = std::numeric_limits<float>::max();
-    }
-    return count_failed_reporting;
-}
-
-bool ThermalStatsHelper::reportSensorTempStats(const std::shared_ptr<IStats> &stats_client,
-                                               std::string_view sensor,
-                                               const SensorTempStats &sensor_temp_stats,
-                                               StatsRecord *stats_record) {
-    LOG(VERBOSE) << "Reporting sensor stats for " << sensor;
-    // maintain a copy in case reporting fails
-    StatsRecord thermal_stats_before_reporting = *stats_record;
-    std::vector<VendorAtomValue> values(2);
-    values[0].set<VendorAtomValue::stringValue>(sensor);
-    std::vector<int64_t> time_in_state_ms = processStatsRecordForReporting(stats_record);
-    const auto since_last_update_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-            stats_record->cur_state_start_time - stats_record->last_stats_report_time);
-    values[1].set<VendorAtomValue::longValue>(since_last_update_ms.count());
-    VendorAtomValue tmp;
-    for (auto &time_in_state : time_in_state_ms) {
-        tmp.set<VendorAtomValue::longValue>(time_in_state);
-        values.push_back(tmp);
-    }
-    auto remaining_residency_buckets_count = kMaxStatsResidencyCount - time_in_state_ms.size();
-    if (remaining_residency_buckets_count > 0) {
-        tmp.set<VendorAtomValue::longValue>(0);
-        values.insert(values.end(), remaining_residency_buckets_count, tmp);
-    }
-    tmp.set<VendorAtomValue::floatValue>(sensor_temp_stats.max_temp);
-    values.push_back(tmp);
-    tmp.set<VendorAtomValue::longValue>(
-            system_clock::to_time_t(sensor_temp_stats.max_temp_timestamp));
-    values.push_back(tmp);
-    tmp.set<VendorAtomValue::floatValue>(sensor_temp_stats.min_temp);
-    values.push_back(tmp);
-    tmp.set<VendorAtomValue::longValue>(
-            system_clock::to_time_t(sensor_temp_stats.min_temp_timestamp));
-    values.push_back(tmp);
-
-    if (!reportAtom(stats_client, PixelAtoms::Atom::kVendorTempResidencyStats, std::move(values))) {
-        LOG(ERROR) << "Unable to report VendorTempResidencyStats to Stats service for "
-                      "sensor: "
-                   << sensor;
-        *stats_record = restoreStatsRecordOnFailure(std::move(thermal_stats_before_reporting));
-        return false;
-    }
-    // Update last time of stats reporting
-    stats_record->last_stats_report_time = boot_clock::now();
-    return true;
-}
-
-int ThermalStatsHelper::reportAllSensorCdevRequestStats(
-        const std::shared_ptr<IStats> &stats_client) {
-    int count_failed_reporting = 0;
-    std::unique_lock<std::shared_mutex> _lock(sensor_cdev_request_stats_map_mutex_);
-    for (auto &[sensor, cdev_request_stats_map] : sensor_cdev_request_stats_map_) {
-        for (auto &[cdev, request_stats] : cdev_request_stats_map) {
-            for (size_t threshold_set_idx = 0;
-                 threshold_set_idx < request_stats.stats_by_custom_threshold.size();
-                 threshold_set_idx++) {
-                auto &stats_by_threshold =
-                        request_stats.stats_by_custom_threshold[threshold_set_idx];
-                std::string cdev_name = stats_by_threshold.logging_name.value_or(
-                        cdev + kCustomThresholdSetSuffix.data() +
-                        std::to_string(threshold_set_idx));
-                if (!reportSensorCdevRequestStats(stats_client, sensor, cdev_name,
-                                                  &stats_by_threshold.stats_record)) {
-                    count_failed_reporting++;
-                }
-            }
-
-            if (request_stats.stats_by_default_threshold.has_value()) {
-                if (!reportSensorCdevRequestStats(
-                            stats_client, sensor, cdev,
-                            &request_stats.stats_by_default_threshold.value())) {
-                    count_failed_reporting++;
-                }
-            }
-        }
-    }
-    return count_failed_reporting;
-}
-
-bool ThermalStatsHelper::reportSensorCdevRequestStats(const std::shared_ptr<IStats> &stats_client,
-                                                      std::string_view sensor,
-                                                      std::string_view cdev,
-                                                      StatsRecord *stats_record) {
-    LOG(VERBOSE) << "Reporting bindedCdev stats for sensor: " << sensor
-                 << " cooling_device: " << cdev;
-    // maintain a copy in case reporting fails
-    StatsRecord thermal_stats_before_reporting = *stats_record;
-    std::vector<VendorAtomValue> values(3);
-    values[0].set<VendorAtomValue::stringValue>(sensor);
-    values[1].set<VendorAtomValue::stringValue>(cdev);
-    std::vector<int64_t> time_in_state_ms = processStatsRecordForReporting(stats_record);
-    const auto since_last_update_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-            stats_record->cur_state_start_time - stats_record->last_stats_report_time);
-    values[2].set<VendorAtomValue::longValue>(since_last_update_ms.count());
-    VendorAtomValue tmp;
-    for (auto &time_in_state : time_in_state_ms) {
-        tmp.set<VendorAtomValue::longValue>(time_in_state);
-        values.push_back(tmp);
-    }
-
-    if (!reportAtom(stats_client, PixelAtoms::Atom::kVendorSensorCoolingDeviceStats,
-                    std::move(values))) {
-        LOG(ERROR) << "Unable to report VendorSensorCoolingDeviceStats to Stats "
-                      "service for sensor: "
-                   << sensor << " cooling_device: " << cdev;
-        *stats_record = restoreStatsRecordOnFailure(std::move(thermal_stats_before_reporting));
-        return false;
-    }
-    // Update last time of stats reporting
-    stats_record->last_stats_report_time = boot_clock::now();
-    return true;
-}
-
-std::vector<int64_t> ThermalStatsHelper::processStatsRecordForReporting(StatsRecord *stats_record) {
-    // update the last unclosed entry and start new record with same state
-    updateStatsRecord(stats_record, stats_record->cur_state);
-    std::vector<std::chrono::milliseconds> &time_in_state_ms = stats_record->time_in_state_ms;
-    // convert std::chrono::milliseconds time_in_state to int64_t vector for reporting
-    std::vector<int64_t> stats_residency(time_in_state_ms.size());
-    std::transform(time_in_state_ms.begin(), time_in_state_ms.end(), stats_residency.begin(),
-                   [](std::chrono::milliseconds time_ms) { return time_ms.count(); });
-    // clear previous stats
-    std::fill(time_in_state_ms.begin(), time_in_state_ms.end(), std::chrono::milliseconds::zero());
-    return stats_residency;
+    return 0;
 }
 
 bool ThermalStatsHelper::reportThermalAbnormality(
@@ -573,23 +397,9 @@ bool ThermalStatsHelper::reportThermalAbnormality(
         std::optional<int> reading) {
     const auto value_str = reading.has_value() ? std::to_string(reading.value()) : "undefined";
     if (abnormal_stats_reported_per_update_interval >= kMaxAbnormalLoggingPerUpdateInterval) {
-        LOG(ERROR) << "Thermal abnormal atom logging rate limited for " << name.data()
+        LOG(ERROR) << "Thermal abnormality logging rate limited for " << name.data()
                    << " with value " << value_str;
         return true;
-    }
-    const std::shared_ptr<IStats> stats_client = getStatsService();
-    if (!stats_client) {
-        LOG(ERROR) << "Unable to get AIDL Stats service";
-        return false;
-    }
-    std::vector<VendorAtomValue> values(3);
-    values[ThermalSensorAbnormalityDetected::kTypeFieldNumber - kVendorAtomOffset] =
-            VendorAtomValue::make<VendorAtomValue::intValue>(type);
-    values[ThermalSensorAbnormalityDetected::kSensorFieldNumber - kVendorAtomOffset] =
-            VendorAtomValue::make<VendorAtomValue::stringValue>(name);
-    if (reading.has_value()) {
-        values[ThermalSensorAbnormalityDetected::kTempFieldNumber - kVendorAtomOffset] =
-                VendorAtomValue::make<VendorAtomValue::intValue>(reading.value());
     }
 
     // Dump additional traces before reporting abnormal event
@@ -597,36 +407,10 @@ bool ThermalStatsHelper::reportThermalAbnormality(
         thermal_helper_handle_->dumpTraces(name);
     }
 
-    if (!reportAtom(stats_client, PixelAtoms::Atom::kThermalSensorAbnormalityDetected,
-                    std::move(values))) {
-        LOG(ERROR) << "Failed to log thermal abnormal atom for " << name.data() << " with value "
-                   << value_str;
-        return false;
-    }
-    LOG(INFO) << "Thermal abnormality reported for " << name.data() << " with value " << value_str;
+    LOG(WARNING) << "Thermal abnormality (type " << type << ") detected for " << name.data()
+                 << " with value " << value_str;
     abnormal_stats_reported_per_update_interval++;
     return true;
-}
-
-bool ThermalStatsHelper::reportAtom(const std::shared_ptr<IStats> &stats_client,
-                                    const int32_t &atom_id, std::vector<VendorAtomValue> &&values) {
-    LOG(VERBOSE) << "Reporting thermal stats for atom_id " << atom_id;
-    // Send vendor atom to IStats HAL
-    VendorAtom event = {.reverseDomainName = "", .atomId = atom_id, .values = std::move(values)};
-    const ndk::ScopedAStatus ret = stats_client->reportVendorAtom(event);
-    return ret.isOk();
-}
-
-StatsRecord ThermalStatsHelper::restoreStatsRecordOnFailure(
-        StatsRecord &&stats_record_before_failure) {
-    stats_record_before_failure.report_fail_count += 1;
-    // If consecutive count of failure is high, reset stat to avoid overflow
-    if (stats_record_before_failure.report_fail_count >= kMaxStatsReportingFailCount) {
-        return StatsRecord(stats_record_before_failure.time_in_state_ms.size(),
-                           stats_record_before_failure.cur_state);
-    } else {
-        return stats_record_before_failure;
-    }
 }
 
 std::unordered_map<std::string, SensorTempStats> ThermalStatsHelper::GetSensorTempStatsSnapshot() {
