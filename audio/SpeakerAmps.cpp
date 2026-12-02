@@ -50,7 +50,7 @@ constexpr std::array<Amp, SpeakerAmps::kAmpCount> kAmps = {{
 }};
 
 // Samsung's /efs
-constexpr char kCalibrationDir[] = "/mnt/vendor/efs/cirrus/";
+constexpr char kCalibrationDir[] = "/mnt/vendor/sec_efs/cirrus/";
 
 // The protection firmware's coefficients: the DSP's ("DSP1"), its firmware
 // type's ("Protection") and its algorithm's (CSPL, 0xcd)

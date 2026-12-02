@@ -29,7 +29,8 @@
 /dev/block/by-name/persist                         /mnt/vendor/persist  ext4   ro,nosuid,nodev,noatime,noload,context=u:object_r:gts6lwifi_persist_file:s0                             wait
 # Samsung's /efs, the same way: the speakers' calibration (cirrus/), which
 # the audio HAL reads. Its owners and modes are stock's, so the HAL
-# (audioserver) can't read the rest.
-/dev/block/by-name/sec_efs                         /mnt/vendor/efs      ext4   ro,nosuid,nodev,noexec,noatime,noload,context=u:object_r:gts6lwifi_efs_file:s0                       wait,nofail
+# (audioserver) can't read the rest. Named after the partition: stock's
+# /mnt/vendor/efs is another one, efs.
+/dev/block/by-name/sec_efs                         /mnt/vendor/sec_efs  ext4   ro,nosuid,nodev,noexec,noatime,noload,context=u:object_r:gts6lwifi_efs_file:s0                       wait,nofail
 /devices/platform/soc@0/8804000.mmc/mmc_host/mmc*  auto                 auto   defaults                                                                                               voldmanaged=sdcard1:auto
 /dev/block/zram0                                   none                 swap   defaults                                                                                               zramsize=50%

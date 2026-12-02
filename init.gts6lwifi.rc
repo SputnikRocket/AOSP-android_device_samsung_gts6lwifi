@@ -29,7 +29,7 @@ on init
 
 on early-fs
     mkdir /mnt/vendor/apnhlos 0755 root root
-    mkdir /mnt/vendor/efs 0755 root root
+    mkdir /mnt/vendor/sec_efs 0755 root root
     mkdir /mnt/vendor/persist 0755 root root
 
 on fs

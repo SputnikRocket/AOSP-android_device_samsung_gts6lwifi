@@ -49,7 +49,7 @@ keeps the stock layout:
 | `userdata` | `/data` (f2fs, or ext4) |
 | `apnhlos` | The stock firmware partition, mounted read-only at `/mnt/vendor/apnhlos` |
 | `persist` | Mounted read-only at `/mnt/vendor/persist`, without replaying its journal: the sensors' registry. Never written |
-| `sec_efs` | Samsung's `/efs`, mounted the same way at `/mnt/vendor/efs`: the speakers' calibration. Never written |
+| `sec_efs` | Samsung's `/efs`, mounted the same way at `/mnt/vendor/sec_efs`: the speakers' calibration. Never written |
 | `modem`, `modemst1`, `modemst2`, `fsg`, `fsc` | The modem's firmware and file system, read only (rmtfs `-r`): never written |
 | `vbmeta` | Must be one with verification disabled |
 

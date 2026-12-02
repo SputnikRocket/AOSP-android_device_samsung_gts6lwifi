@@ -11,7 +11,7 @@ type sysfs_gts6lwifi_backlight, sysfs_type, fs_type;
 type gts6lwifi_persist_file, fs_type, contextmount_type;
 type gts6lwifi_persist_block_device, dev_type;
 
-# Samsung's /efs (sec_efs), mounted read-only at /mnt/vendor/efs: the
+# Samsung's /efs (sec_efs), mounted read-only at /mnt/vendor/sec_efs: the
 # speakers' calibration
 type gts6lwifi_efs_file, fs_type, contextmount_type;
 type gts6lwifi_efs_block_device, dev_type;
