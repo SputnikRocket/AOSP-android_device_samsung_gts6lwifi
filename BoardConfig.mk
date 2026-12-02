@@ -133,12 +133,16 @@ BOARD_USE_CUSTOMIZED_MESA := true
 
 #
 # Wi-Fi: the WCN3998's WLAN, on the upstream ath10k_snoc driver, through
-# nl80211. No vendor library for wpa_supplicant and hostapd (they then build
-# their stub). With BOARD_WLAN_DEVICE unset, AOSP's Wi-Fi HAL links no vendor
-# library either, and loads this device's (wifi/hal) instead.
+# nl80211. wpa_supplicant's driver commands are this device's
+# (wifi/wpa_supplicant_8_lib): Android sets the country code through one.
+# hostapd has no vendor library (it then builds its stub). With
+# BOARD_WLAN_DEVICE unset, AOSP's Wi-Fi HAL links no vendor library either,
+# and loads this device's (wifi/hal) instead.
 #
 WPA_SUPPLICANT_VERSION := VER_0_8_X
 BOARD_WPA_SUPPLICANT_DRIVER := NL80211
+# In this device's Soong namespace, so with its full path
+BOARD_WPA_SUPPLICANT_PRIVATE_LIB := //device/samsung/gts6lwifi:lib_driver_cmd_gts6lwifi
 BOARD_HOSTAPD_DRIVER := NL80211
 # wpa_supplicant's own init service, with its AIDL interface
 WIFI_HIDL_UNIFIED_SUPPLICANT_SERVICE_RC_ENTRY := true
