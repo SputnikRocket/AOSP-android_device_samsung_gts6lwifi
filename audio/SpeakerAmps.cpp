@@ -56,6 +56,13 @@ constexpr char kCalibrationDir[] = "/mnt/vendor/sec_efs/cirrus/";
 // type's ("Protection") and its algorithm's (CSPL, 0xcd)
 constexpr char kCoefficientPrefix[] = "DSP1 Protection cd ";
 
+// The amplifiers' gain with the protection: stock's speaker path's (AMP PCM
+// Gain 17, Analog PCM Volume on mainline: 17.5 dB), which stock's tuning of
+// the protection goes with. Without the protection they keep the default,
+// 0.5 dB.
+constexpr int kProtectedGain = 17;
+constexpr int kDefaultGain = 0;
+
 std::string control(const Amp& amp, const std::string& name) {
     return std::string(amp.prefix) + " " + name;
 }
@@ -84,6 +91,18 @@ bool setEnum(struct mixer* mixer, const std::string& name, const char* value) {
         return false;
     }
     return true;
+}
+
+std::optional<uint32_t> getWord(struct mixer* mixer, const std::string& name) {
+    struct mixer_ctl* ctl = find(mixer, name);
+    if (ctl == nullptr) return std::nullopt;
+    std::array<uint8_t, 4> word;
+    if (mixer_ctl_get_num_values(ctl) != word.size() ||
+        mixer_ctl_get_array(ctl, word.data(), word.size()) != 0) {
+        PLOG(ERROR) << "cannot read " << name;
+        return std::nullopt;
+    }
+    return fromDspWord(word);
 }
 
 bool setWord(struct mixer* mixer, const std::string& name, uint32_t value) {
@@ -211,11 +230,15 @@ void SpeakerAmps::route() {
              setEnum(mMixer, control(amp, "DSP RX2 Source"), "ASPRX1");
     }
     for (const Amp& amp : kAmps) {
-        ok = ok && setEnum(mMixer, control(amp, "PCM Source"), "DSP");
+        ok = ok && setEnum(mMixer, control(amp, "PCM Source"), "DSP") &&
+             setValue(mMixer, control(amp, "Analog PCM Volume"), kProtectedGain);
     }
     if (!ok) {
         LOG(ERROR) << "cannot route the speakers through their DSPs: playing unprotected";
-        for (const Amp& amp : kAmps) setEnum(mMixer, control(amp, "PCM Source"), "ASP");
+        for (const Amp& amp : kAmps) {
+            setEnum(mMixer, control(amp, "PCM Source"), "ASP");
+            setValue(mMixer, control(amp, "Analog PCM Volume"), kDefaultGain);
+        }
         mLoaded = false;
         return;
     }
@@ -233,6 +256,21 @@ void SpeakerAmps::calibrate() {
         for (const auto& [name, value] : calibrationCoefficients(mCalibration[i])) {
             setWord(mMixer, control(kAmps[i], std::string(kCoefficientPrefix) + name), value);
         }
+    }
+}
+
+// The status coefficients are volatile too
+void SpeakerAmps::report() {
+    std::lock_guard<std::mutex> lock(mLock);
+    if (!mThroughDsp) return;
+
+    for (const Amp& amp : kAmps) {
+        ProtectionStatus status;
+        for (size_t i = 0; i < kStatusCoefficients.size(); i++) {
+            status[i] = getWord(mMixer, control(amp, std::string(kCoefficientPrefix) +
+                                                             kStatusCoefficients[i].name));
+        }
+        LOG(INFO) << amp.prefix << ": " << describeStatus(status);
     }
 }
 

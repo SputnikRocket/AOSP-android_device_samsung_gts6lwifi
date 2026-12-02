@@ -17,6 +17,7 @@
 #include "SpeakerCalibration.h"
 
 #include <cerrno>
+#include <cstdio>
 #include <cstdlib>
 #include <string>
 
@@ -53,6 +54,30 @@ std::array<CalibrationCoefficient, 4> calibrationCoefficients(
 std::array<uint8_t, 4> toDspWord(uint32_t value) {
     return {static_cast<uint8_t>(value >> 24), static_cast<uint8_t>(value >> 16),
             static_cast<uint8_t>(value >> 8), static_cast<uint8_t>(value)};
+}
+
+uint32_t fromDspWord(const std::array<uint8_t, 4>& word) {
+    return uint32_t{word[0]} << 24 | uint32_t{word[1]} << 16 | uint32_t{word[2]} << 8 | word[3];
+}
+
+std::string describeStatus(const ProtectionStatus& status) {
+    std::string description;
+    for (size_t i = 0; i < kStatusCoefficients.size(); i++) {
+        const StatusCoefficient& coefficient = kStatusCoefficients[i];
+        if (!description.empty()) description += ", ";
+        description += coefficient.name;
+        if (!status[i]) {
+            description += " ?";
+        } else if (coefficient.fractionalBits == 0) {
+            description += " " + std::to_string(*status[i]);
+        } else {
+            char value[32];
+            snprintf(value, sizeof(value), " %.2f",
+                     double(*status[i]) / double(1u << coefficient.fractionalBits));
+            description += value;
+        }
+    }
+    return description;
 }
 
 }  // namespace aidl::android::hardware::audio::core::gts6lwifi

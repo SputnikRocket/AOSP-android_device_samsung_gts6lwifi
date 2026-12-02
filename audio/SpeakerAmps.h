@@ -38,8 +38,9 @@ namespace aidl::android::hardware::audio::core::gts6lwifi {
 // and .bin in /vendor/firmware), and the calibration is on the EFS
 // partition, mounted read-only. The DSPs load the firmware when the HAL
 // starts, in the background, and the speakers play through them from the
-// next stream on. Until then, or without the firmware, the amplifiers play
-// the TDM slots directly, unprotected.
+// next stream on, at stock's gain. Until then, or without the firmware, the
+// amplifiers play the TDM slots directly, unprotected, at a 17 dB lower
+// gain.
 class SpeakerAmps {
   public:
     SpeakerAmps();
@@ -55,6 +56,10 @@ class SpeakerAmps {
     // Once the stream's PCM is prepared, which runs the DSPs: their
     // calibration, as stock writes it each time they start
     void calibrate();
+
+    // Before the stream closes the PCM, while the DSPs still run: logs how
+    // the protection has been doing on each speaker
+    void report();
 
     static constexpr size_t kAmpCount = 4;
 
