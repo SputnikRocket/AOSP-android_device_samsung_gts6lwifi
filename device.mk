@@ -215,7 +215,8 @@ PRODUCT_PACKAGES += \
 # audio APEX, whose core service this device's replaces), are AOSP's.
 PRODUCT_PACKAGES += \
     com.android.hardware.audio \
-    android.hardware.audio.service-aidl.gts6lwifi \
+    com.android.hardware.audio.gts6lwifi \
+    android.hardware.audio.service-aidl.gts6lwifi.rc \
     gts6lwifi_audio_policy_configuration.xml
 
 PRODUCT_VENDOR_PROPERTIES += \

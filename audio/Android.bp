@@ -25,11 +25,34 @@ package {
 // AOSP's. It runs in place of the core service of AOSP's audio APEX
 // (com.android.hardware.audio), which provides the rest: the effects, their
 // service, and the VINTF declarations (see the init script).
+//
+// It is installed in an APEX of its own, as AOSP's is in its APEX, with the
+// libraries it links: on /vendor, AOSP's Bluetooth audio provider
+// (android.hardware.bluetooth.audio-impl) would install a VINTF declaration
+// of its own, which AOSP's APEX already makes, and check_vintf rejects both.
+apex {
+    name: "com.android.hardware.audio.gts6lwifi",
+    manifest: "apex_manifest.json",
+    file_contexts: "apex_file_contexts",
+    key: "com.android.hardware.key",
+    certificate: ":com.android.hardware.certificate",
+    updatable: false,
+    vendor: true,
+    binaries: ["android.hardware.audio.service-aidl.gts6lwifi"],
+}
+
+prebuilt_etc {
+    name: "android.hardware.audio.service-aidl.gts6lwifi.rc",
+    vendor: true,
+    src: "android.hardware.audio.service-aidl.gts6lwifi.rc",
+    sub_dir: "init",
+}
+
 cc_binary {
     name: "android.hardware.audio.service-aidl.gts6lwifi",
     relative_install_path: "hw",
     vendor: true,
-    init_rc: ["android.hardware.audio.service-aidl.gts6lwifi.rc"],
+    installable: false, // in com.android.hardware.audio.gts6lwifi
     defaults: [
         "aidlaudioservice_defaults",
         "latest_android_hardware_audio_core_sounddose_ndk_shared",
