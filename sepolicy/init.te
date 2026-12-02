@@ -5,3 +5,7 @@ allow init gts6lwifi_apnhlos_file:dir r_dir_perms;
 allow init gts6lwifi_persist_file:dir r_dir_perms;
 # and Samsung's /efs on /mnt/vendor/sec_efs, read-only
 allow init gts6lwifi_efs_file:dir r_dir_perms;
+
+# The UFS disk's discard limit: AOSP's init.rc limits it to 128 MB, against
+# long I/O stalls
+allow init sysfs_gts6lwifi_ufs_discard:file w_file_perms;

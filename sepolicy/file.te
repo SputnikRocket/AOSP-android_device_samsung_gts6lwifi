@@ -26,3 +26,10 @@ type gts6lwifi_health_data_file, file_type, data_file_type;
 # SLPI, and the device tree's model, which it reads
 type sysfs_gts6lwifi_soc, sysfs_type, fs_type;
 type sysfs_gts6lwifi_dt_model, sysfs_type, fs_type;
+
+# The power capping class, which the thermal HAL lists for its cooling
+# devices (none here)
+type sysfs_gts6lwifi_powercap, sysfs_type, fs_type;
+
+# The UFS disk's discard limit, which AOSP's init.rc sets
+type sysfs_gts6lwifi_ufs_discard, sysfs_type, fs_type;
