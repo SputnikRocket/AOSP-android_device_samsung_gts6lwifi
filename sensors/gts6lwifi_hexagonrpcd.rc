@@ -1,0 +1,14 @@
+# hexagonrpcd's own (data/hexagonrpcd-sdsp.rc), with its output in the
+# kernel log (userdebug and eng builds): the SLPI's sensor domain, on the
+# SLPI's FastRPC channel.
+#
+# Not started at boot for now: attaching to the sensor domain crashes it
+# (EX:sensor_process, X3), and the SLPI with it, each time init restarts
+# hexagonrpcd. Start it by hand to test: start vendor.hexagonrpcd-sdsp
+service vendor.hexagonrpcd-sdsp /vendor/bin/hexagonrpcd -f /dev/fastrpc-sdsp -d sdsp -s -R /vendor/etc/hexagonrpcd-root
+    class core
+    user system
+    group system
+    disabled
+    oneshot
+    stdio_to_kmsg

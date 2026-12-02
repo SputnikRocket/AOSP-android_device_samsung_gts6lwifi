@@ -1,0 +1,14 @@
+# The modem's TFTP server serves files next to the remote processors'
+# firmware: the WLAN firmware's image, next to the modem's
+allow tqftpserv vendor_firmware_file:dir r_dir_perms;
+allow tqftpserv vendor_firmware_file:file r_file_perms;
+allow tqftpserv vendor_firmware_file:lnk_file read;
+# and through the link to the firmware partition
+allow tqftpserv mnt_vendor_file:dir search;
+allow tqftpserv gts6lwifi_apnhlos_file:dir search;
+
+# Their output, to the kernel log (stdio_to_kmsg)
+userdebug_or_eng(`
+  allow tqftpserv kmsg_debug_device:chr_file { getattr ioctl write };
+  allow rmtfs kmsg_debug_device:chr_file { getattr ioctl write };
+')

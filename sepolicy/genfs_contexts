@@ -1,6 +1,16 @@
-genfscon sysfs   /devices/platform/soc/2400000.remoteproc			u:object_r:sysfs_remoteproc:s0
-genfscon sysfs   /devices/platform/soc/4080000.remoteproc			u:object_r:sysfs_remoteproc:s0
-genfscon sysfs   /devices/platform/soc/8300000.remoteproc			u:object_r:sysfs_remoteproc:s0
-genfscon sysfs   /devices/platform/soc/17300000.remoteproc			u:object_r:sysfs_remoteproc:s0
-genfscon sysfs   /devices/platform/soc/ae00000.display-subsystem		u:object_r:sysfs_gpu:s0
+# What dragonboard/ (db845c's) doesn't label: the SLPI, the wakeup source
+# of the modem's remote processor (system_suspend reads their names), and
+# rmtfs's memory, at this board's address
+genfscon sysfs   /devices/platform/soc@0/2400000.remoteproc			u:object_r:sysfs_remoteproc:s0
+genfscon sysfs   /devices/platform/soc@0/2400000.remoteproc/wakeup		u:object_r:sysfs_wakeup:s0
+genfscon sysfs   /devices/platform/soc@0/4080000.remoteproc/wakeup		u:object_r:sysfs_wakeup:s0
 genfscon sysfs   /devices/platform/9e400000.memory/rmtfs			u:object_r:sysfs_rmtfs:s0
+# The panel's backlight, which drm_hwcomposer sets
+genfscon sysfs   /devices/platform/soc@0/ae00000.display-subsystem/ae94000.dsi/ae94000.dsi.0/backlight	u:object_r:sysfs_gts6lwifi_backlight:s0
+# The power supplies, which the health HAL reads: the fuel gauge (I2C11),
+# and the USB port (the MUIC, I2C4)
+genfscon sysfs   /devices/platform/soc@0/ac0000.geniqup/a8c000.i2c/i2c-2/2-0071/power_supply	u:object_r:sysfs_batteryinfo:s0
+genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0025/power_supply	u:object_r:sysfs_batteryinfo:s0
+# The SoC's description and the device tree's model, which hexagonrpcd reads
+genfscon sysfs   /devices/soc0							u:object_r:sysfs_gts6lwifi_soc:s0
+genfscon sysfs   /firmware/devicetree/base/model					u:object_r:sysfs_gts6lwifi_dt_model:s0

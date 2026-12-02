@@ -1,0 +1,68 @@
+//
+// hexagonrpc (https://github.com/linux-msm/hexagonrpc), which serves the
+// SLPI's sensors their files over FastRPC: the library and hexagonrpcd, as
+// its meson.build builds them. Upstream's own Android.bp files list sources
+// it no longer has (see README.md).
+//
+
+package {
+    default_applicable_licenses: ["device_samsung_gts6lwifi_hexagonrpc_license"],
+}
+
+license {
+    name: "device_samsung_gts6lwifi_hexagonrpc_license",
+    visibility: [":__subpackages__"],
+    license_kinds: ["SPDX-license-identifier-GPL-3.0-or-later"],
+    license_text: ["COPYING"],
+}
+
+cc_defaults {
+    name: "gts6lwifi_hexagonrpc_defaults",
+    vendor: true,
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wno-unused-parameter",
+    ],
+    local_include_dirs: ["include"],
+    // misc/fastrpc.h, the kernel's FastRPC interface
+    header_libs: ["device_kernel_headers"],
+}
+
+cc_library_shared {
+    name: "gts6lwifi_libhexagonrpc",
+    stem: "libhexagonrpc",
+    defaults: ["gts6lwifi_hexagonrpc_defaults"],
+    srcs: [
+        "libhexagonrpc/error.c",
+        "libhexagonrpc/handle.c",
+        "libhexagonrpc/hexagonrpc.c",
+        "libhexagonrpc/interface/remotectl.c",
+        "libhexagonrpc/session.c",
+    ],
+}
+
+cc_binary {
+    name: "gts6lwifi_hexagonrpcd",
+    stem: "hexagonrpcd",
+    defaults: ["gts6lwifi_hexagonrpc_defaults"],
+    srcs: [
+        "hexagonrpcd/apps_mem.c",
+        "hexagonrpcd/apps_std.c",
+        "hexagonrpcd/interface/adsp_default_listener.c",
+        "hexagonrpcd/interface/adsp_listener.c",
+        "hexagonrpcd/interface/apps_mem.c",
+        "hexagonrpcd/interface/apps_std.c",
+        "hexagonrpcd/hexagonfs.c",
+        "hexagonrpcd/hexagonfs_mapped.c",
+        "hexagonrpcd/hexagonfs_plat_subtype_name.c",
+        "hexagonrpcd/hexagonfs_virt_dir.c",
+        "hexagonrpcd/iobuffer.c",
+        "hexagonrpcd/listener.c",
+        "hexagonrpcd/localctl.c",
+        "hexagonrpcd/rpcd.c",
+        "hexagonrpcd/rpcd_builder.c",
+    ],
+    shared_libs: ["gts6lwifi_libhexagonrpc"],
+}

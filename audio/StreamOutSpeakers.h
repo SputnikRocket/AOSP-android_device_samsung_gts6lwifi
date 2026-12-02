@@ -1,0 +1,84 @@
+/*
+ * Copyright (C) 2026 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+#pragma once
+
+#include <atomic>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <vector>
+
+#include <aidl/android/hardware/audio/core/IModule.h>
+
+#include "SpeakerAmps.h"
+#include "SpeakerRouting.h"
+#include "core-impl/Stream.h"
+
+struct pcm;
+
+namespace aidl::android::hardware::audio::core::gts6lwifi {
+
+using ScreenRotation = IModule::ScreenRotation;
+
+// The screen's rotation from its natural (landscape) orientation, as Android
+// reports it to the module. The module writes it, its streams read it.
+using RotationState = std::atomic<ScreenRotation>;
+
+// The four speakers, as one stream: Android's stereo, mapped onto the
+// speakers by the screen's rotation.
+class StreamOutSpeakers final : public StreamOut, public StreamCommonImpl {
+  public:
+    friend class ndk::SharedRefBase;
+
+    StreamOutSpeakers(
+            StreamContext&& context,
+            const ::aidl::android::hardware::audio::common::SourceMetadata& sourceMetadata,
+            const std::optional<::aidl::android::media::audio::common::AudioOffloadInfo>&
+                    offloadInfo,
+            std::shared_ptr<const RotationState> rotation, std::shared_ptr<SpeakerAmps> amps);
+    ~StreamOutSpeakers();
+
+    // DriverInterface, on the stream's worker thread
+    ::android::status_t init(DriverCallbackInterface* callback) override;
+    ::android::status_t drain(StreamDescriptor::DrainMode mode) override;
+    ::android::status_t flush() override;
+    ::android::status_t pause() override;
+    ::android::status_t standby() override;
+    ::android::status_t start() override;
+    ::android::status_t transfer(void* buffer, size_t frameCount, size_t* actualFrameCount,
+                                 int32_t* latencyMs) override;
+    ::android::status_t refinePosition(StreamDescriptor::Position* position) override;
+    void shutdown() override;
+
+  private:
+    void onClose(StreamDescriptor::State) override { defaultOnClose(); }
+
+    void closePcm();
+    Routing currentRouting() const;
+
+    const std::shared_ptr<const RotationState> mRotation;
+    const std::shared_ptr<SpeakerAmps> mAmps;
+    const int mSampleRate;
+
+    // Used on the worker thread only
+    struct pcm* mPcm = nullptr;
+    bool mDiscard = false;  // no sound card: play nothing, in real time
+    SpeakerRouter mRouter;
+    std::vector<int16_t> mBuffer;
+};
+
+}  // namespace aidl::android::hardware::audio::core::gts6lwifi

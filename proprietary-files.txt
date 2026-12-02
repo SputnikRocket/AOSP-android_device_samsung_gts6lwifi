@@ -1,0 +1,39 @@
+# Samsung's firmware for extract-files.sh, from the tablet's stock
+# partitions: [<partition>:]<path in it> <install path under
+# /vendor/firmware> <module name>. The partition is vendor unless given; a
+# path ending in / is a directory, installed whole, one module per file
+# (<module name>_<path in it>).
+
+# The modem's firmware, from the modem partition: the kernel loads
+# modem.mdt and its segments, and the modem asks tqftpserv for the rest
+# (its configurations in modem_pr/, and wlanmdsp.mbn below), which looks in
+# the same directory
+modem:/image/				qcom/sm8150/samsung/gts6lwifi-modem/			gts6lwifi_modem
+
+# The WLAN firmware, signed for the modem DSP that runs it. The modem asks
+# tqftpserv for it, which looks next to the modem's own firmware.
+/firmware/wlanmdsp.mbn			qcom/sm8150/samsung/gts6lwifi-modem/wlanmdsp.mbn	gts6lwifi_wlanmdsp.mbn
+
+# The WLAN board data (this board's antennas and RF calibration), which
+# ath10k sends the firmware; as board.bin, since linux-firmware's board-2.bin
+# has no entry for this board
+/firmware/wlan/qca_cld/bdwlan.bin	ath10k/WCN3990/hw1.0/board.bin				gts6lwifi_ath10k_board.bin
+
+# The sensors' configuration (Qualcomm's sensor core, on the SLPI), which
+# hexagonrpcd serves the SLPI as stock's /vendor/etc/sensors
+/etc/sensors/config/			qcom/sm8150/samsung/gts6lwifi-sensors/config/		gts6lwifi_sensors_config
+/etc/sensors/sns_reg_config		qcom/sm8150/samsung/gts6lwifi-sensors/sns_reg_config	gts6lwifi_sns_reg_config
+
+# The Bluetooth firmware and its configuration (NVM) for this board, where
+# hci_qca loads them
+/firmware/crbtfw21.tlv			qca/crbtfw21.tlv					gts6lwifi_crbtfw21.tlv
+/firmware/crnv21.bin			qca/crnv21.bin						gts6lwifi_crnv21.bin
+
+# The speaker amplifiers' DSP firmware: Cirrus's speaker protection, and
+# Samsung's tuning of it for these speakers, one for all four. The kernel's
+# CS35L41 driver loads them under the amplifiers' subsystem ID when the audio
+# HAL preloads the DSPs. (Stock's -calib.bin is the tuning for measuring the
+# speakers at the factory: not needed, their measurements are on the EFS
+# partition.)
+/firmware/cs35l41-dsp1-spk-prot.wmfw	cirrus/cs35l41-dsp1-spk-prot-samsung-gts6lwifi.wmfw	gts6lwifi_cs35l41-dsp1-spk-prot.wmfw
+/firmware/cs35l41-dsp1-spk-prot.bin	cirrus/cs35l41-dsp1-spk-prot-samsung-gts6lwifi.bin	gts6lwifi_cs35l41-dsp1-spk-prot.bin

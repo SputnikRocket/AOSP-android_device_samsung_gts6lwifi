@@ -1,0 +1,22 @@
+# The charge cycles (service.cpp)
+on post-fs-data
+    mkdir /data/vendor/health 0770 system system
+
+service vendor.health-gts6lwifi /vendor/bin/hw/android.hardware.health-service.gts6lwifi
+    class hal
+    user system
+    group system
+    capabilities WAKE_ALARM BLOCK_SUSPEND
+    file /dev/kmsg w
+
+# Plugged in while off (androidboot.mode=charger): without /data
+service vendor.charger /vendor/bin/hw/android.hardware.health-service.gts6lwifi --charger
+    class charger
+    seclabel u:r:charger_vendor:s0
+    user system
+    group system wakelock input
+    capabilities SYS_BOOT
+    file /dev/kmsg w
+    file /sys/fs/pstore/console-ramoops-0 r
+    file /sys/fs/pstore/console-ramoops r
+    file /proc/last_kmsg r

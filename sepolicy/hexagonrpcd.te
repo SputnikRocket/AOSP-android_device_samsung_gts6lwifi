@@ -1,0 +1,28 @@
+# hexagonrpcd serves the SLPI's sensors their files over FastRPC
+type hexagonrpcd, domain;
+type hexagonrpcd_exec, exec_type, vendor_file_type, file_type;
+init_daemon_domain(hexagonrpcd)
+
+allow hexagonrpcd gts6lwifi_fastrpc_device:chr_file rw_file_perms;
+
+# Its tree (/vendor/etc/hexagonrpcd-root) and what it links to: the
+# sensors' configuration, the registry on persist, the SoC's description
+allow hexagonrpcd vendor_configs_file:dir r_dir_perms;
+allow hexagonrpcd vendor_configs_file:lnk_file read;
+allow hexagonrpcd vendor_firmware_file:dir r_dir_perms;
+allow hexagonrpcd vendor_firmware_file:file r_file_perms;
+allow hexagonrpcd mnt_vendor_file:dir search;
+allow hexagonrpcd gts6lwifi_persist_file:dir r_dir_perms;
+allow hexagonrpcd gts6lwifi_persist_file:file r_file_perms;
+allow hexagonrpcd sysfs_gts6lwifi_soc:dir r_dir_perms;
+allow hexagonrpcd sysfs_gts6lwifi_soc:file r_file_perms;
+allow hexagonrpcd sysfs_gts6lwifi_soc:lnk_file read;
+
+# The device tree's model and compatible, from which it guesses a directory
+# of files, before it takes the one it is given (-R)
+allow hexagonrpcd sysfs_gts6lwifi_dt_model:file r_file_perms;
+allow hexagonrpcd sysfs_dt_compatible:file r_file_perms;
+
+userdebug_or_eng(`
+  allow hexagonrpcd kmsg_debug_device:chr_file { getattr ioctl write };
+')

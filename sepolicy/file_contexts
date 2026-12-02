@@ -1,15 +1,39 @@
-# UFS partitions (the SoC bus is "soc" on this kernel, not "soc@0")
-/dev/block/platform/soc/1d84000\.ufshc/by-name/system		u:object_r:system_block_device:s0
-/dev/block/platform/soc/1d84000\.ufshc/by-name/vendor		u:object_r:system_block_device:s0
-/dev/block/platform/soc/1d84000\.ufshc/by-name/userdata		u:object_r:userdata_block_device:s0
-/dev/block/platform/soc/1d84000\.ufshc/by-name/cache		u:object_r:metadata_block_device:s0
-/dev/block/platform/soc/1d84000\.ufshc/by-name/boot		u:object_r:boot_block_device:s0
-/dev/block/platform/soc/1d84000\.ufshc/by-name/dtbo		u:object_r:dtbo_block_device:s0
-/dev/block/platform/soc/1d84000\.ufshc/by-name/apnhlos		u:object_r:gts6lwifi_apnhlos_block_device:s0
-/dev/block/platform/soc/1d84000\.ufshc/by-name/modemst[12]	u:object_r:modem_block_device:s0
-/dev/block/platform/soc/1d84000\.ufshc/by-name/fsg		u:object_r:modem_block_device:s0
-/dev/block/platform/soc/1d84000\.ufshc/by-name/fsc		u:object_r:modem_block_device:s0
+# UFS partitions (the cache partition holds /metadata)
+/dev/block/by-name/system		u:object_r:system_block_device:s0
+/dev/block/by-name/vendor		u:object_r:system_block_device:s0
+/dev/block/by-name/userdata		u:object_r:userdata_block_device:s0
+/dev/block/by-name/cache		u:object_r:metadata_block_device:s0
+/dev/block/by-name/boot			u:object_r:boot_block_device:s0
+/dev/block/by-name/dtbo			u:object_r:dtbo_block_device:s0
+/dev/block/by-name/apnhlos		u:object_r:gts6lwifi_apnhlos_block_device:s0
+/dev/block/by-name/persist		u:object_r:gts6lwifi_persist_block_device:s0
+/dev/block/by-name/sec_efs		u:object_r:gts6lwifi_efs_block_device:s0
+/dev/block/by-name/misc			u:object_r:misc_block_device:s0
+/dev/block/by-name/modemst[12]		u:object_r:modem_block_device:s0
+/dev/block/by-name/fsg			u:object_r:modem_block_device:s0
+/dev/block/by-name/fsc			u:object_r:modem_block_device:s0
 
 # The MSM display driver (simpledrm, the splash, is card0 until then)
 /dev/dri/card1							u:object_r:graphics_device:s0
+
+# Loaded into SurfaceFlinger with Mesa's libEGL_mesa (sphal namespace).
+# The Mesa, libdrm and libui entries are in dragonboard/file_contexts.
+/vendor/lib(64)?/libhardware\.so					u:object_r:same_process_hal_file:s0
+
+# Upstream tqftpserv, with db845c's policy for it
+/vendor/bin/tqftpserv-gts6lwifi						u:object_r:tqftpserv_exec:s0
+
+# The vibrator HAL (vibrator/)
+/vendor/bin/hw/android\.hardware\.vibrator-service\.gts6lwifi		u:object_r:hal_vibrator_default_exec:s0
+
+# The health HAL, and the charge cycles it counts (health/)
+/vendor/bin/hw/android\.hardware\.health-service\.gts6lwifi		u:object_r:hal_health_default_exec:s0
+/data/vendor/health(/.*)?							u:object_r:gts6lwifi_health_data_file:s0
+
+# hexagonrpcd, and FastRPC to the DSPs
+/vendor/bin/hexagonrpcd						u:object_r:hexagonrpcd_exec:s0
+/dev/fastrpc-.*							u:object_r:gts6lwifi_fastrpc_device:s0
+
+# The audio HAL's core service is in an APEX, labelled by its own
+# file_contexts (audio/apex_file_contexts)
 

@@ -2,3 +2,27 @@
 # and the GPU zap shader, mounted read-only at /mnt/vendor/apnhlos
 type gts6lwifi_apnhlos_file, fs_type, contextmount_type;
 type gts6lwifi_apnhlos_block_device, dev_type;
+
+# The panel's backlight (brightness, bl_power), set by the composer
+type sysfs_gts6lwifi_backlight, sysfs_type, fs_type;
+
+# The persist partition, mounted read-only at /mnt/vendor/persist: the
+# sensors' registry, which the SLPI reads through hexagonrpcd
+type gts6lwifi_persist_file, fs_type, contextmount_type;
+type gts6lwifi_persist_block_device, dev_type;
+
+# Samsung's /efs (sec_efs), mounted read-only at /mnt/vendor/sec_efs: the
+# speakers' calibration
+type gts6lwifi_efs_file, fs_type, contextmount_type;
+type gts6lwifi_efs_block_device, dev_type;
+
+# FastRPC, to the DSPs
+type gts6lwifi_fastrpc_device, dev_type;
+
+# The battery's charge cycles, counted by the health HAL (health/)
+type gts6lwifi_health_data_file, file_type, data_file_type;
+
+# The SoC's description (/sys/devices/soc0), which hexagonrpcd serves the
+# SLPI, and the device tree's model, which it reads
+type sysfs_gts6lwifi_soc, sysfs_type, fs_type;
+type sysfs_gts6lwifi_dt_model, sysfs_type, fs_type;

@@ -1,0 +1,37 @@
+# Pixel thermal and power HALs
+
+Google's thermal HAL (`android.hardware.thermal-service.pixel`) and power HAL
+on libperfmgr (`android.hardware.power-service.pixel-libperfmgr`), as AOSP
+last released them: `platform/hardware/google/pixel`, branch
+`android16-qpr2-release`, commit `b38821afd45b12490078d82b1abf7878cfe147fd`.
+Android 17's manifest no longer has the project. Both are configured by JSON
+files rather than code, and LineageOS uses them on this tablet's LTE model
+too.
+
+The layout is upstream's: `thermal/` and `power-libperfmgr/`, without
+Google's `OWNERS` and `TEST_MAPPING` files. This tablet's configuration is
+outside, in [`../thermal`](../thermal) and [`../power`](../power), and their
+SELinux policy in [`../sepolicy`](../sepolicy) (`pixel-thermal/`,
+`pixel-power-libperfmgr/`).
+
+## Changes for Android 17
+
+- **No Pixel atoms.** Both HALs reported to statsd with Pixel's own atoms
+  (`pixelstats`, `pixelatoms`), which went with the project.
+  - Power: `aidl/MetricUploader.*` removed, as LineageOS's fork
+    (`LineageOS/android_hardware_google_pixel`, `lineage-24.0`) does.
+  - Thermal: `utils/thermal_stats_helper.*` keeps its residency stats (for
+    the HAL's dump) and its checks for abnormal sensors, which it now logs;
+    the abnormality kinds are defined locally, as Pixel's atom numbers them.
+- **Power HAL interface 7**, Android 17's: its `AUDIO_PERFORMANCE` session
+  mode is declared and not supported, as in LineageOS's fork.
+
+The power HAL takes `google.hardware.power.extension.pixel` from
+`hardware/google/interfaces`, which Android 17 still has (imported by this
+device's Soong namespace).
+
+## Updating
+
+Diff against the upstream commit above. The changes are the commits that
+follow "pixel: Import the Pixel thermal and power HALs from AOSP" in this
+directory's history.

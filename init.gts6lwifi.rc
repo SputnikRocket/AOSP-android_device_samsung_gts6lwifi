@@ -29,21 +29,23 @@ on init
 
 on early-fs
     mkdir /mnt/vendor/apnhlos 0755 root root
+    mkdir /mnt/vendor/sec_efs 0755 root root
+    mkdir /mnt/vendor/persist 0755 root root
 
 on fs
     mount_all /vendor/etc/fstab.${ro.hardware} --early
 
-    # The remote processors started (and failed) before their firmware was
-    # mounted: start them now. remoteproc numbering follows probe order, so
-    # try all four.
-    write /sys/class/remoteproc/remoteproc0/state start
-    write /sys/class/remoteproc/remoteproc1/state start
-    write /sys/class/remoteproc/remoteproc2/state start
-    write /sys/class/remoteproc/remoteproc3/state start
-
 on post-fs
     # RLIMIT_MEMLOCK to 64 MiB
     setrlimit 8 67108864 67108864
+
+    # The drivers that load firmware from /vendor/firmware when they probe,
+    # now that it is mounted, with the firmware partition linked into it:
+    # the remote processors' loader (which starts the ADSP, CDSP and SLPI;
+    # rmtfs starts the modem), the Wi-Fi stack (cfg80211 reads
+    # regulatory.db as it loads) and Bluetooth's UART driver (hci_qca loads
+    # the controller's firmware on its first setup)
+    exec u:r:vendor_modprobe:s0 -- /vendor/bin/modprobe -a -d /vendor/lib/modules qcom_q6v5_pas ath10k_snoc hci_uart
 
 on late-fs
     mount_all /vendor/etc/fstab.${ro.hardware} --late
@@ -76,6 +78,8 @@ on property:sys.boot_completed=1
     write /dev/cpuset/top-app/cpus 0-7
     write /dev/cpuset/background/cpus 0-1
     write /dev/cpuset/system-background/cpus 0-3
+    # The power HAL applies hints from now on (libperfmgr waits for this)
+    setprop vendor.powerhal.init 1
     trigger sys-boot-completed-set
 
 on sys-boot-completed-set && property:persist.sys.zram_enabled=1
@@ -84,19 +88,25 @@ on sys-boot-completed-set && property:persist.sys.zram_enabled=1
 on shutdown
     stop rmtfs
 
-service rmtfs /vendor/bin/rmtfs -o /dev/block/by-name -P -r -s
+# -s: rmtfs starts the modem (and the WLAN firmware with it) once it serves
+# the modem's file system. Both log to the kernel log (userdebug and eng
+# builds): what the modem asks for, and what fails; rmtfs (-v) each request
+# on its file system, in batches (it doesn't flush its output).
+service rmtfs /vendor/bin/rmtfs -o /dev/block/by-name -P -r -s -v
     class core
     user root
     group system
     disabled
     oneshot
+    stdio_to_kmsg
 
-service tqftpserv /vendor/bin/tqftpserv
+service tqftpserv /vendor/bin/tqftpserv-gts6lwifi
     class core
     user root
     group system
     disabled
     oneshot
+    stdio_to_kmsg
 
 service suspend_blocker /vendor/bin/suspend_blocker
     class early_hal

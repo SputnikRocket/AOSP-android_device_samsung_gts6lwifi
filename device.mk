@@ -32,7 +32,9 @@ endif
 
 $(call inherit-product, $(SRC_TARGET_DIR)/product/updatable_apex.mk)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/emulated_storage.mk)
-$(call inherit-product, frameworks/native/build/tablet-10in-xhdpi-2048-dalvik-heap.mk)
+# The tablet has 6 GiB of RAM (8 GiB in the 256 GB model): AOSP's heap sizes
+# for it
+$(call inherit-product, frameworks/native/build/phone-xhdpi-6144-dalvik-heap.mk)
 
 # Launched with Android 9 and non-dynamic partitions; keep the stock layout
 PRODUCT_SHIPPING_API_LEVEL := 28
@@ -43,20 +45,32 @@ PRODUCT_OTA_ENFORCE_VINTF_KERNEL_REQUIREMENTS := false
 
 PRODUCT_CHARACTERISTICS := tablet
 PRODUCT_AAPT_PREF_CONFIG := xhdpi
-DEVICE_PACKAGE_OVERLAYS := $(LOCAL_PATH)/overlay
+
+# The SoC, in Qualcomm's terms (Build.SOC_MANUFACTURER, Build.SOC_MODEL)
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.soc.manufacturer=QTI \
+    ro.soc.model=SM8150
+
+# Everything for this hardware is on the vendor partition, so that a generic
+# system image (GSI) runs on it too: the framework's settings come from a
+# vendor overlay, not from overlays built into the system's framework.
+PRODUCT_PACKAGES += \
+    FrameworkOverlayGts6lwifi
 
 PRODUCT_SOONG_NAMESPACES += \
     device/samsung/gts6lwifi \
     device/linaro/dragonboard
 
-# Linaro vendor package (Mesa and linux-firmware prebuilts):
+# Linaro vendor package (the Mesa prebuilts, see Android.mk):
 #   ./device/linaro/dragonboard/fetch-vendor-package.sh
+# Not its linux-firmware namespace: Soong makes install rules for every
+# module of an exported namespace, and its qca/ Bluetooth files would
+# collide with Samsung's. The two linux-firmware files used here are in
+# firmware/.
 include device/linaro/dragonboard/vendor-package-ver.mk
 ifeq ($(wildcard $(LINARO_VENDOR_PATH)shared/$(EXPECTED_LINARO_VENDOR_VERSION)),)
   $(warning Missing the Linaro vendor package: run ./device/linaro/dragonboard/fetch-vendor-package.sh)
 endif
-PRODUCT_SOONG_NAMESPACES += \
-    vendor/linaro/shared/$(EXPECTED_LINARO_VENDOR_VERSION)/linux-firmware
 
 #
 # Kernel, boot and storage
@@ -71,6 +85,12 @@ PRODUCT_COPY_FILES += \
 
 PRODUCT_VENDOR_PROPERTIES += \
     persist.sys.zram_enabled=1
+
+# Metadata encryption: the kernel's dm-default-key (2.x) takes the version 2
+# table format; vold defaults to the legacy one on devices that launched with
+# Android 10 or earlier, and the kernel then refuses the table.
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.crypto.dm_default_key.options_format.version=2
 
 #
 # Graphics: Mesa freedreno (GL) and turnip (Vulkan) on the MSM DRM driver,
@@ -89,7 +109,7 @@ PRODUCT_PACKAGES += \
 # Adreno 640: SQE microcode (shared with the A630) and GMU firmware. The
 # zap shader is the device's own, from the firmware partition.
 PRODUCT_PACKAGES += \
-    a630_sqe.fw \
+    gts6lwifi_a630_sqe.fw \
     a640_gmu.bin \
     gts6lwifi_apnhlos_firmware
 
@@ -108,6 +128,11 @@ PRODUCT_VENDOR_PROPERTIES += \
 PRODUCT_VENDOR_PROPERTIES += \
     ro.sf.lcd_density=320
 
+# The panel's brightness in nits, and stock's default and thermal limits,
+# for the display manager
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/display/display_port_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/displayconfig/display_port_0.xml
+
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.opengles.aep.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.opengles.aep.xml \
     frameworks/native/data/etc/android.software.opengles.deqp.level-2022-03-01.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.opengles.deqp.level.xml \
@@ -119,7 +144,8 @@ PRODUCT_COPY_FILES += \
 TARGET_USES_VULKAN := true
 
 #
-# Device features
+# Device features. IPsec tunnels (Android's own IKEv2/IPsec VPN) need the
+# kernel's XFRM interfaces, which GKI has.
 #
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/tablet_core_hardware.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/tablet_core_hardware.xml \
@@ -128,6 +154,7 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.software.app_widgets.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.app_widgets.xml \
     frameworks/native/data/etc/android.software.backup.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.backup.xml \
     frameworks/native/data/etc/android.software.device_admin.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.device_admin.xml \
+    frameworks/native/data/etc/android.software.ipsec_tunnels.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.ipsec_tunnels.xml \
     frameworks/native/data/etc/android.software.print.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.print.xml \
     frameworks/native/data/etc/android.software.voice_recognizers.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.voice_recognizers.xml
 
@@ -142,14 +169,38 @@ PRODUCT_PACKAGES += \
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.keystore.app_attest_key.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.keystore.app_attest_key.xml
 
-# No fuel gauge driver yet: the Cuttlefish health HAL reports a full battery
+# Health: AOSP's HAL, which reads the power supplies: the battery's fuel
+# gauge (the SM5705's), and the USB port (the SM5705 MUIC's). This tablet's
+# build of it also counts the battery's charge cycles (health/).
 PRODUCT_PACKAGES += \
-    com.google.cf.health
+    android.hardware.health-service.gts6lwifi
 
+# The vibrator, through its force feedback input device (vibrator/)
 PRODUCT_PACKAGES += \
-    android.hardware.power-service.example \
-    android.hardware.power.stats-service.example \
-    com.android.hardware.thermal
+    android.hardware.vibrator-service.gts6lwifi
+
+# Power and thermal: the Pixel HALs (pixel/, as AOSP last released them),
+# configured for this tablet. Power: libperfmgr's, which raises and caps the
+# CPU and GPU frequencies for Android's hints (power/powerhint.json, with
+# Google's SM8150 values) and boosts the threads of hint sessions (ADPF).
+# Thermal: the kernel's thermal zones, and the skin temperature estimated from
+# the board's thermistors (thermal/thermal_info_config.json). No power
+# statistics HAL: AOSP's only reports made-up rails.
+PRODUCT_SOONG_NAMESPACES += \
+    hardware/google/interfaces
+PRODUCT_PACKAGES += \
+    android.hardware.power-service.pixel-libperfmgr \
+    android.hardware.thermal-service.pixel \
+    thermal_symlinks
+PRODUCT_PACKAGES_DEBUG += \
+    sendhint
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/power/powerhint.json:$(TARGET_COPY_OUT_VENDOR)/etc/powerhint.json \
+    $(LOCAL_PATH)/thermal/thermal_info_config.json:$(TARGET_COPY_OUT_VENDOR)/etc/thermal_info_config.json
+# Hint sessions for SurfaceFlinger's and the UI renderer's threads
+PRODUCT_VENDOR_PROPERTIES += \
+    debug.sf.enable_adpf_cpu_hint=true \
+    debug.hwui.use_hint_manager=true
 
 PRODUCT_PACKAGES += \
     suspend_blocker
@@ -157,24 +208,29 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     android.hardware.drm-service.clearkey
 
-# Audio and media: the AIDL default audio HAL and the software codecs, with
-# db845c's (board independent) configuration. There is no audio driver yet.
+# Audio: AOSP's AIDL audio HAL, with this device's primary module (audio/):
+# the four speakers, which play stereo as the screen is turned. Android
+# reports the screen's rotation to the HAL when ro.audio.monitorRotation is
+# set. The Bluetooth and remote submix modules, and the effects (in AOSP's
+# audio APEX, whose core service this device's replaces), are AOSP's.
 PRODUCT_PACKAGES += \
     com.android.hardware.audio \
-    audio.bluetooth.default \
-    audio.r_submix.default \
-    audio.usb.default
+    com.android.hardware.audio.gts6lwifi \
+    android.hardware.audio.service-aidl.gts6lwifi.rc \
+    gts6lwifi_audio_policy_configuration.xml
+
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.audio.monitorRotation=true
 
 USE_XML_AUDIO_POLICY_CONF := 1
 PRODUCT_COPY_FILES += \
-    device/linaro/dragonboard/etc/audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_configuration.xml \
     hardware/interfaces/audio/aidl/default/audio_effects_config.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_effects_config.xml \
     frameworks/av/services/audiopolicy/config/bluetooth_audio_policy_configuration_7_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/bluetooth_audio_policy_configuration_7_0.xml \
     frameworks/av/services/audiopolicy/config/r_submix_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/r_submix_audio_policy_configuration.xml \
-    frameworks/av/services/audiopolicy/config/usb_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/usb_audio_policy_configuration.xml \
     frameworks/av/services/audiopolicy/config/default_volume_tables.xml:$(TARGET_COPY_OUT_VENDOR)/etc/default_volume_tables.xml \
     frameworks/av/services/audiopolicy/config/audio_policy_volumes.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_volumes.xml
 
+# Media: the software codecs, with db845c's (board independent) configuration
 PRODUCT_COPY_FILES += \
     device/linaro/dragonboard/etc/media_codecs.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs.xml \
     frameworks/av/media/libeffects/data/audio_effects.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_effects.xml \
@@ -188,13 +244,126 @@ PRODUCT_VENDOR_PROPERTIES += \
 #
 # Remote processors: the kernel has the protection domain mapper and the
 # QRTR name service built in; the modem (which also runs the WLAN firmware)
-# needs rmtfs for its file system and tqftpserv for its configuration.
+# needs rmtfs for its file system, and a TFTP server for its configuration
+# and the WLAN firmware's image: upstream tqftpserv (tqftpserv/), which
+# serves them as this modem's firmware asks.
 #
 PRODUCT_PACKAGES += \
     rmtfs \
-    tqftpserv
+    tqftpserv-gts6lwifi
+
+#
+# Sensors: Qualcomm's sensor core, on the SLPI. hexagonrpcd serves it its
+# files: its configuration, and the registry stock generated from it, on
+# the persist partition (mounted read-only). qrtr-lookup lists the QRTR
+# services, the sensor core's among them (400).
+#
+PRODUCT_PACKAGES += \
+    gts6lwifi_hexagonrpcd \
+    gts6lwifi_hexagonrpcd.rc \
+    gts6lwifi_hexagonrpcd_sensors_config \
+    gts6lwifi_hexagonrpcd_sns_reg_conf \
+    gts6lwifi_hexagonrpcd_sensors_registry \
+    gts6lwifi_hexagonrpcd_socinfo
+
+PRODUCT_PACKAGES_DEBUG += \
+    qrtr-lookup
+
+#
+# Wireless: the WCN3998 (Wi-Fi 5 and Bluetooth 5). Its WLAN firmware runs on
+# the modem DSP. Samsung's firmware for both (the modem's, from the modem
+# partition; the WLAN firmware, signed for this device, the WLAN board data
+# and the Bluetooth firmware and NVM, from the stock vendor partition) can't
+# be in this repository: extract-files.sh copies it from the tablet's own
+# stock partitions (see README.md), and lists it in gts6lwifi-vendor.mk.
+#
+GTS6LWIFI_BLOBS_DIR ?= vendor/samsung/gts6lwifi
+ifneq ($(wildcard $(GTS6LWIFI_BLOBS_DIR)/gts6lwifi-vendor.mk),)
+  PRODUCT_SOONG_NAMESPACES += $(GTS6LWIFI_BLOBS_DIR)
+  include $(GTS6LWIFI_BLOBS_DIR)/gts6lwifi-vendor.mk
+else
+  $(warning Missing $(GTS6LWIFI_BLOBS_DIR): no Wi-Fi or Bluetooth without Samsung's firmware; run device/samsung/gts6lwifi/extract-files.sh)
+endif
+
+# ath10k's description of the WCN3990 family's firmware (linux-firmware),
+# and the regulatory database for cfg80211
+PRODUCT_PACKAGES += \
+    gts6lwifi_firmware-5.bin \
+    gts6lwifi_regulatory.db
+
+# Wi-Fi, hotspot (hostapd) and Wi-Fi Direct (wpa_supplicant's P2P device).
+# AOSP's Wi-Fi HAL, with this device's vendor library over nl80211
+# (wifi/hal): Android sets the country code through it, which it must before
+# it starts an access point on 5 GHz.
+PRODUCT_PACKAGES += \
+    android.hardware.wifi-service \
+    hostapd \
+    libwifi-hal-gts6lwifi \
+    libwpa_client \
+    WifiOverlayGts6lwifi \
+    wpa_supplicant \
+    wpa_supplicant.conf
+
+PRODUCT_VENDOR_PROPERTIES += \
+    wifi.interface=wlan0 \
+    wifi.direct.interface=p2p-dev-wlan0
+
+PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.wifi.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.wifi.xml \
+    frameworks/native/data/etc/android.hardware.wifi.direct.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.wifi.direct.xml \
+    frameworks/native/data/etc/android.hardware.wifi.passpoint.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.wifi.passpoint.xml \
+    $(LOCAL_PATH)/wifi/wpa_supplicant_overlay.conf:$(TARGET_COPY_OUT_VENDOR)/etc/wifi/wpa_supplicant_overlay.conf \
+    $(LOCAL_PATH)/wifi/p2p_supplicant_overlay.conf:$(TARGET_COPY_OUT_VENDOR)/etc/wifi/p2p_supplicant_overlay.conf
+
+# Bluetooth, through the kernel's HCI user channel; bdaddr (db845c's) gives
+# the controller an address at boot (set_bdaddr.sh). A2DP audio goes through
+# the audio HAL's Bluetooth module (above).
+PRODUCT_PACKAGES += \
+    android.hardware.bluetooth-service.default \
+    bdaddr \
+    set_bdaddr.sh
+
+PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.bluetooth.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.bluetooth.xml \
+    frameworks/native/data/etc/android.hardware.bluetooth_le.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.bluetooth_le.xml
+
+# The Bluetooth profiles, which the stack only enables when told to (db845c's
+# set, less the ones that need a SIM or telephony: SIM access and the message
+# server), and the class of device: networking, capturing and object
+# transfer services, computer, tablet. No LE Audio: the controller and the
+# audio HAL have no support for it. The battery service client, which
+# shows LE devices' battery levels, isn't LE Audio: it's on.
+PRODUCT_VENDOR_PROPERTIES += \
+    bluetooth.device.class_of_device=26,1,28 \
+    bluetooth.profile.a2dp.source.enabled=true \
+    bluetooth.profile.asha.central.enabled=true \
+    bluetooth.profile.avrcp.target.enabled=true \
+    bluetooth.profile.bas.client.enabled=true \
+    bluetooth.profile.gatt.enabled=true \
+    bluetooth.profile.hfp.ag.enabled=true \
+    bluetooth.profile.hid.device.enabled=true \
+    bluetooth.profile.hid.host.enabled=true \
+    bluetooth.profile.mcp.server.enabled=true \
+    bluetooth.profile.opp.enabled=true \
+    bluetooth.profile.pan.nap.enabled=true \
+    bluetooth.profile.pan.panu.enabled=true \
+    bluetooth.profile.pbap.server.enabled=true \
+    bluetooth.profile.bap.broadcast.assist.enabled=false \
+    bluetooth.profile.bap.unicast.client.enabled=false \
+    bluetooth.profile.ccp.server.enabled=false \
+    bluetooth.profile.csip.set_coordinator.enabled=false \
+    bluetooth.profile.hap.client.enabled=false \
+    bluetooth.profile.vcp.controller.enabled=false
 
 DEVICE_MANIFEST_FILE := $(LOCAL_PATH)/manifest.xml
+
+# adb asks to trust a computer on the screen, which may not work yet. Keys
+# put in $(GTS6LWIFI_LOCAL_DIR)/adb_keys (adbkey.pub files, one per line;
+# kept out of this repository) are trusted from the first boot.
+GTS6LWIFI_LOCAL_DIR ?= device/samsung/gts6lwifi-local
+ifneq ($(wildcard $(GTS6LWIFI_LOCAL_DIR)/adb_keys),)
+  PRODUCT_ADB_KEYS := $(GTS6LWIFI_LOCAL_DIR)/adb_keys
+endif
 
 PRODUCT_HOST_PACKAGES += \
     mkbootimg

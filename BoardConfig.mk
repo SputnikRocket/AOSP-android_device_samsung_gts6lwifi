@@ -44,12 +44,45 @@ BOARD_MKBOOTIMG_ARGS := \
     --tags_offset 0x01e00000 \
     --board SRPSD11A005
 BOARD_PREBUILT_DTBOIMAGE := $(TARGET_KERNEL_DIR)/dtbo.img
+
+# The kernel modules, from the same kernel CI run as Image-dtb, in
+# $(TARGET_KERNEL_DIR)/modules: the drivers that load firmware from /vendor
+# when they probe. init.gts6lwifi.rc loads them once /vendor is mounted.
+#  - the remote processors' loader (qcom_q6v5_pas and what it needs): the
+#    ADSP, CDSP, SLPI and modem firmware
+#  - the Wi-Fi stack (cfg80211, mac80211, ath10k and what they need): the
+#    regulatory database, the WLAN firmware's description and board data
+#  - Bluetooth's UART driver (hci_uart, with btqca): the controller's
+#    firmware and NVM
+GTS6LWIFI_KERNEL_MODULES := \
+    qcom_pil_info.ko \
+    qcom_common.ko \
+    qcom_q6v5.ko \
+    qcom_q6v5_pas.ko \
+    libarc4.ko \
+    cfg80211.ko \
+    mac80211.ko \
+    ath.ko \
+    ath10k_core.ko \
+    ath10k_snoc.ko \
+    btqca.ko \
+    hci_uart.ko
+BOARD_VENDOR_KERNEL_MODULES := \
+    $(wildcard $(addprefix $(TARGET_KERNEL_DIR)/modules/,$(GTS6LWIFI_KERNEL_MODULES)))
+# The kernel CI strips them already; stripping again drops their signatures
+BOARD_DO_NOT_STRIP_VENDOR_MODULES := true
+ifneq ($(words $(BOARD_VENDOR_KERNEL_MODULES)),$(words $(GTS6LWIFI_KERNEL_MODULES)))
+  $(warning Missing kernel modules in $(TARGET_KERNEL_DIR)/modules (no remote processors, Wi-Fi or Bluetooth): see device/samsung/gts6lwifi/README.md)
+endif
 BOARD_BOOTIMAGE_PARTITION_SIZE := 67108864
 BOARD_DTBOIMG_PARTITION_SIZE := 10485760
 
+# At most 511 bytes in all, with what a diagnostic build adds: the
+# bootloader ignores the header's extra_cmdline, where mkbootimg puts the
+# rest of a longer line
 BOARD_KERNEL_CMDLINE := \
     androidboot.hardware=gts6lwifi \
-    androidboot.boot_devices=soc/1d84000.ufshc \
+    androidboot.boot_devices=soc@0/1d84000.ufshc \
     androidboot.usbcontroller=a600000.usb \
     androidboot.memcg=1 \
     androidboot.verifiedbootstate=orange \
@@ -62,6 +95,10 @@ BOARD_KERNEL_CMDLINE := \
     fbcon=font:TER16x32
 # Samsung keeps a RAM log the bootloader copies to the debug partition
 BOARD_KERNEL_CMDLINE += sec_log=0x200000@0xC1600000
+# The bootloader only acts on a restart reason ("reboot recovery", "reboot
+# bootloader") after a warm reset: PSCI SYSTEM_RESET2, not mainline's cold
+# SYSTEM_RESET
+BOARD_KERNEL_CMDLINE += reboot=warm
 # Bring-up: SELinux denials are logged, not enforced (userdebug and eng only)
 BOARD_KERNEL_CMDLINE += androidboot.selinux=permissive
 
@@ -94,6 +131,26 @@ TARGET_USES_HWC2 := true
 # Mesa prebuilts from the Linaro vendor package (see Android.mk)
 BOARD_USE_CUSTOMIZED_MESA := true
 
+#
+# Wi-Fi: the WCN3998's WLAN, on the upstream ath10k_snoc driver, through
+# nl80211. wpa_supplicant's driver commands are this device's
+# (wifi/wpa_supplicant_8_lib): Android sets the country code through one.
+# hostapd has no vendor library (it then builds its stub). With
+# BOARD_WLAN_DEVICE unset, AOSP's Wi-Fi HAL links no vendor library either,
+# and loads this device's (wifi/hal) instead.
+#
+WPA_SUPPLICANT_VERSION := VER_0_8_X
+BOARD_WPA_SUPPLICANT_DRIVER := NL80211
+# In this device's Soong namespace, so with its full path
+BOARD_WPA_SUPPLICANT_PRIVATE_LIB := //device/samsung/gts6lwifi:lib_driver_cmd_gts6lwifi
+BOARD_HOSTAPD_DRIVER := NL80211
+# wpa_supplicant's own init service, with its AIDL interface
+WIFI_HIDL_UNIFIED_SUPPLICANT_SERVICE_RC_ENTRY := true
+
+# Bluetooth: the WCN3998 over UART (hci_qca), through the kernel's HCI user
+# channel (android.hardware.bluetooth-service.default)
+BOARD_HAVE_BLUETOOTH := true
+
 # Copies of device/linaro/dragonboard's sepolicy and its minigbm_msm one,
 # without what fails the Treble labeling check (enforced from board API
 # level 202604): the tinymix domain (coredomain, /system/bin/tinymix) and
@@ -101,4 +158,6 @@ BOARD_USE_CUSTOMIZED_MESA := true
 BOARD_SEPOLICY_DIRS += \
     device/samsung/gts6lwifi/sepolicy/dragonboard \
     device/samsung/gts6lwifi/sepolicy/minigbm_msm \
+    device/samsung/gts6lwifi/sepolicy/pixel-power-libperfmgr \
+    device/samsung/gts6lwifi/sepolicy/pixel-thermal \
     device/samsung/gts6lwifi/sepolicy

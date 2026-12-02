@@ -1,0 +1,239 @@
+/*
+ * Copyright (C) 2026 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+#define LOG_TAG "AHAL_SpeakerAmps"
+
+#include "SpeakerAmps.h"
+
+#include <chrono>
+#include <optional>
+#include <string>
+
+#include <android-base/file.h>
+#include <android-base/logging.h>
+#include <tinyalsa/mixer.h>
+
+namespace aidl::android::hardware::audio::core::gts6lwifi {
+namespace {
+
+constexpr unsigned int kCard = 0;
+
+// The ADSP's route from the playback stream to the speakers' TDM port
+constexpr char kRouteControl[] = "SEC_TDM_RX_0 Audio Mixer MultiMedia1";
+
+// Each amplifier's controls are prefixed with its name, as the device tree
+// names them (sound-name-prefix). Samsung's calibration files are suffixed
+// by the amplifier's I2C address: 0x40 (RR) "_r", 0x41 (RL) none, 0x42 (FR)
+// "_br", 0x43 (FL) "_b".
+struct Amp {
+    const char* prefix;
+    const char* calibrationSuffix;
+};
+constexpr std::array<Amp, SpeakerAmps::kAmpCount> kAmps = {{
+        {"FL", "_b"},
+        {"FR", "_br"},
+        {"RL", ""},
+        {"RR", "_r"},
+}};
+
+// Samsung's /efs
+constexpr char kCalibrationDir[] = "/mnt/vendor/sec_efs/cirrus/";
+
+// The protection firmware's coefficients: the DSP's ("DSP1"), its firmware
+// type's ("Protection") and its algorithm's (CSPL, 0xcd)
+constexpr char kCoefficientPrefix[] = "DSP1 Protection cd ";
+
+std::string control(const Amp& amp, const std::string& name) {
+    return std::string(amp.prefix) + " " + name;
+}
+
+struct mixer_ctl* find(struct mixer* mixer, const std::string& name) {
+    struct mixer_ctl* ctl = mixer_get_ctl_by_name(mixer, name.c_str());
+    if (ctl == nullptr) LOG(ERROR) << "no control " << name;
+    return ctl;
+}
+
+bool setValue(struct mixer* mixer, const std::string& name, int value) {
+    struct mixer_ctl* ctl = find(mixer, name);
+    if (ctl == nullptr) return false;
+    if (mixer_ctl_set_value(ctl, 0, value) != 0) {
+        PLOG(ERROR) << "cannot set " << name << " to " << value;
+        return false;
+    }
+    return true;
+}
+
+bool setEnum(struct mixer* mixer, const std::string& name, const char* value) {
+    struct mixer_ctl* ctl = find(mixer, name);
+    if (ctl == nullptr) return false;
+    if (mixer_ctl_set_enum_by_string(ctl, value) != 0) {
+        PLOG(ERROR) << "cannot set " << name << " to " << value;
+        return false;
+    }
+    return true;
+}
+
+bool setWord(struct mixer* mixer, const std::string& name, uint32_t value) {
+    struct mixer_ctl* ctl = find(mixer, name);
+    if (ctl == nullptr) return false;
+    const auto word = toDspWord(value);
+    if (mixer_ctl_set_array(ctl, word.data(), word.size()) != 0) {
+        PLOG(ERROR) << "cannot set " << name << " to " << value;
+        return false;
+    }
+    return true;
+}
+
+std::optional<uint32_t> readCalibrationValue(const std::string& file, uint32_t max) {
+    const std::string path = kCalibrationDir + file;
+    std::string content;
+    if (!::android::base::ReadFileToString(path, &content)) {
+        PLOG(WARNING) << "cannot read " << path;
+        return std::nullopt;
+    }
+    const auto value = parseCalibrationValue(content, max);
+    if (!value) LOG(WARNING) << "invalid calibration in " << path;
+    return value;
+}
+
+// As stock: the defaults unless both values are there. The temperature is
+// the same for all four (temp_cal).
+SpeakerCalibration readCalibration(const Amp& amp, const std::optional<uint32_t>& ambient) {
+    const auto rdc = readCalibrationValue(std::string("rdc_cal") + amp.calibrationSuffix, kMaxRdc);
+    if (!rdc || !ambient) {
+        LOG(WARNING) << amp.prefix << ": no calibration, using stock's defaults";
+        return kDefaultSpeakerCalibration;
+    }
+    LOG(INFO) << amp.prefix << ": resistance " << *rdc << ", at " << *ambient << " degrees";
+    return {.rdc = *rdc, .ambient = *ambient};
+}
+
+// Whether each DSP has the firmware's controls
+bool hasProtection(struct mixer* mixer) {
+    mixer_add_new_ctls(mixer);
+    for (const Amp& amp : kAmps) {
+        const std::string name = control(amp, std::string(kCoefficientPrefix) + "CAL_R");
+        if (mixer_get_ctl_by_name(mixer, name.c_str()) == nullptr) return false;
+    }
+    return true;
+}
+
+}  // namespace
+
+SpeakerAmps::SpeakerAmps() : mMixer(mixer_open(kCard)) {
+    if (mMixer == nullptr) {
+        LOG(ERROR) << "cannot open the sound card's mixer (card " << kCard << ")";
+        return;
+    }
+    mLoader = std::thread([this] { loadProtection(); });
+}
+
+SpeakerAmps::~SpeakerAmps() {
+    if (mLoader.joinable()) mLoader.join();
+    if (mMixer != nullptr) mixer_close(mMixer);
+}
+
+// On a mixer of its own, so that streams don't wait for it. Preloading a
+// DSP returns once its firmware is loaded; the driver adds the firmware's
+// controls right after, from a work queue.
+void SpeakerAmps::loadProtection() {
+    const auto ambient = readCalibrationValue("temp_cal", kMaxAmbient);
+    for (size_t i = 0; i < kAmps.size(); i++) mCalibration[i] = readCalibration(kAmps[i], ambient);
+
+    struct mixer* mixer = mixer_open(kCard);
+    if (mixer == nullptr) {
+        LOG(ERROR) << "cannot open the sound card's mixer (card " << kCard << ")";
+        return;
+    }
+
+    bool loaded = true;
+    for (const Amp& amp : kAmps) {
+        if (!setEnum(mixer, control(amp, "DSP1 Firmware"), "Protection") ||
+            !setValue(mixer, control(amp, "DSP1 Preload Switch"), 1)) {
+            loaded = false;
+            break;
+        }
+    }
+    if (loaded) {
+        constexpr auto kPoll = std::chrono::milliseconds(100);
+        constexpr int kPolls = 50;
+        int polls = 0;
+        while (!hasProtection(mixer) && ++polls < kPolls) std::this_thread::sleep_for(kPoll);
+        loaded = polls < kPolls;
+    }
+
+    if (!loaded) {
+        LOG(WARNING) << "no speaker protection (cirrus/cs35l41-dsp1-spk-prot-samsung-gts6lwifi"
+                        ".wmfw and .bin, from extract-files.sh): the speakers play unprotected";
+        for (const Amp& amp : kAmps) {
+            if (mixer_get_ctl_by_name(mixer, control(amp, "DSP1 Preload Switch").c_str())) {
+                setValue(mixer, control(amp, "DSP1 Preload Switch"), 0);
+            }
+        }
+        mixer_close(mixer);
+        return;
+    }
+    mixer_close(mixer);
+
+    {
+        std::lock_guard<std::mutex> lock(mLock);
+        mixer_add_new_ctls(mMixer);
+    }
+    mLoaded = true;
+    LOG(INFO) << "speaker protection loaded";
+}
+
+void SpeakerAmps::route() {
+    std::lock_guard<std::mutex> lock(mLock);
+    if (mMixer == nullptr) return;
+
+    setValue(mMixer, kRouteControl, 1);
+
+    if (!mLoaded || mThroughDsp) return;
+
+    // Each DSP takes its amplifier's slot on both inputs, as on stock
+    bool ok = true;
+    for (const Amp& amp : kAmps) {
+        ok = ok && setEnum(mMixer, control(amp, "DSP RX1 Source"), "ASPRX1") &&
+             setEnum(mMixer, control(amp, "DSP RX2 Source"), "ASPRX1");
+    }
+    for (const Amp& amp : kAmps) {
+        ok = ok && setEnum(mMixer, control(amp, "PCM Source"), "DSP");
+    }
+    if (!ok) {
+        LOG(ERROR) << "cannot route the speakers through their DSPs: playing unprotected";
+        for (const Amp& amp : kAmps) setEnum(mMixer, control(amp, "PCM Source"), "ASP");
+        mLoaded = false;
+        return;
+    }
+    mThroughDsp = true;
+    LOG(INFO) << "speakers protected";
+}
+
+// The coefficients are volatile: the DSP has to run, so the PCM has to be
+// prepared, and the amplifiers on
+void SpeakerAmps::calibrate() {
+    std::lock_guard<std::mutex> lock(mLock);
+    if (!mThroughDsp) return;
+
+    for (size_t i = 0; i < kAmps.size(); i++) {
+        for (const auto& [name, value] : calibrationCoefficients(mCalibration[i])) {
+            setWord(mMixer, control(kAmps[i], std::string(kCoefficientPrefix) + name), value);
+        }
+    }
+}
+
+}  // namespace aidl::android::hardware::audio::core::gts6lwifi

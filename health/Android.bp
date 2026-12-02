@@ -1,0 +1,58 @@
+//
+// Copyright (C) 2026 The Android Open Source Project
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+
+package {
+    default_applicable_licenses: ["device_samsung_gts6lwifi_license"],
+}
+
+// The health HAL: AOSP's, with the battery's charge cycles counted (see
+// service.cpp). Also the charger mode's, as AOSP's example is.
+cc_binary {
+    name: "android.hardware.health-service.gts6lwifi",
+    relative_install_path: "hw",
+    vendor: true,
+    init_rc: ["android.hardware.health-service.gts6lwifi.rc"],
+    vintf_fragments: ["android.hardware.health-service.gts6lwifi.xml"],
+    defaults: ["libhealth_aidl_impl_user"],
+    static_libs: ["libhealth_aidl_impl"],
+    srcs: [
+        "CycleCounter.cpp",
+        "service.cpp",
+    ],
+    cflags: [
+        "-Wall",
+        "-Werror",
+    ],
+    overrides: ["charger"],
+}
+
+cc_test {
+    name: "gts6lwifi_health_cycle_counter_test",
+    host_supported: true,
+    srcs: [
+        "CycleCounter.cpp",
+        "CycleCounterTest.cpp",
+    ],
+    shared_libs: [
+        "libbase",
+        "liblog",
+    ],
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+}

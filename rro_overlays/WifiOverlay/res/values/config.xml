@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     Copyright (C) 2026 The Android Open Source Project
+
+     Licensed under the Apache License, Version 2.0 (the "License");
+     you may not use this file except in compliance with the License.
+     You may obtain a copy of the License at
+
+          http://www.apache.org/licenses/LICENSE-2.0
+
+     Unless required by applicable law or agreed to in writing, software
+     distributed under the License is distributed on an "AS IS" BASIS,
+     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+     See the License for the specific language governing permissions and
+     limitations under the License.
+-->
+<resources>
+    <!-- The WCN3998 is dual band (2.4 and 5 GHz, no 6 GHz) -->
+    <bool translatable="false" name="config_wifi5ghzSupport">true</bool>
+
+    <!-- ath10k's access point does 802.11ac (VHT) on 5 GHz -->
+    <bool translatable="false" name="config_wifi_softap_ieee80211ac_supported">true</bool>
+
+    <!-- With no telephony to take a country from, take it from the access
+         points around (their 802.11d country element): an access point on
+         5 GHz needs one -->
+    <bool translatable="false" name="config_wifiUpdateCountryCodeFromScanResultGeneric">true</bool>
+
+    <!-- The access point's 5 GHz channels: hostapd (its AIDL service) sets
+         up 40 MHz and wider channels as HT40+, which channel 165 can't be -->
+    <string translatable="false" name="config_wifiSoftap5gChannelList">36-48,149-161</string>
+</resources>

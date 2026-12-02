@@ -1,0 +1,200 @@
+{
+    "Sensors": [
+        {
+            "Name": "cpu0-thermal",
+            "Type": "CPU",
+            "HotThreshold": ["NAN", "NAN", "NAN", 90.0, "NAN", "NAN", 110.0],
+            "VrThreshold": "NAN",
+            "Multiplier": 0.001
+        },
+        {
+            "Name": "cpu1-thermal",
+            "Type": "CPU",
+            "HotThreshold": ["NAN", "NAN", "NAN", 90.0, "NAN", "NAN", 110.0],
+            "VrThreshold": "NAN",
+            "Multiplier": 0.001
+        },
+        {
+            "Name": "cpu2-thermal",
+            "Type": "CPU",
+            "HotThreshold": ["NAN", "NAN", "NAN", 90.0, "NAN", "NAN", 110.0],
+            "VrThreshold": "NAN",
+            "Multiplier": 0.001
+        },
+        {
+            "Name": "cpu3-thermal",
+            "Type": "CPU",
+            "HotThreshold": ["NAN", "NAN", "NAN", 90.0, "NAN", "NAN", 110.0],
+            "VrThreshold": "NAN",
+            "Multiplier": 0.001
+        },
+        {
+            "Name": "cpu4-top-thermal",
+            "Type": "CPU",
+            "HotThreshold": ["NAN", "NAN", "NAN", 90.0, "NAN", "NAN", 110.0],
+            "VrThreshold": "NAN",
+            "Multiplier": 0.001
+        },
+        {
+            "Name": "cpu5-top-thermal",
+            "Type": "CPU",
+            "HotThreshold": ["NAN", "NAN", "NAN", 90.0, "NAN", "NAN", 110.0],
+            "VrThreshold": "NAN",
+            "Multiplier": 0.001
+        },
+        {
+            "Name": "cpu6-top-thermal",
+            "Type": "CPU",
+            "HotThreshold": ["NAN", "NAN", "NAN", 90.0, "NAN", "NAN", 110.0],
+            "VrThreshold": "NAN",
+            "Multiplier": 0.001
+        },
+        {
+            "Name": "cpu7-top-thermal",
+            "Type": "CPU",
+            "HotThreshold": ["NAN", "NAN", "NAN", 90.0, "NAN", "NAN", 110.0],
+            "VrThreshold": "NAN",
+            "Multiplier": 0.001
+        },
+        {
+            "Name": "cpu4-bottom-thermal",
+            "Type": "CPU",
+            "HotThreshold": ["NAN", "NAN", "NAN", 90.0, "NAN", "NAN", 110.0],
+            "VrThreshold": "NAN",
+            "Multiplier": 0.001
+        },
+        {
+            "Name": "cpu5-bottom-thermal",
+            "Type": "CPU",
+            "HotThreshold": ["NAN", "NAN", "NAN", 90.0, "NAN", "NAN", 110.0],
+            "VrThreshold": "NAN",
+            "Multiplier": 0.001
+        },
+        {
+            "Name": "cpu6-bottom-thermal",
+            "Type": "CPU",
+            "HotThreshold": ["NAN", "NAN", "NAN", 90.0, "NAN", "NAN", 110.0],
+            "VrThreshold": "NAN",
+            "Multiplier": 0.001
+        },
+        {
+            "Name": "cpu7-bottom-thermal",
+            "Type": "CPU",
+            "HotThreshold": ["NAN", "NAN", "NAN", 90.0, "NAN", "NAN", 110.0],
+            "VrThreshold": "NAN",
+            "Multiplier": 0.001
+        },
+        {
+            "Name": "gpu-top-thermal",
+            "Type": "GPU",
+            "HotThreshold": ["NAN", "NAN", "NAN", 85.0, 90.0, "NAN", 110.0],
+            "VrThreshold": "NAN",
+            "Multiplier": 0.001
+        },
+        {
+            "Name": "gpu-bottom-thermal",
+            "Type": "GPU",
+            "HotThreshold": ["NAN", "NAN", "NAN", 85.0, 90.0, "NAN", 110.0],
+            "VrThreshold": "NAN",
+            "Multiplier": 0.001
+        },
+        {
+            "Name": "npu-thermal",
+            "Type": "NPU",
+            "HotThreshold": ["NAN", "NAN", "NAN", "NAN", 90.0, "NAN", "NAN"],
+            "VrThreshold": "NAN",
+            "Multiplier": 0.001
+        },
+        {
+            "Name": "modem-thermal",
+            "Type": "MODEM",
+            "HotThreshold": ["NAN", "NAN", "NAN", "NAN", 90.0, "NAN", "NAN"],
+            "VrThreshold": "NAN",
+            "Multiplier": 0.001
+        },
+        {
+            "Name": "wlan-thermal",
+            "Type": "WIFI",
+            "HotThreshold": ["NAN", "NAN", "NAN", "NAN", 90.0, "NAN", "NAN"],
+            "VrThreshold": "NAN",
+            "Multiplier": 0.001
+        },
+        {
+            "Name": "camera-thermal",
+            "Type": "CAMERA",
+            "HotThreshold": ["NAN", "NAN", "NAN", "NAN", 90.0, "NAN", "NAN"],
+            "VrThreshold": "NAN",
+            "Multiplier": 0.001
+        },
+        {
+            "Name": "ap-thermal",
+            "Type": "SOC",
+            "HotThreshold": ["NAN", "NAN", "NAN", "NAN", "NAN", "NAN", "NAN"],
+            "VrThreshold": "NAN",
+            "Multiplier": 0.001
+        },
+        {
+            "Name": "pa-thermal",
+            "Type": "POWER_AMPLIFIER",
+            "HotThreshold": ["NAN", "NAN", "NAN", "NAN", "NAN", "NAN", "NAN"],
+            "VrThreshold": "NAN",
+            "Multiplier": 0.001
+        },
+        {
+            "Name": "charger-thermal",
+            "Type": "UNKNOWN",
+            "Hidden": true,
+            "HotThreshold": ["NAN", "NAN", "NAN", "NAN", "NAN", "NAN", "NAN"],
+            "VrThreshold": "NAN",
+            "Multiplier": 0.001
+        },
+        {
+            "Name": "sm5705-fuel-gauge",
+            "Type": "BATTERY",
+            "HotThreshold": ["NAN", "NAN", "NAN", 80.0, "NAN", "NAN", 90.0],
+            "VrThreshold": "NAN",
+            "Multiplier": 0.001
+        },
+        {
+            "Name": "skin-front",
+            "Type": "UNKNOWN",
+            "Hidden": true,
+            "VirtualSensor": true,
+            "Formula": "WEIGHTED_AVG",
+            "Combination": ["ap-thermal", "sm5705-fuel-gauge", "charger-thermal", "pa-thermal"],
+            "Coefficient": ["0.297681", "0.213250", "-0.002795", "0.407237"],
+            "Offset": 2880.1,
+            "HotThreshold": ["NAN", "NAN", "NAN", "NAN", "NAN", "NAN", "NAN"],
+            "VrThreshold": "NAN",
+            "Multiplier": 0.001
+        },
+        {
+            "Name": "skin-back",
+            "Type": "UNKNOWN",
+            "Hidden": true,
+            "VirtualSensor": true,
+            "Formula": "WEIGHTED_AVG",
+            "Combination": ["ap-thermal", "sm5705-fuel-gauge", "charger-thermal", "pa-thermal"],
+            "Coefficient": ["0.276954", "0.371262", "0.062073", "0.213835"],
+            "Offset": 2313.8,
+            "HotThreshold": ["NAN", "NAN", "NAN", "NAN", "NAN", "NAN", "NAN"],
+            "VrThreshold": "NAN",
+            "Multiplier": 0.001
+        },
+        {
+            "Name": "skin",
+            "Type": "SKIN",
+            "VirtualSensor": true,
+            "Formula": "MAXIMUM",
+            "Monitor": true,
+            "Combination": ["skin-front", "skin-back"],
+            "Coefficient": ["1.0", "1.0"],
+            "HotThreshold": ["NAN", "NAN", 41.0, 43.0, "NAN", "NAN", "NAN"],
+            "HotHysteresis": [0.0, 0.0, 2.0, 2.0, 0.0, 0.0, 0.0],
+            "VrThreshold": "NAN",
+            "Multiplier": 0.001,
+            "PollingDelay": 10000,
+            "PassiveDelay": 5000
+        }
+    ]
+}
