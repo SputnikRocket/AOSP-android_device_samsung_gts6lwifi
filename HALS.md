@@ -14,7 +14,7 @@ device uses AOSP's, on the mainline drivers.
 | --- | --- | --- |
 | `android.hardware.wifi@1.4`: AOSP's service with Qualcomm's `libwifi-hal.so` | Qualcomm's nl80211 vendor commands, which only qca_cld3 has | `android.hardware.wifi`: AOSP's service, with this device's vendor library over standard nl80211 ([`wifi/hal`](wifi/hal)) |
 | `android.hardware.wifi.hostapd@1.2`, `vendor.samsung.hardware.wifi.hostapd@3.0` (`ISehHostapd`) | | `android.hardware.wifi.hostapd`: AOSP's hostapd |
-| `android.hardware.wifi.supplicant@1.3`, `vendor.samsung.hardware.wifi.supplicant@3.1` (`ISehSupplicant`) | | `android.hardware.wifi.supplicant`: AOSP's wpa_supplicant |
+| `android.hardware.wifi.supplicant@1.3`, `vendor.samsung.hardware.wifi.supplicant@3.1` (`ISehSupplicant`) | | `android.hardware.wifi.supplicant`: AOSP's wpa_supplicant, with this device's driver command library ([`wifi/wpa_supplicant_8_lib`](wifi/wpa_supplicant_8_lib)) for Android's country code |
 | `vendor.samsung.hardware.wifi@2.2` (`ISehWifi`) | Qualcomm's `libwifi-hal.so` | Not needed: only Samsung's framework calls it |
 | `android.hardware.bluetooth@1.0` (Qualcomm's) | Qualcomm's downstream UART and power driver | `android.hardware.bluetooth`: AOSP's, over the kernel's HCI user channel |
 | `android.hardware.bluetooth.audio@2.0`, `vendor.qti.hardware.bluetooth_audio@2.0`, `vendor.samsung.hardware.bluetooth.a2dp@1.0` | | The audio HAL's Bluetooth module |
