@@ -259,7 +259,7 @@ PRODUCT_PACKAGES += \
 # services, the sensor core's among them (400).
 #
 PRODUCT_PACKAGES += \
-    hexagonrpcd \
+    gts6lwifi_hexagonrpcd \
     gts6lwifi_hexagonrpcd.rc \
     gts6lwifi_hexagonrpcd_sensors_config \
     gts6lwifi_hexagonrpcd_sns_reg_conf \

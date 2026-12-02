@@ -14,8 +14,14 @@ allow hexagonrpcd vendor_firmware_file:file r_file_perms;
 allow hexagonrpcd mnt_vendor_file:dir search;
 allow hexagonrpcd gts6lwifi_persist_file:dir r_dir_perms;
 allow hexagonrpcd gts6lwifi_persist_file:file r_file_perms;
-allow hexagonrpcd sysfs_soc:dir r_dir_perms;
-allow hexagonrpcd sysfs_soc:file r_file_perms;
+allow hexagonrpcd sysfs_gts6lwifi_soc:dir r_dir_perms;
+allow hexagonrpcd sysfs_gts6lwifi_soc:file r_file_perms;
+allow hexagonrpcd sysfs_gts6lwifi_soc:lnk_file read;
+
+# The device tree's model and compatible, from which it guesses a directory
+# of files, before it takes the one it is given (-R)
+allow hexagonrpcd sysfs_gts6lwifi_dt_model:file r_file_perms;
+allow hexagonrpcd sysfs_dt_compatible:file r_file_perms;
 
 userdebug_or_eng(`
   allow hexagonrpcd kmsg_debug_device:chr_file { getattr ioctl write };

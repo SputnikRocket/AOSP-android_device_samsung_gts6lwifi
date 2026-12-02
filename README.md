@@ -31,7 +31,7 @@ Everything for this hardware is on the vendor partition (see [GSI](#gsi)).
 | Temperatures | Google's Pixel thermal HAL ([`pixel`](pixel)), configured by [`thermal/thermal_info_config.json`](thermal/thermal_info_config.json): the kernel's thermal zones (the SoC's sensors, the board's thermistors and the battery's), and the skin temperature, estimated from the thermistors with LineageOS's model, which Android throttles by from 41 degrees (stock's thresholds). The display manager caps the brightness then, as stock does. Needs kernel run 73 on: the HAL doesn't start if a zone of its configuration is missing |
 | Performance | Google's Pixel power HAL on libperfmgr ([`pixel`](pixel)), configured by [`power/powerhint.json`](power/powerhint.json): the CPU and GPU frequency floors and caps the Pixel 4 (also SM8150) used for touch, app launches, sustained performance and battery saver, and per-thread boosts for hint sessions (ADPF: games, SurfaceFlinger, the UI renderer) |
 | Vibrator | This device's vibrator HAL ([`vibrator`](vibrator)), over the kernel's regulator-haptic: on and off, and click effects. The motor is a coin motor at one strength, so no amplitude control. Needs kernel run 76 on: before, the kernel drove a linear motor this board doesn't have, and nothing moved (X3) |
-| Sensors | Qualcomm's sensor core, on the SLPI: hexagonrpcd serves it its files (needs `external/hexagonrpc`, in the local manifest); no sensors HAL yet |
+| Sensors | Qualcomm's sensor core, on the SLPI: hexagonrpcd ([`hexagonrpc`](hexagonrpc)) serves it its files. Not started at boot: attaching to the sensor domain crashes it, and the SLPI with it (X3). No sensors HAL yet |
 | Cameras | Not yet |
 
 ## Partitions
@@ -73,6 +73,10 @@ and 64 GB of RAM.
    curl -o .repo/local_manifests/gts6lwifi.xml https://raw.githubusercontent.com/SputnikRocket/AOSP-android_device_samsung_gts6lwifi/main/local_manifests/gts6lwifi.xml
    repo sync -c -j8
    ```
+
+   A tree synced with an earlier version of the manifest also has
+   `external/hexagonrpc`: remove it. Its Android.bp files break the build,
+   and this repository carries hexagonrpc itself ([`hexagonrpc`](hexagonrpc)).
 
 2. Get the Linaro vendor package, which holds the Mesa build db845c uses:
 

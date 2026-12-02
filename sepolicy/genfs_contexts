@@ -11,3 +11,6 @@ genfscon sysfs   /devices/platform/soc@0/ae00000.display-subsystem/ae94000.dsi/a
 # and the USB port (the MUIC, I2C4)
 genfscon sysfs   /devices/platform/soc@0/ac0000.geniqup/a8c000.i2c/i2c-2/2-0071/power_supply	u:object_r:sysfs_batteryinfo:s0
 genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0025/power_supply	u:object_r:sysfs_batteryinfo:s0
+# The SoC's description and the device tree's model, which hexagonrpcd reads
+genfscon sysfs   /devices/soc0							u:object_r:sysfs_gts6lwifi_soc:s0
+genfscon sysfs   /firmware/devicetree/base/model					u:object_r:sysfs_gts6lwifi_dt_model:s0
