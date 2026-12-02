@@ -45,10 +45,14 @@ namespace {
 using std::chrono::milliseconds;
 using std::chrono::steady_clock;
 
+// The shortest the motor is on for: X4's key taps, clicks of 20 to 30 ms,
+// were barely felt, as the coin motor takes about that long to spin up
+constexpr int32_t kMinPulseMs = 35;
+
 // The effects, at full strength
-constexpr int32_t kTickMs = 20;
-constexpr int32_t kClickMs = 30;
-constexpr int32_t kHeavyClickMs = 45;
+constexpr int32_t kTickMs = 35;
+constexpr int32_t kClickMs = 50;
+constexpr int32_t kHeavyClickMs = 70;
 constexpr int32_t kDoubleClickPauseMs = 100;
 
 // The motor's only strength: the regulator on
@@ -96,9 +100,9 @@ struct DirCloser {
 int32_t effectMs(int32_t ms, EffectStrength strength) {
     switch (strength) {
         case EffectStrength::LIGHT:
-            return ms * 7 / 10;
+            return std::max(ms * 7 / 10, kMinPulseMs);
         case EffectStrength::MEDIUM:
-            return ms * 85 / 100;
+            return std::max(ms * 85 / 100, kMinPulseMs);
         case EffectStrength::STRONG:
         default:
             return ms;
@@ -227,7 +231,7 @@ ndk::ScopedAStatus Vibrator::off() {
 ndk::ScopedAStatus Vibrator::on(int32_t timeoutMs,
                                 const std::shared_ptr<IVibratorCallback>& callback) {
     if (timeoutMs <= 0) return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
-    return play({{timeoutMs, 0}}, callback);
+    return play({{std::max(timeoutMs, kMinPulseMs), 0}}, callback);
 }
 
 ndk::ScopedAStatus Vibrator::perform(Effect effect, EffectStrength strength,
