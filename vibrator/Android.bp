@@ -19,7 +19,7 @@ package {
 }
 
 // The vibrator HAL, over the kernel's force feedback input device for it
-// (pwm-vibrator): see Vibrator.cpp
+// (regulator-haptic): see Vibrator.cpp
 cc_binary {
     name: "android.hardware.vibrator-service.gts6lwifi",
     relative_install_path: "hw",

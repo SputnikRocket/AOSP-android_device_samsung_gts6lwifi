@@ -15,13 +15,11 @@
  */
 
 /*
- * The tablet's vibrator is a linear resonant actuator, behind a driver chip
- * that takes a PWM: at 50% duty cycle the motor is still, and the further
- * the duty cycle is from 50%, the stronger it vibrates. The kernel's
- * pwm-vibrator driver sets the duty cycle to the rumble effect's magnitude
- * (over 0xffff), so the magnitude here is under 0x8000: below 50%, as
- * Samsung's driver drives it, from 50% down to 26.5% (its normal strength,
- * 47% of the way to 0%), or 15% for short effects (its overdrive, 70%).
+ * The tablet's vibrator is a coin motor (an eccentric rotating mass) that
+ * PM8150L's LDO7 powers, at 3.3 V as on stock: it is on or off, at one
+ * strength. The kernel's regulator-haptic driver turns the regulator on for
+ * a rumble effect. Effects are short pulses, long enough for the motor to
+ * spin up, and shorter for lighter effects.
  */
 
 #define LOG_TAG "VibratorGts6lwifi"
@@ -36,7 +34,6 @@
 
 #include <algorithm>
 #include <chrono>
-#include <cmath>
 #include <string>
 
 #include <android-base/logging.h>
@@ -48,15 +45,14 @@ namespace {
 using std::chrono::milliseconds;
 using std::chrono::steady_clock;
 
-constexpr float kNormalStrength = 0.47f;     // Samsung's strength_default
-constexpr float kOverdriveStrength = 0.70f;  // Samsung's strength_od
-constexpr float kOverdrive = kOverdriveStrength / kNormalStrength;
+// The effects, at full strength
+constexpr int32_t kTickMs = 20;
+constexpr int32_t kClickMs = 30;
+constexpr int32_t kHeavyClickMs = 45;
+constexpr int32_t kDoubleClickPauseMs = 100;
 
-// The effects: short pulses, overdriven, as Samsung's driver does for them
-constexpr int32_t kTickMs = 12;
-constexpr int32_t kClickMs = 20;
-constexpr int32_t kHeavyClickMs = 30;
-constexpr int32_t kDoubleClickPauseMs = 80;
+// The motor's only strength: the regulator on
+constexpr uint16_t kMagnitude = 0xffff;
 
 bool hasRumble(int fd) {
     unsigned long ffBits[(FF_MAX + 1 + 8 * sizeof(unsigned long) - 1) /
@@ -71,7 +67,7 @@ struct DirCloser {
     void operator()(DIR* dir) const { closedir(dir); }
 };
 
-// The first input device with a rumble effect: pwm-vibrator's
+// The first input device with a rumble effect: regulator-haptic's
 ::android::base::unique_fd openVibrator() {
     std::unique_ptr<DIR, DirCloser> dir(opendir("/dev/input"));
 
@@ -96,22 +92,16 @@ struct DirCloser {
     return {};
 }
 
-// The rumble's magnitude, for a strength from 0 (still) up
-uint16_t magnitude(float strength) {
-    const float departure = std::min(strength * kNormalStrength, kOverdriveStrength);
-
-    return static_cast<uint16_t>(std::lround(0x8000 * (1.0f - departure)));
-}
-
-float effectStrength(EffectStrength strength) {
+// An effect's length, for its strength
+int32_t effectMs(int32_t ms, EffectStrength strength) {
     switch (strength) {
         case EffectStrength::LIGHT:
-            return 0.6f;
+            return ms * 7 / 10;
         case EffectStrength::MEDIUM:
-            return 0.8f;
+            return ms * 85 / 100;
         case EffectStrength::STRONG:
         default:
-            return 1.0f;
+            return ms;
     }
 }
 
@@ -134,12 +124,12 @@ Vibrator::~Vibrator() {
 }
 
 // Starts a rumble, replacing the one playing; with mLock held
-bool Vibrator::rumble(int32_t durationMs, float strength) {
+bool Vibrator::rumble(int32_t durationMs) {
     ff_effect effect = {};
 
     effect.type = FF_RUMBLE;
     effect.id = mEffectId;
-    effect.u.rumble.strong_magnitude = magnitude(strength);
+    effect.u.rumble.strong_magnitude = kMagnitude;
     effect.replay.length = static_cast<uint16_t>(std::clamp(durationMs, 1, 0xffff));
     if (ioctl(mFd.get(), EVIOCSFF, &effect) < 0) {
         PLOG(ERROR) << "Cannot set up the vibration";
@@ -187,18 +177,13 @@ void Vibrator::worker() {
         for (const Pulse& pulse : pulses) {
             const auto start = steady_clock::now();
 
-            if (pulse.durationMs > 0) {
-                mPulseUsesAmplitude = pulse.strength < 0;
-                mPulseEnd = start + milliseconds(pulse.durationMs);
-                rumble(pulse.durationMs, mPulseUsesAmplitude ? mAmplitude : pulse.strength);
-            }
+            if (pulse.durationMs > 0) rumble(pulse.durationMs);
             const auto end = start + milliseconds(pulse.durationMs + pulse.pauseMs);
             if (mCondition.wait_until(lock, end, [&] { return mGeneration != generation; })) {
                 interrupted = true;
                 break;
             }
         }
-        mPulseUsesAmplitude = false;
         if (interrupted || !callback) continue;
 
         lock.unlock();
@@ -222,9 +207,7 @@ ndk::ScopedAStatus Vibrator::play(std::vector<Pulse> pulses,
 }
 
 ndk::ScopedAStatus Vibrator::getCapabilities(int32_t* _aidl_return) {
-    *_aidl_return = mFd.ok() ? IVibrator::CAP_ON_CALLBACK | IVibrator::CAP_PERFORM_CALLBACK |
-                                       IVibrator::CAP_AMPLITUDE_CONTROL
-                             : 0;
+    *_aidl_return = mFd.ok() ? IVibrator::CAP_ON_CALLBACK | IVibrator::CAP_PERFORM_CALLBACK : 0;
     return ndk::ScopedAStatus::ok();
 }
 
@@ -234,7 +217,6 @@ ndk::ScopedAStatus Vibrator::off() {
         std::lock_guard<std::mutex> lock(mLock);
         mPulses.clear();
         mCallback = nullptr;
-        mPulseUsesAmplitude = false;
         mGeneration++;
         stop();
     }
@@ -242,31 +224,30 @@ ndk::ScopedAStatus Vibrator::off() {
     return ndk::ScopedAStatus::ok();
 }
 
-// At the amplitude set (a strength below 0 says so)
 ndk::ScopedAStatus Vibrator::on(int32_t timeoutMs,
                                 const std::shared_ptr<IVibratorCallback>& callback) {
     if (timeoutMs <= 0) return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
-    return play({{timeoutMs, -1.0f, 0}}, callback);
+    return play({{timeoutMs, 0}}, callback);
 }
 
 ndk::ScopedAStatus Vibrator::perform(Effect effect, EffectStrength strength,
                                      const std::shared_ptr<IVibratorCallback>& callback,
                                      int32_t* _aidl_return) {
-    const float overdrive = kOverdrive * effectStrength(strength);
+    const int32_t clickMs = effectMs(kClickMs, strength);
     std::vector<Pulse> pulses;
 
     switch (effect) {
         case Effect::TICK:
-            pulses = {{kTickMs, overdrive, 0}};
+            pulses = {{effectMs(kTickMs, strength), 0}};
             break;
         case Effect::CLICK:
-            pulses = {{kClickMs, overdrive, 0}};
+            pulses = {{clickMs, 0}};
             break;
         case Effect::HEAVY_CLICK:
-            pulses = {{kHeavyClickMs, overdrive, 0}};
+            pulses = {{effectMs(kHeavyClickMs, strength), 0}};
             break;
         case Effect::DOUBLE_CLICK:
-            pulses = {{kClickMs, overdrive, kDoubleClickPauseMs}, {kClickMs, overdrive, 0}};
+            pulses = {{clickMs, kDoubleClickPauseMs}, {clickMs, 0}};
             break;
         default:
             return unsupported();
@@ -285,20 +266,9 @@ ndk::ScopedAStatus Vibrator::getSupportedEffects(std::vector<Effect>* _aidl_retu
     return ndk::ScopedAStatus::ok();
 }
 
-// Applies to the vibration playing, if from on(), and to the next ones
-ndk::ScopedAStatus Vibrator::setAmplitude(float amplitude) {
-    if (amplitude <= 0.0f || amplitude > 1.0f)
-        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
-    if (!mFd.ok()) return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
-
-    std::lock_guard<std::mutex> lock(mLock);
-    mAmplitude = amplitude;
-    if (mPulseUsesAmplitude) {
-        const auto remaining = std::chrono::duration_cast<milliseconds>(mPulseEnd -
-                                                                        steady_clock::now());
-        if (remaining.count() > 0) rumble(static_cast<int32_t>(remaining.count()), amplitude);
-    }
-    return ndk::ScopedAStatus::ok();
+// The motor has one strength
+ndk::ScopedAStatus Vibrator::setAmplitude(float) {
+    return unsupported();
 }
 
 ndk::ScopedAStatus Vibrator::performVendorEffect(const VendorEffect&,

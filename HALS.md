@@ -33,7 +33,7 @@ device uses AOSP's, on the mainline drivers.
 | `android.hardware.sensors@2.0` (multi-HAL) | The SLPI's sensor core, through Qualcomm's sscrpcd | None yet |
 | `android.hardware.contexthub@1.0` | The SLPI's CHRE | None |
 | `android.hardware.gnss@2.1` (Qualcomm's), `vendor.samsung.hardware.gnss@2.0` | The modem's location engine, through Qualcomm's location stack | None yet |
-| `android.hardware.vibrator` (AIDL, sysfs), `vendor.samsung.hardware.vibrator@2.2` | The downstream motor driver | `android.hardware.vibrator`: this device's ([`vibrator`](vibrator)), over mainline's pwm-vibrator input device |
+| `android.hardware.vibrator` (AIDL, sysfs), `vendor.samsung.hardware.vibrator@2.2` | The downstream motor driver (msm_vibrator: a coin motor on a regulator) | `android.hardware.vibrator`: this device's ([`vibrator`](vibrator)), over mainline's regulator-haptic input device |
 | `vendor.samsung.hardware.light` | | Not needed: drm_hwcomposer sets the backlight |
 | `android.hardware.usb@1.3` | | Not needed: init sets up the USB gadget |
 | `vendor.samsung.hardware.biometrics.fingerprint@3.0` | The sensor's trusted app, through qseecom | None |

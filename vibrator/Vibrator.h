@@ -16,7 +16,6 @@
 
 #pragma once
 
-#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <memory>
@@ -30,7 +29,7 @@
 namespace aidl::android::hardware::vibrator {
 
 // The vibrator, through the kernel's force feedback input device for it
-// (pwm-vibrator): a rumble effect, as long and as strong as asked.
+// (regulator-haptic): a rumble effect, as long as asked.
 class Vibrator : public BnVibrator {
   public:
     Vibrator();
@@ -78,10 +77,9 @@ class Vibrator : public BnVibrator {
                                      const std::shared_ptr<IVibratorCallback>& callback) override;
 
   private:
-    // One vibration: pulses of a strength, for a time, with pauses between
+    // One vibration: pulses, for a time, with pauses between
     struct Pulse {
         int32_t durationMs;
-        float strength;  // 0 to 1: of the normal range, above 1: overdrive
         int32_t pauseMs;
     };
 
@@ -90,7 +88,7 @@ class Vibrator : public BnVibrator {
     ndk::ScopedAStatus play(std::vector<Pulse> pulses,
                             const std::shared_ptr<IVibratorCallback>& callback);
     void worker();
-    bool rumble(int32_t durationMs, float strength);
+    bool rumble(int32_t durationMs);
     void stop();
 
     ::android::base::unique_fd mFd;
@@ -102,10 +100,6 @@ class Vibrator : public BnVibrator {
     uint64_t mGeneration = 0;  // of the vibration the worker plays
     std::vector<Pulse> mPulses;
     std::shared_ptr<IVibratorCallback> mCallback;
-    float mAmplitude = 1.0f;
-    // The pulse playing, if it is at the amplitude set: until when
-    bool mPulseUsesAmplitude = false;
-    std::chrono::steady_clock::time_point mPulseEnd;
     std::thread mWorker;
 };
 
