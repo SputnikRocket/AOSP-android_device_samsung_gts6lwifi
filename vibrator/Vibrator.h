@@ -29,7 +29,8 @@
 namespace aidl::android::hardware::vibrator {
 
 // The vibrator, through the kernel's force feedback input device for it
-// (regulator-haptic): a rumble effect, as long as asked.
+// (regulator-haptic): a rumble effect, as long as asked, or, for a short one,
+// as long as its amplitudes add up to.
 class Vibrator : public BnVibrator {
   public:
     Vibrator();
@@ -84,10 +85,11 @@ class Vibrator : public BnVibrator {
     };
 
     // Plays a vibration on the worker thread, which calls back when it ends,
-    // unless another one replaces it first
-    ndk::ScopedAStatus play(std::vector<Pulse> pulses,
+    // unless another one replaces it first; scaled: its amplitude counts
+    ndk::ScopedAStatus play(std::vector<Pulse> pulses, bool scaled,
                             const std::shared_ptr<IVibratorCallback>& callback);
     void worker();
+    bool playScaled(std::unique_lock<std::mutex>& lock, uint64_t generation, const Pulse& pulse);
     bool rumble(int32_t durationMs);
     void stop();
 
@@ -99,6 +101,9 @@ class Vibrator : public BnVibrator {
     bool mQuit = false;
     uint64_t mGeneration = 0;  // of the vibration the worker plays
     std::vector<Pulse> mPulses;
+    bool mScaled = false;
+    float mAmplitude = 1.0f;
+    uint64_t mAmplitudes = 0;  // changes of mAmplitude
     std::shared_ptr<IVibratorCallback> mCallback;
     std::thread mWorker;
 };
