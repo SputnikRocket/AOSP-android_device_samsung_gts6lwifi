@@ -21,16 +21,16 @@ Everything for this hardware is on the vendor partition (see [GSI](#gsi)).
 | Storage (UFS, microSD), USB (adb, MTP) | Work; see [Installing](#installing) for adb without the screen |
 | Display (AMSA05RB06, dual DSI, command mode) | Works, through drm_hwcomposer, which also sets the brightness (the panel's `/sys/class/backlight` device) |
 | GPU (Adreno 640) | Works: Mesa from the Linaro vendor package; the zap shader comes from the device's firmware partition |
-| Touchscreen | Works. After boot it only answered once the screen went off and on again (X4): kernel run 78 powers the controller up each time Android opens it, as stock does |
+| Touchscreen | Works. After a soft restart (adb reboot, the power menu) it only answers once the screen went off and on again (X4, X5; a forced restart is fine): kernel run 79 starts the controller as stock starts it, and starts it again when it resets itself |
 | Wi-Fi (WCN3998, ath10k) | Station, hotspot (2.4 and 5 GHz) and Wi-Fi Direct work, through wpa_supplicant and hostapd over nl80211, with AOSP's Wi-Fi HAL and this device's library for it ([`wifi/hal`](wifi/hal)). See [Known issues](#known-issues) |
 | Bluetooth (WCN3998, hci_qca) | Works, A2DP included: the default Bluetooth HAL over the kernel's HCI user channel, with an address set at boot. The fix for Bluetooth at boot (kernel run 67 on) still has to be tested |
 | KeyMint, Gatekeeper | Software implementations: the mainline kernel has no Qualcomm TEE (qseecom) driver |
-| Speakers (four CS35L41) | AOSP's audio HAL, with this device's primary module ([`audio`](audio)): stereo on all four, following the screen's rotation, protected by stock's speaker protection on the amplifiers' DSPs, with each speaker's factory calibration (see [Audio](#audio)). On X4 all four played, the protection loaded with the calibration, and stereo followed the rotation, but quietly, at the amplifiers' default gain, and two speakers went silent after a volume change. Since then: stock's gain, the speakers' measured corners, and the protection's status in the log |
+| Speakers (four CS35L41) | AOSP's audio HAL, with this device's primary module ([`audio`](audio)): stereo on all four, following the screen's rotation, protected by stock's speaker protection on the amplifiers' DSPs, with each speaker's factory calibration (see [Audio](#audio)). On X4 and X5 only two speakers played, the bottom pair in the landscape orientation: the kernel gave the amplifiers 16-bit TDM slots where the DSP sends 32-bit ones, so FR and RR played padding. Kernel run 79 gives them 32-bit slots |
 | Microphones | Not yet: no driver for their codec (CS48L33). The built-in microphone records silence |
 | Battery | The fuel gauge works (the kernel's SM5705 driver); AOSP's health HAL reads it, the battery's temperature (from its thermistor, kernel run 73 on), its health (cold, good or overheated, against stock's 0 and 50 degrees, kernel run 74 on) and whether the tablet is plugged in from the MUIC. This device's build of the HAL ([`health`](health)) counts the charge cycles, for apps (`BatteryManager.EXTRA_CYCLE_COUNT`) and `dumpsys battery`: neither the gauge nor stock's kernel counts them. AOSP's Settings has no page for them (its Battery information page is Pixel's). No state of health (capacity left): the gauge doesn't measure it. The charger itself has no driver: charging is the hardware's own |
 | Temperatures | Google's Pixel thermal HAL ([`pixel`](pixel)), configured by [`thermal/thermal_info_config.json`](thermal/thermal_info_config.json): the kernel's thermal zones (the SoC's sensors, the board's thermistors and the battery's), and the skin temperature, estimated from the thermistors with LineageOS's model, which Android throttles by from 41 degrees (stock's thresholds). The display manager caps the brightness then, as stock does. Needs kernel run 73 on: the HAL doesn't start if a zone of its configuration is missing |
 | Performance | Google's Pixel power HAL on libperfmgr ([`pixel`](pixel)), configured by [`power/powerhint.json`](power/powerhint.json): the CPU and GPU frequency floors and caps the Pixel 4 (also SM8150) used for touch, app launches, sustained performance and battery saver, and per-thread boosts for hint sessions (ADPF: games, SurfaceFlinger, the UI renderer) |
-| Vibrator | This device's vibrator HAL ([`vibrator`](vibrator)), over the kernel's regulator-haptic: on and off, and click effects. The motor is a coin motor at one strength, so no amplitude control, and it is on for at least 35 ms, as shorter clicks went unfelt (X4). Needs kernel run 77 on: before, the kernel drove a linear motor this board doesn't have, and nothing moved (X3) |
+| Vibrator | This device's vibrator HAL ([`vibrator`](vibrator)), over the kernel's regulator-haptic: on and off, and click effects. The motor is a coin motor at one strength: the HAL plays a short vibration's amplitude as its length (SystemUI's volume steps, at 4 to 20 %, were too strong played in full, X5), and the motor is on for at least 35 ms, as shorter clicks went unfelt (X4). Needs kernel run 77 on: before, the kernel drove a linear motor this board doesn't have, and nothing moved (X3) |
 | Sensors | Qualcomm's sensor core, on the SLPI: hexagonrpcd ([`hexagonrpc`](hexagonrpc)) serves it its files. Not started at boot: attaching to the sensor domain crashes it, and the SLPI with it (X3). No sensors HAL yet |
 | Cameras | Not yet |
 
@@ -288,11 +288,13 @@ that module in place of AOSP's primary one, installed in `/vendor`: it runs
 in place of the core service of AOSP's audio APEX, which provides the
 effects. The Bluetooth and remote submix modules are AOSP's.
 
-Which corner each amplifier drives was measured on the tablet (X4), with a
-left-right test track in each rotation: FL and FR are along the bottom edge
-of the landscape screen, FL on the right, and RL and RR along the top, RL on
-the right, as the calibration files' suffixes say too
-([`SpeakerRouting.cpp`](audio/SpeakerRouting.cpp)). `atest
+Samsung names the amplifiers for the portrait tablet, front (bottom) and
+rear, left and right; turned to the landscape screen, FL is at the bottom
+right, FR the top right, RL the bottom left and RR the top left, as the
+calibration files' suffixes say ([`SpeakerRouting.cpp`](audio/SpeakerRouting.cpp)).
+The tablet agrees: on X4 and X5, when only FL and RL played (RL with FR's
+channel), FL's channel came from the bottom right and FR's from the bottom
+left, in each rotation (X4's remap, read from that, is undone). `atest
 gts6lwifi_speaker_routing_test` checks the routing for each rotation.
 
 The amplifiers' DSPs run Cirrus's speaker protection, as on stock: from a
