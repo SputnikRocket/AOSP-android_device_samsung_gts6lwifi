@@ -3,8 +3,8 @@
 AOSP device configuration (`device/samsung/gts6lwifi`) for Android 17
 (`android17-release`). It runs on the
 [android-mainline kernel port](https://github.com/SputnikRocket/linux-android-gts6lwifi)
-with mainline graphics: Mesa freedreno (GL) and turnip (Vulkan),
-drm_hwcomposer and minigbm. That is how AOSP's own Qualcomm board, db845c
+with mainline graphics: upstream Mesa's freedreno (OpenGL ES 3.2) and turnip
+(Vulkan 1.3), drm_hwcomposer and minigbm. That is how AOSP's own Qualcomm board, db845c
 (`device/linaro/dragonboard`), runs android-mainline, and this tree reuses
 its graphics configuration, its Qualcomm userspace helpers and their
 SELinux policy.
@@ -18,20 +18,20 @@ Everything for this hardware is on the vendor partition (see [GSI](#gsi)).
 
 | Area | State |
 | --- | --- |
-| Storage (UFS, microSD), USB (adb, MTP) | Work; see [Installing](#installing) for adb without the screen |
-| Display (AMSA05RB06, dual DSI, command mode) | Works, through drm_hwcomposer, which also sets the brightness (the panel's `/sys/class/backlight` device). Brightness is stock's: kernel run 82 on has Samsung's 256 levels, as stock's driver does, and Android has stock's levels, nits, default, thermal limits and automatic brightness curve, as LineageOS's tree for the LTE model has them, without the panel's high brightness mode. Automatic brightness follows the light sensor (see Sensors). White bars at boot and on the charging screen (X6): the panel showed its memory before the first frame; kernel run 81 switches it on after the first frame, as stock does. The charging screen crashed and the tablet restarted in a loop (X6): minui wrote 32-bit pixels into 16-bit buffers; it has 32-bit buffers now |
-| GPU (Adreno 640) | Works: Mesa from the Linaro vendor package; the zap shader comes from the device's firmware partition |
-| Touchscreen | Works once the screen has gone off and on: on X6's four boots (soft restarts, a cold boot) the controller raised no interrupt before that, though run 79 starts it as stock does. A forced restart was fine on X5. The touch controller's digital supply is the panel's, and the panel's first power-on is the bootloader's; kernel run 81 powers the panel off before its first power-on |
+| Storage (UFS, microSD), USB (adb, MTP) | Work; see [Installing](#installing) for adb without the screen. The microSD card is adoptable from X8, which makes Android show it to apps (in X7 it was mounted for the system only). `/data` needs the features Android expects (project quotas, extended attributes, case folding, compression), which a format by Android gives it and TWRP's doesn't: on a `/data` without them, apps can't create their `Android/data` folders (X7: the Gallery had "no storage") |
+| Display (AMSA05RB06, dual DSI, command mode) | Works, through drm_hwcomposer, which also sets the brightness (the panel's `/sys/class/backlight` device). Brightness is stock's: kernel run 82 on has Samsung's 256 levels, as stock's driver does, and Android has stock's levels, nits, default, thermal limits and automatic brightness curve, as LineageOS's tree for the LTE model has them, without the panel's high brightness mode. Automatic brightness follows the light sensor (see Sensors). Brightness was smooth over the whole range in X7. White bars at every boot (X6, X7): kernel run 83 no longer holds the bootloader's panel in reset while it still shows the splash. The charging screen no longer crashes (X7, with 32-bit buffers), but goes black after the kernel's messages instead of showing the battery: to be looked at with its log |
+| GPU (Adreno 640) | Works, with read faults and hangs in some apps (X5 to X7, Mesa from the Linaro vendor package). Mesa is now upstream's main branch, built with the tree ([Building](#building)): OpenGL ES 3.2 and Vulkan 1.3. The zap shader comes from the device's firmware partition. The GPU's and display's UBWC settings (highest bank bit 15, UBWC 3.0) and the memory interconnect's bus widths are stock's; UBWC can be turned off for every buffer to compare (`setprop persist.vendor.gts6lwifi.ubwc 0`, then reboot) |
+| Touchscreen | Works, but right after boot only on some boots: X7 (kernel run 82, the panel powered off for 100 ms at its first power-on) worked after cold boots and the charging screen, not after restarts; a screen off and on always brings it back. Kernel run 83 keeps the panel off for 1 s |
 | Wi-Fi (WCN3998, ath10k) | Station, hotspot (2.4 and 5 GHz) and Wi-Fi Direct work, through wpa_supplicant and hostapd over nl80211, with AOSP's Wi-Fi HAL and this device's library for it ([`wifi/hal`](wifi/hal)). See [Known issues](#known-issues) |
 | Bluetooth (WCN3998, hci_qca) | Works, A2DP included: the default Bluetooth HAL over the kernel's HCI user channel, with an address set at boot. The fix for Bluetooth at boot (kernel run 67 on) still has to be tested |
 | KeyMint, Gatekeeper | Software implementations: the mainline kernel has no Qualcomm TEE (qseecom) driver |
 | Speakers (four CS35L41) | AOSP's audio HAL, with this device's primary module ([`audio`](audio)): stereo on all four, following the screen's rotation, protected by stock's speaker protection on the amplifiers' DSPs, with each speaker's factory calibration (see [Audio](#audio)). All four play, in every rotation (X6, kernel run 79: on X4 and X5 only two did, the kernel giving the amplifiers 16-bit TDM slots where the DSP sends 32-bit ones) |
 | Microphones | Not yet: no driver for their codec (CS48L33). The built-in microphone records silence |
-| Battery | The fuel gauge works (the kernel's SM5705 driver); AOSP's health HAL reads it, the battery's temperature (from its thermistor, kernel run 73 on), its health (cold, good or overheated, against stock's 0 and 50 degrees, kernel run 74 on) and whether the tablet is plugged in from the MUIC. This device's build of the HAL ([`health`](health)) counts the charge cycles, for apps (`BatteryManager.EXTRA_CYCLE_COUNT`) and `dumpsys battery`: neither the gauge nor stock's kernel counts them. AOSP's Settings has no page for them (its Battery information page is Pixel's). No state of health (capacity left): the gauge doesn't measure it. A wall charger shows as AC (AOSP's HAL ignores the port type, and took X6's for USB), and the charge left comes from kernel run 81 (`charge_counter`, for apps); the framework's power profile has the battery's 7040 mAh. The charger itself has no driver: charging is the hardware's own |
+| Battery | The fuel gauge works (the kernel's SM5705 driver); AOSP's health HAL reads it, the battery's temperature (from its thermistor, kernel run 73 on), its health (cold, good or overheated, against stock's 0 and 50 degrees, kernel run 74 on) and whether the tablet is plugged in from the MUIC. This device's build of the HAL ([`health`](health)) counts the charge cycles, for apps (`BatteryManager.EXTRA_CYCLE_COUNT`) and `dumpsys battery`: neither the gauge nor stock's kernel counts them. AOSP's Settings has no page for them (its Battery information page is Pixel's). No state of health (capacity left): the gauge doesn't measure it. A wall charger shows as AC (AOSP's HAL ignores the port type, and took X6's for USB), and the charge left comes from kernel run 81 (`charge_counter`, for apps); the framework's power profile has the battery's 7040 mAh. Charging: in X7 the battery lost charge on a wall charger and on a PC, as the charger's input limit stayed at its default. Kernel run 83 has a driver for the SM5705's charger, which sets stock's input limits (475 mA on a PC's port, 1000 mA on a charging port, 1800 mA on a wall charger) with stock's input voltage regulation, and logs the rest of the charger's settings; the charge current, the float voltage and the charge enable stay the bootloader's until there is a temperature guard, which Samsung's battery driver provides on stock |
 | Temperatures | Google's Pixel thermal HAL ([`pixel`](pixel)), configured by [`thermal/thermal_info_config.json`](thermal/thermal_info_config.json): the kernel's thermal zones (the SoC's sensors, the board's thermistors and the battery's), and the skin temperature, estimated from the thermistors with LineageOS's model, which Android throttles by from 41 degrees (stock's thresholds). The display manager caps the brightness then, as stock does. Needs kernel run 73 on: the HAL doesn't start if a zone of its configuration is missing |
 | Performance | Google's Pixel power HAL on libperfmgr ([`pixel`](pixel)), configured by [`power/powerhint.json`](power/powerhint.json): the CPU and GPU frequency floors and caps the Pixel 4 (also SM8150) used for touch, app launches, sustained performance and battery saver, and per-thread boosts for hint sessions (ADPF: games, SurfaceFlinger, the UI renderer) |
 | Vibrator | This device's vibrator HAL ([`vibrator`](vibrator)), over the kernel's regulator-haptic: on and off, and click effects. The motor is a coin motor at one strength: the HAL plays a short vibration's amplitude as its length (SystemUI's volume steps, at 4 to 20 %, were too strong played in full, X5), and the motor is on for at least 55 ms, as shorter ticks went unfelt (X4, X6). Needs kernel run 77 on: before, the kernel drove a linear motor this board doesn't have, and nothing moved (X3) |
-| Sensors | Qualcomm's sensor core, on the SLPI: hexagonrpcd ([`hexagonrpc`](hexagonrpc)) serves it its files, from boot. Up to X5, attaching to the sensor domain crashed it, and the SLPI with it: on SM8150 the SLPI's buffers have to be mapped at the address with the session's ID in it, which FastRPC does from kernel run 80 (X6: attached, no fault). The sensors HAL is AOSP's multi-HAL with this device's sub-HAL ([`sensors/hal`](sensors/hal)), a QMI client of the sensor core: the accelerometer (rotating the screen), the light sensor (automatic brightness), the gyroscope, the magnetometer, gravity, linear acceleration, the rotation vectors, significant motion (Doze), the step counter and detector and tilt as Android's sensors, and the sensor core's others (Qualcomm's and Samsung's motion and gesture algorithms) as vendor sensors, `com.qti.sensor.<data type>`. Not tested yet (X7) |
+| Sensors | Qualcomm's sensor core, on the SLPI: hexagonrpcd ([`hexagonrpc`](hexagonrpc)) serves it its files, from boot. Up to X5, attaching to the sensor domain crashed it, and the SLPI with it: on SM8150 the SLPI's buffers have to be mapped at the address with the session's ID in it, which FastRPC does from kernel run 80 (X6: attached, no fault). The sensors HAL is AOSP's multi-HAL with this device's sub-HAL ([`sensors/hal`](sensors/hal)), a QMI client of the sensor core: the accelerometer (rotating the screen), the light sensor (automatic brightness), the gyroscope, the magnetometer, gravity, linear acceleration, the rotation vectors, significant motion (Doze), the step counter and detector and tilt as Android's sensors, and the sensor core's others (Qualcomm's and Samsung's motion and gesture algorithms) as vendor sensors, `com.qti.sensor.<data type>`. X7: the light sensor drives automatic brightness and the magnetometer works, but there was no accelerometer or gyroscope: the SLPI couldn't read the platform type (`/sys/devices/soc0/hw_platform`, from hexagonrpcd's tree), so it took another set of configurations, generated its registry again and couldn't write it. X8's tree serves it, from a directory that an old build tree can't shadow. The HAL also held boot up for 15 s waiting for the accelerometer (boot took 28 s, 18 s in X6): it now stops waiting once the sensor list stops changing. The sensor core's names had their terminating NUL, which cut the HAL's labels off ("ak0991x" for both magnetometers) |
 | Cameras | Not yet |
 
 ## Partitions
@@ -78,7 +78,27 @@ and 64 GB of RAM.
    `external/hexagonrpc`: remove it. Its Android.bp files break the build,
    and this repository carries hexagonrpc itself ([`hexagonrpc`](hexagonrpc)).
 
-2. Get the Linaro vendor package, which holds the Mesa build db845c uses:
+2. Mesa is upstream's: the local manifest puts Mesa's main branch, at a
+   pinned commit, in place of AOSP's `external/mesa3d` (Mesa 20.3), and the
+   build runs Mesa's own meson build (`external/mesa3d/android`). It needs,
+   on the build machine, meson 1.7 or later (Ubuntu's is older: install it
+   with pip or pipx, and remove Ubuntu's, as the build puts `/usr/bin` first
+   in its `PATH`), ninja, Python's mako, packaging and PyYAML, flex, bison
+   and glslangValidator:
+
+   ```bash
+   sudo apt install ninja-build python3-mako python3-packaging python3-yaml flex bison glslang-tools
+   ```
+
+   ```bash
+   pipx install 'meson>=1.7'
+   ```
+
+   A tree synced before X8 has AOSP's `external/mesa3d`: update the local
+   manifest, then run `repo sync -c external/mesa3d`.
+
+   To build with the Mesa prebuilts of the Linaro vendor package instead,
+   as up to X7, get the package and build with `TARGET_BUILD_MESA=false`:
 
    ```bash
    ./device/linaro/dragonboard/fetch-vendor-package.sh
