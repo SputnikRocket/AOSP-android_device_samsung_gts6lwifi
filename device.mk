@@ -51,6 +51,12 @@ PRODUCT_VENDOR_PROPERTIES += \
     ro.soc.manufacturer=QTI \
     ro.soc.model=SM8150
 
+# The charger mode's screen (minui): 32-bit buffers. Without a format, minui
+# makes 16-bit (RGB565) ones but still draws 32-bit pixels into them, which
+# showed as white bars and then overran the buffer (X6).
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.minui.pixel_format=RGBX_8888
+
 # Everything for this hardware is on the vendor partition, so that a generic
 # system image (GSI) runs on it too: the framework's settings come from a
 # vendor overlay, not from overlays built into the system's framework.
@@ -61,15 +67,18 @@ PRODUCT_SOONG_NAMESPACES += \
     device/samsung/gts6lwifi \
     device/linaro/dragonboard
 
-# Linaro vendor package (the Mesa prebuilts, see Android.mk):
+# Linaro vendor package, for its Mesa prebuilts, which the build only uses
+# with TARGET_BUILD_MESA=false (see BoardConfig.mk and Android.mk):
 #   ./device/linaro/dragonboard/fetch-vendor-package.sh
 # Not its linux-firmware namespace: Soong makes install rules for every
 # module of an exported namespace, and its qca/ Bluetooth files would
 # collide with Samsung's. The two linux-firmware files used here are in
 # firmware/.
 include device/linaro/dragonboard/vendor-package-ver.mk
+ifeq ($(TARGET_BUILD_MESA),false)
 ifeq ($(wildcard $(LINARO_VENDOR_PATH)shared/$(EXPECTED_LINARO_VENDOR_VERSION)),)
   $(warning Missing the Linaro vendor package: run ./device/linaro/dragonboard/fetch-vendor-package.sh)
+endif
 endif
 
 #
@@ -93,8 +102,9 @@ PRODUCT_VENDOR_PROPERTIES += \
     ro.crypto.dm_default_key.options_format.version=2
 
 #
-# Graphics: Mesa freedreno (GL) and turnip (Vulkan) on the MSM DRM driver,
-# drm_hwcomposer and minigbm, as on db845c
+# Graphics: Mesa freedreno (OpenGL ES 3.2) and turnip (Vulkan 1.3) on the MSM
+# DRM driver, upstream's (BoardConfig.mk), with drm_hwcomposer and minigbm,
+# as on db845c
 #
 $(call inherit-product, device/linaro/dragonboard/shared/graphics/drm_hwcomposer/device.mk)
 $(call inherit-product, device/linaro/dragonboard/shared/graphics/minigbm_msm/device.mk)
@@ -113,11 +123,30 @@ PRODUCT_PACKAGES += \
     a640_gmu.bin \
     gts6lwifi_apnhlos_firmware
 
+# OpenGL ES 3.2 with the Android extension pack, and Vulkan 1.3 at feature
+# level 1, which freedreno and turnip support on the A640. The dEQP levels
+# are what Vulkan 1.3 requires at least.
+#
+# The UI renders with OpenGL ES (skiagl), as on db845c: to try Vulkan,
+# setprop debug.hwui.renderer skiavk, then restart the framework
+# (stop; start).
 PRODUCT_VENDOR_PROPERTIES += \
     ro.hardware.egl=mesa \
     ro.hardware.vulkan=freedreno \
-    ro.opengles.version=196608 \
+    ro.opengles.version=196610 \
     debug.hwui.renderer=skiagl
+
+PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.opengles.aep.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.opengles.aep.xml \
+    frameworks/native/data/etc/android.software.opengles.deqp.level-2022-03-01.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.opengles.deqp.level.xml \
+    frameworks/native/data/etc/android.hardware.vulkan.compute-0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.compute.xml \
+    frameworks/native/data/etc/android.hardware.vulkan.level-1.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.level.xml \
+    frameworks/native/data/etc/android.hardware.vulkan.version-1_3.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.version.xml \
+    frameworks/native/data/etc/android.software.vulkan.deqp.level-2022-03-01.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.vulkan.deqp.level.xml
+
+# Turning UBWC compression off for every graphics buffer, to compare (the
+# GPU's read faults in X5 to X7): setprop persist.vendor.gts6lwifi.ubwc 0,
+# then reboot (init.gts6lwifi.rc)
 
 # The MSM display driver takes over from simpledrm (the bootloader's splash)
 # but keeps DRM minor 1: there is no card0 for drm_hwcomposer to start from.
@@ -132,14 +161,6 @@ PRODUCT_VENDOR_PROPERTIES += \
 # for the display manager
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/display/display_port_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/displayconfig/display_port_0.xml
-
-PRODUCT_COPY_FILES += \
-    frameworks/native/data/etc/android.hardware.opengles.aep.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.opengles.aep.xml \
-    frameworks/native/data/etc/android.software.opengles.deqp.level-2022-03-01.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.opengles.deqp.level.xml \
-    frameworks/native/data/etc/android.hardware.vulkan.compute-0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.compute.xml \
-    frameworks/native/data/etc/android.hardware.vulkan.level-1.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.level.xml \
-    frameworks/native/data/etc/android.hardware.vulkan.version-1_1.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.version.xml \
-    frameworks/native/data/etc/android.software.vulkan.deqp.level-2021-03-01.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.vulkan.deqp.level.xml
 
 TARGET_USES_VULKAN := true
 
@@ -222,13 +243,15 @@ PRODUCT_PACKAGES += \
 PRODUCT_VENDOR_PROPERTIES += \
     ro.audio.monitorRotation=true
 
+# The volume steps are AOSP's, but for media on the speakers, which has
+# stock's (audio/audio_policy_volumes.xml).
 USE_XML_AUDIO_POLICY_CONF := 1
 PRODUCT_COPY_FILES += \
     hardware/interfaces/audio/aidl/default/audio_effects_config.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_effects_config.xml \
     frameworks/av/services/audiopolicy/config/bluetooth_audio_policy_configuration_7_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/bluetooth_audio_policy_configuration_7_0.xml \
     frameworks/av/services/audiopolicy/config/r_submix_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/r_submix_audio_policy_configuration.xml \
     frameworks/av/services/audiopolicy/config/default_volume_tables.xml:$(TARGET_COPY_OUT_VENDOR)/etc/default_volume_tables.xml \
-    frameworks/av/services/audiopolicy/config/audio_policy_volumes.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_volumes.xml
+    $(LOCAL_PATH)/audio/audio_policy_volumes.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_volumes.xml
 
 # Media: the software codecs, with db845c's (board independent) configuration
 PRODUCT_COPY_FILES += \
@@ -264,7 +287,26 @@ PRODUCT_PACKAGES += \
     gts6lwifi_hexagonrpcd_sensors_config \
     gts6lwifi_hexagonrpcd_sns_reg_conf \
     gts6lwifi_hexagonrpcd_sensors_registry \
-    gts6lwifi_hexagonrpcd_socinfo
+    gts6lwifi_hexagonrpcd_sns_reg_version \
+    gts6lwifi_hexagonrpcd_hw_platform \
+    gts6lwifi_hexagonrpcd_soc_id \
+    gts6lwifi_hexagonrpcd_ssc_core
+
+# The sensors HAL: AOSP's multi-HAL, with this device's sub-HAL for the
+# sensor core (sensors/hal), which hals.conf lists
+PRODUCT_PACKAGES += \
+    android.hardware.sensors-service.multihal \
+    sensors.ssc.gts6lwifi \
+    sensors.ssc.gts6lwifi.hals.conf
+
+# The sensors stock declares (as LineageOS's tree for the LTE model does)
+PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.sensor.accelerometer.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.accelerometer.xml \
+    frameworks/native/data/etc/android.hardware.sensor.compass.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.compass.xml \
+    frameworks/native/data/etc/android.hardware.sensor.gyroscope.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.gyroscope.xml \
+    frameworks/native/data/etc/android.hardware.sensor.light.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.light.xml \
+    frameworks/native/data/etc/android.hardware.sensor.stepcounter.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.stepcounter.xml \
+    frameworks/native/data/etc/android.hardware.sensor.stepdetector.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.stepdetector.xml
 
 PRODUCT_PACKAGES_DEBUG += \
     qrtr-lookup

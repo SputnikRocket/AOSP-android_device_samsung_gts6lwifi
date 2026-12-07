@@ -18,12 +18,14 @@
 // reads the power supplies, with the battery's charge cycles counted here
 // (CycleCounter.h). The kernel reports the rest: the fuel gauge the level,
 // voltage, current, temperature and health, the MUIC whether a charger is
-// plugged in.
+// plugged in, and which kind.
 
 #include <memory>
+#include <string>
 #include <string_view>
 #include <utility>
 
+#include <android-base/file.h>
 #include <android-base/logging.h>
 #include <health-impl/ChargerUtils.h>
 #include <health-impl/Health.h>
@@ -37,6 +39,20 @@ namespace {
 // Created by init (android.hardware.health-service.gts6lwifi.rc)
 constexpr char kCyclesPath[] = "/data/vendor/health/cycles";
 
+// The MUIC's port detection (BC1.2): the type in brackets, e.g.
+// "Unknown SDP [DCP] CDP"
+constexpr char kUsbTypePath[] = "/sys/class/power_supply/sm5705-usb/usb_type";
+
+// The port types of a wall charger rather than a computer's port
+bool IsWallCharger(const std::string& usb_types) {
+    const size_t begin = usb_types.find('[');
+    const size_t end = usb_types.find(']', begin);
+    if (begin == std::string::npos || end == std::string::npos) return false;
+
+    const std::string_view type = std::string_view(usb_types).substr(begin + 1, end - begin - 1);
+    return type == "DCP" || type == "ACA" || type == "C" || type == "PD" || type == "PD_PPS";
+}
+
 class Health : public ::aidl::android::hardware::health::Health {
   public:
     Health(std::unique_ptr<healthd_config> config, std::unique_ptr<CycleCounter> cycles)
@@ -45,6 +61,15 @@ class Health : public ::aidl::android::hardware::health::Health {
 
   protected:
     void UpdateHealthInfo(HealthInfo* info) override {
+        // The kernel's power supply is USB whatever the port: report a wall
+        // charger as AC, as Android does for its own USB_DCP type
+        std::string usb_types;
+        if (info->chargerUsbOnline && ::android::base::ReadFileToString(kUsbTypePath, &usb_types) &&
+            IsWallCharger(usb_types)) {
+            info->chargerUsbOnline = false;
+            info->chargerAcOnline = true;
+        }
+
         if (!cycles_ || !info->batteryPresent) return;
 
         const bool charging = info->batteryStatus == BatteryStatus::CHARGING ||

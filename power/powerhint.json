@@ -66,14 +66,6 @@
             "HoldFd": true
         },
         {
-            "Name": "EnergyAware",
-            "Paths": ["/proc/sys/kernel/sched_energy_aware"],
-            "Values": ["0", "1"],
-            "DefaultIndex": 1,
-            "ResetOnInit": true,
-            "AllowFailure": true
-        },
-        {
             "Name": "PowerHALMainState",
             "Paths": ["vendor.powerhal.state"],
             "Values": ["SUSTAINED_PERFORMANCE", ""],
@@ -140,12 +132,6 @@
             "Node": "CPUBigPlusClusterMinFreq",
             "Duration": 5000,
             "Value": "9999999"
-        },
-        {
-            "PowerHint": "LAUNCH",
-            "Node": "EnergyAware",
-            "Duration": 5000,
-            "Value": "0"
         },
         {
             "PowerHint": "LAUNCH",

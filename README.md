@@ -3,8 +3,8 @@
 AOSP device configuration (`device/samsung/gts6lwifi`) for Android 17
 (`android17-release`). It runs on the
 [android-mainline kernel port](https://github.com/SputnikRocket/linux-android-gts6lwifi)
-with mainline graphics: Mesa freedreno (GL) and turnip (Vulkan),
-drm_hwcomposer and minigbm. That is how AOSP's own Qualcomm board, db845c
+with mainline graphics: upstream Mesa's freedreno (OpenGL ES 3.2) and turnip
+(Vulkan 1.3), drm_hwcomposer and minigbm. That is how AOSP's own Qualcomm board, db845c
 (`device/linaro/dragonboard`), runs android-mainline, and this tree reuses
 its graphics configuration, its Qualcomm userspace helpers and their
 SELinux policy.
@@ -18,20 +18,20 @@ Everything for this hardware is on the vendor partition (see [GSI](#gsi)).
 
 | Area | State |
 | --- | --- |
-| Storage (UFS, microSD), USB (adb, MTP) | Work; see [Installing](#installing) for adb without the screen |
-| Display (AMSA05RB06, dual DSI, command mode) | Works, through drm_hwcomposer, which also sets the brightness (the panel's `/sys/class/backlight` device) |
-| GPU (Adreno 640) | Works: Mesa from the Linaro vendor package; the zap shader comes from the device's firmware partition |
-| Touchscreen | Works |
+| Storage (UFS, microSD), USB (adb, MTP) | Work; see [Installing](#installing) for adb without the screen. The microSD card is adoptable from X8, which makes Android show it to apps (in X7 it was mounted for the system only). `/data` needs the features Android expects (project quotas, extended attributes, case folding, compression), which a format by Android gives it and TWRP's doesn't: on a `/data` without them, apps can't create their `Android/data` folders (X7: the Gallery had "no storage") |
+| Display (AMSA05RB06, dual DSI, command mode) | Works, through drm_hwcomposer, which also sets the brightness (the panel's `/sys/class/backlight` device). Brightness is stock's: kernel run 82 on has Samsung's 256 levels, as stock's driver does, and Android has stock's levels, nits, default, thermal limits and automatic brightness curve, as LineageOS's tree for the LTE model has them, without the panel's high brightness mode. Automatic brightness follows the light sensor (see Sensors). Brightness was smooth over the whole range in X7. White bars at every boot (X6, X7): kernel run 83 no longer holds the bootloader's panel in reset while it still shows the splash. The charging screen no longer crashes (X7, with 32-bit buffers), but goes black after the kernel's messages instead of showing the battery: to be looked at with its log |
+| GPU (Adreno 640) | Works, with read faults and hangs in some apps (X5 to X7, Mesa from the Linaro vendor package). Mesa is now upstream's main branch, built with the tree ([Building](#building)): OpenGL ES 3.2 and Vulkan 1.3. The zap shader comes from the device's firmware partition. The GPU's and display's UBWC settings (highest bank bit 15, UBWC 3.0) and the memory interconnect's bus widths are stock's; UBWC can be turned off for every buffer to compare (`setprop persist.vendor.gts6lwifi.ubwc 0`, then reboot) |
+| Touchscreen | Works, but right after boot only on some boots: X7 (kernel run 82, the panel powered off for 100 ms at its first power-on) worked after cold boots and the charging screen, not after restarts; a screen off and on always brings it back. Kernel run 83 keeps the panel off for 1 s |
 | Wi-Fi (WCN3998, ath10k) | Station, hotspot (2.4 and 5 GHz) and Wi-Fi Direct work, through wpa_supplicant and hostapd over nl80211, with AOSP's Wi-Fi HAL and this device's library for it ([`wifi/hal`](wifi/hal)). See [Known issues](#known-issues) |
 | Bluetooth (WCN3998, hci_qca) | Works, A2DP included: the default Bluetooth HAL over the kernel's HCI user channel, with an address set at boot. The fix for Bluetooth at boot (kernel run 67 on) still has to be tested |
 | KeyMint, Gatekeeper | Software implementations: the mainline kernel has no Qualcomm TEE (qseecom) driver |
-| Speakers (four CS35L41) | AOSP's audio HAL, with this device's primary module ([`audio`](audio)): stereo on all four, following the screen's rotation, protected by stock's speaker protection on the amplifiers' DSPs, with each speaker's factory calibration (see [Audio](#audio)). Needs the kernel's sound card (and kernel run 75 on for the protection's firmware names): not tested yet |
+| Speakers (four CS35L41) | AOSP's audio HAL, with this device's primary module ([`audio`](audio)): stereo on all four, following the screen's rotation, protected by stock's speaker protection on the amplifiers' DSPs, with each speaker's factory calibration (see [Audio](#audio)). All four play, in every rotation (X6, kernel run 79: on X4 and X5 only two did, the kernel giving the amplifiers 16-bit TDM slots where the DSP sends 32-bit ones) |
 | Microphones | Not yet: no driver for their codec (CS48L33). The built-in microphone records silence |
-| Battery | The fuel gauge works (the kernel's SM5705 driver); AOSP's health HAL reads it, the battery's temperature (from its thermistor, kernel run 73 on), its health (cold, good or overheated, against stock's 0 and 50 degrees, kernel run 74 on) and whether the tablet is plugged in from the MUIC. This device's build of the HAL ([`health`](health)) counts the charge cycles, for apps (`BatteryManager.EXTRA_CYCLE_COUNT`) and `dumpsys battery`: neither the gauge nor stock's kernel counts them. AOSP's Settings has no page for them (its Battery information page is Pixel's). No state of health (capacity left): the gauge doesn't measure it. The charger itself has no driver: charging is the hardware's own |
+| Battery | The fuel gauge works (the kernel's SM5705 driver); AOSP's health HAL reads it, the battery's temperature (from its thermistor, kernel run 73 on), its health (cold, good or overheated, against stock's 0 and 50 degrees, kernel run 74 on) and whether the tablet is plugged in from the MUIC. This device's build of the HAL ([`health`](health)) counts the charge cycles, for apps (`BatteryManager.EXTRA_CYCLE_COUNT`) and `dumpsys battery`: neither the gauge nor stock's kernel counts them. AOSP's Settings has no page for them (its Battery information page is Pixel's). No state of health (capacity left): the gauge doesn't measure it. A wall charger shows as AC (AOSP's HAL ignores the port type, and took X6's for USB), and the charge left comes from kernel run 81 (`charge_counter`, for apps); the framework's power profile has the battery's 7040 mAh. Charging: in X7 the battery lost charge on a wall charger and on a PC, as the charger's input limit stayed at its default. Kernel run 83 has a driver for the SM5705's charger, which sets stock's input limits (475 mA on a PC's port, 1000 mA on a charging port, 1800 mA on a wall charger) with stock's input voltage regulation, and logs the rest of the charger's settings; the charge current, the float voltage and the charge enable stay the bootloader's until there is a temperature guard, which Samsung's battery driver provides on stock |
 | Temperatures | Google's Pixel thermal HAL ([`pixel`](pixel)), configured by [`thermal/thermal_info_config.json`](thermal/thermal_info_config.json): the kernel's thermal zones (the SoC's sensors, the board's thermistors and the battery's), and the skin temperature, estimated from the thermistors with LineageOS's model, which Android throttles by from 41 degrees (stock's thresholds). The display manager caps the brightness then, as stock does. Needs kernel run 73 on: the HAL doesn't start if a zone of its configuration is missing |
 | Performance | Google's Pixel power HAL on libperfmgr ([`pixel`](pixel)), configured by [`power/powerhint.json`](power/powerhint.json): the CPU and GPU frequency floors and caps the Pixel 4 (also SM8150) used for touch, app launches, sustained performance and battery saver, and per-thread boosts for hint sessions (ADPF: games, SurfaceFlinger, the UI renderer) |
-| Vibrator | This device's vibrator HAL ([`vibrator`](vibrator)), over the kernel's regulator-haptic: on and off, and click effects. The motor is a coin motor at one strength, so no amplitude control. Needs kernel run 77 on: before, the kernel drove a linear motor this board doesn't have, and nothing moved (X3) |
-| Sensors | Qualcomm's sensor core, on the SLPI: hexagonrpcd ([`hexagonrpc`](hexagonrpc)) serves it its files. Not started at boot: attaching to the sensor domain crashes it, and the SLPI with it (X3). No sensors HAL yet |
+| Vibrator | This device's vibrator HAL ([`vibrator`](vibrator)), over the kernel's regulator-haptic: on and off, and click effects. The motor is a coin motor at one strength: the HAL plays a short vibration's amplitude as its length (SystemUI's volume steps, at 4 to 20 %, were too strong played in full, X5), and the motor is on for at least 55 ms, as shorter ticks went unfelt (X4, X6). Needs kernel run 77 on: before, the kernel drove a linear motor this board doesn't have, and nothing moved (X3) |
+| Sensors | Qualcomm's sensor core, on the SLPI: hexagonrpcd ([`hexagonrpc`](hexagonrpc)) serves it its files, from boot. Up to X5, attaching to the sensor domain crashed it, and the SLPI with it: on SM8150 the SLPI's buffers have to be mapped at the address with the session's ID in it, which FastRPC does from kernel run 80 (X6: attached, no fault). The sensors HAL is AOSP's multi-HAL with this device's sub-HAL ([`sensors/hal`](sensors/hal)), a QMI client of the sensor core: the accelerometer (rotating the screen), the light sensor (automatic brightness), the gyroscope, the magnetometer, gravity, linear acceleration, the rotation vectors, significant motion (Doze), the step counter and detector and tilt as Android's sensors, and the sensor core's others (Qualcomm's and Samsung's motion and gesture algorithms) as vendor sensors, `com.qti.sensor.<data type>`. X7: the light sensor drives automatic brightness and the magnetometer works, but there was no accelerometer or gyroscope: the SLPI couldn't read the platform type (`/sys/devices/soc0/hw_platform`, from hexagonrpcd's tree), so it took another set of configurations, generated its registry again and couldn't write it. X8's tree serves it, from a directory that an old build tree can't shadow. The HAL also held boot up for 15 s waiting for the accelerometer (boot took 28 s, 18 s in X6): it now stops waiting once the sensor list stops changing. The sensor core's names had their terminating NUL, which cut the HAL's labels off ("ak0991x" for both magnetometers) |
 | Cameras | Not yet |
 
 ## Partitions
@@ -78,7 +78,27 @@ and 64 GB of RAM.
    `external/hexagonrpc`: remove it. Its Android.bp files break the build,
    and this repository carries hexagonrpc itself ([`hexagonrpc`](hexagonrpc)).
 
-2. Get the Linaro vendor package, which holds the Mesa build db845c uses:
+2. Mesa is upstream's: the local manifest puts Mesa's main branch, at a
+   pinned commit, in place of AOSP's `external/mesa3d` (Mesa 20.3), and the
+   build runs Mesa's own meson build (`external/mesa3d/android`). It needs,
+   on the build machine, meson 1.7 or later (Ubuntu's is older: install it
+   with pip or pipx, and remove Ubuntu's, as the build puts `/usr/bin` first
+   in its `PATH`), ninja, Python's mako, packaging and PyYAML, flex, bison
+   and glslangValidator:
+
+   ```bash
+   sudo apt install ninja-build python3-mako python3-packaging python3-yaml flex bison glslang-tools
+   ```
+
+   ```bash
+   pipx install 'meson>=1.7'
+   ```
+
+   A tree synced before X8 has AOSP's `external/mesa3d`: update the local
+   manifest, then run `repo sync -c external/mesa3d`.
+
+   To build with the Mesa prebuilts of the Linaro vendor package instead,
+   as up to X7, get the package and build with `TARGET_BUILD_MESA=false`:
 
    ```bash
    ./device/linaro/dragonboard/fetch-vendor-package.sh
@@ -288,14 +308,14 @@ that module in place of AOSP's primary one, installed in `/vendor`: it runs
 in place of the core service of AOSP's audio APEX, which provides the
 effects. The Bluetooth and remote submix modules are AOSP's.
 
-Which corner each amplifier drives comes from Samsung's sources, which name
-the speakers in the stock firmware's portrait orientation, and from the TDM
-slots LineageOS's audio HAL wrapper for the LTE model sets for each
-rotation. It still has to be confirmed on the tablet: play a left-right test
-track in both landscape and both portrait orientations. The left channel
-should come from the left of the screen each time. If it doesn't, the
-corners in [`SpeakerRouting.cpp`](audio/SpeakerRouting.cpp) are wrong.
-`atest gts6lwifi_speaker_routing_test` checks the routing for each rotation.
+Samsung names the amplifiers for the portrait tablet, front (bottom) and
+rear, left and right; turned to the landscape screen, FL is at the bottom
+right, FR the top right, RL the bottom left and RR the top left, as the
+calibration files' suffixes say ([`SpeakerRouting.cpp`](audio/SpeakerRouting.cpp)).
+The tablet agrees: on X4 and X5, when only FL and RL played (RL with FR's
+channel), FL's channel came from the bottom right and FR's from the bottom
+left, in each rotation (X4's remap, read from that, is undone). `atest
+gts6lwifi_speaker_routing_test` checks the routing for each rotation.
 
 The amplifiers' DSPs run Cirrus's speaker protection, as on stock: from a
 model of each speaker, it limits how hot the speaker gets and how far its
@@ -306,12 +326,31 @@ the next stream on, and writes each speaker's calibration to the firmware
 each time a stream starts, as stock does: the speaker's resistance and the
 temperature it was measured at, by Samsung's factory, on the EFS partition
 (`cirrus/rdc_cal*` and `temp_cal`), with stock's defaults if they are
-missing. Without the firmware (no `extract-files.sh`, or a kernel before run
-75), the amplifiers play unprotected: the HAL's log says so ("no speaker
-protection"), and the volume should be kept moderate.
+missing. With the protection, the amplifiers play at stock's gain (17.5 dB,
+`Analog PCM Volume` 17), which its tuning goes with. At each standby the
+HAL logs each speaker's protection status (its state, the calibration's,
+the highest temperature and excursion, and how often the firmware went
+over its limits or muted the speaker). Without the firmware (no
+`extract-files.sh`, or a kernel before run 75), the amplifiers play
+unprotected, at their default gain, 17 dB lower: the HAL's log says so ("no
+speaker protection").
+
+The HAL gives the amplifiers stock's other settings too, from its mixer
+paths: 0 dB of digital volume (`Digital PCM Volume` 817), a 0.5 ms ramp on
+volume changes (`PCM Soft Ramp`), and the brownout protection (`VPBR`
+controls, from kernel run 82), which turns their volume down while their
+supply is below 2.687 V.
 
 The ADSP's route from Android's stream to the speakers' TDM port is the HAL's
 too (`SEC_TDM_RX_0 Audio Mixer MultiMedia1`), set before each stream.
+
+Media on the speakers has stock's volume steps
+([`audio_policy_volumes.xml`](audio/audio_policy_volumes.xml)), from
+Samsung's volume table for them (`ro.vendor.audio.soundbooster.volume_table`):
+from -43 dB at step 1 to 0 dB at step 15. The low steps are 6 to 10 dB
+louder than AOSP's (-34 dB at step 3, where AOSP's is -40 dB); from step 9
+(-15 dB) up, they are within 2.5 dB of AOSP's. The other streams and
+devices have AOSP's steps, as on LineageOS.
 
 ## GSI
 
@@ -348,18 +387,19 @@ depended on, and the AIDL HALs that replace them here.
   allow an access point under the current regulatory domain (none on
   5 GHz without a country), so that a hotspot on "2.4 and 5 GHz" falls back
   to 2.4 GHz rather than failing; and its 5 GHz channels leave out 165,
-  where hostapd can't set up a 40 MHz channel. Still to be tested.
-* **Modem restarts**: at many boots the modem restarted every 40 s, up to
-  ten times, with no reason given, and the WLAN firmware only came up after
-  the last restart. The likely cause is the TFTP server the modem loads the
-  WLAN firmware through: db845c's copy of tqftpserv dates from 2020, and
-  rejects or mishandles requests that upstream has fixed since
-  ([`tqftpserv`](tqftpserv/README.md)). The device now uses upstream's,
-  still to be tested. tqftpserv and rmtfs log to the kernel log, to check
-  what the modem asks for.
+  where hostapd can't set up a 40 MHz channel. On X4 it came up once on
+  2.4 GHz and once on 5 GHz (channel 40), and a phone joined both times.
+  wpa_supplicant's driver command library
+  ([`wifi/wpa_supplicant_8_lib`](wifi/wpa_supplicant_8_lib)) passes
+  Android's country on to the driver.
+* **Modem restarts**: at many boots the modem restarted every 40 s, and the
+  WLAN firmware only came up after the last restart. The cause was the
+  kernel's QRTR, which dropped the announcement of rmtfs to the modem
+  (the kernel's README has the details): fixed from kernel run 77, with
+  no restart on X4's three boots, and Wi-Fi up by itself each time.
 * **Bluetooth** can't wake the tablet from suspend: the UART's wakeup
   interrupt kept Bluetooth from starting at boot.
-* No microphones, sensors, cameras or S Pen: no drivers yet.
+* No microphones, cameras or S Pen: no drivers yet.
 
 ## Diagnostic builds
 

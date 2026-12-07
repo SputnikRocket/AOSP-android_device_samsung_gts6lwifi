@@ -1,0 +1,57 @@
+//
+// Copyright (C) 2026 The Android Open Source Project
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+
+package {
+    default_applicable_licenses: ["device_samsung_gts6lwifi_license"],
+}
+
+// The SLPI's sensors, as a sub-HAL of AOSP's sensors multi-HAL
+// (android.hardware.sensors-service.multihal), which loads it as
+// hals.conf lists it: see SensorsSubHal.cpp
+cc_library_shared {
+    name: "sensors.ssc.gts6lwifi",
+    vendor: true,
+    srcs: [
+        "SensorsSubHal.cpp",
+        "Ssc.cpp",
+    ],
+    header_libs: [
+        "android.hardware.sensors@2.X-multihal.header",
+    ],
+    shared_libs: [
+        "android.hardware.sensors@1.0",
+        "android.hardware.sensors@2.0",
+        "android.hardware.sensors@2.0-ScopedWakelock",
+        "android.hardware.sensors@2.1",
+        "libbase",
+        "libhidlbase",
+        "liblog",
+        "libutils",
+    ],
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+}
+
+prebuilt_etc {
+    name: "sensors.ssc.gts6lwifi.hals.conf",
+    vendor: true,
+    src: "hals.conf",
+    filename: "hals.conf",
+    sub_dir: "sensors",
+}

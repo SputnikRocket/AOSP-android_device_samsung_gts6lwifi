@@ -18,8 +18,9 @@
      Read by the HAL (the 7.0 format, with lists separated by spaces) and by
      Android's audio policy. -->
 <audioPolicyConfiguration version="7.0" xmlns:xi="http://www.w3.org/2001/XInclude">
-    <!-- The speakers' amplifiers have no compressor: their DSP firmware,
-         which protects them, isn't loaded. -->
+    <!-- As stock (audio_policy_configuration_sec.xml) and LineageOS: no
+         compressor on the speakers for the volume curves to allow for. The
+         amplifiers' speaker protection only limits them. -->
     <globalConfiguration speaker_drc_enabled="false"/>
 
     <modules>

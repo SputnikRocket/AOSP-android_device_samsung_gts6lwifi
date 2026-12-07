@@ -23,10 +23,11 @@ $(eval $(call declare-1p-copy-files,device/samsung/gts6lwifi,.xml))
 $(eval $(call declare-1p-copy-files,device/samsung/gts6lwifi,fstab.gts6lwifi))
 $(eval $(call declare-1p-copy-files,device/samsung/gts6lwifi,.conf))
 
-# Mesa (freedreno and turnip) from the Linaro vendor package, the build that
-# db845c ships. Its own Android.mk only defines these modules for db845c and
-# sm8x50 (by TARGET_DEVICE), so define them here, from the same files.
-# Building Mesa from external/mesa3d instead: TARGET_BUILD_MESA := true.
+# With TARGET_BUILD_MESA=false (BoardConfig.mk), Mesa (freedreno and turnip)
+# from the Linaro vendor package, the build that db845c ships, in place of
+# upstream's from external/mesa3d. The package's own Android.mk only defines
+# these modules for db845c and sm8x50 (by TARGET_DEVICE), so define them
+# here, from the same files.
 ifneq ($(TARGET_BUILD_MESA),true)
 
 GTS6LWIFI_MESA_DIR := $(LINARO_VENDOR_PATH)shared/$(EXPECTED_LINARO_VENDOR_VERSION)/mesa_prebuilt

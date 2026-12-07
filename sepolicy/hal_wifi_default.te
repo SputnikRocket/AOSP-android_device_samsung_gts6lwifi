@@ -1,0 +1,2 @@
+# The Wi-Fi HAL publishes the WLAN firmware's and driver's versions
+set_prop(hal_wifi_default, vendor_gts6lwifi_wlan_version_prop)

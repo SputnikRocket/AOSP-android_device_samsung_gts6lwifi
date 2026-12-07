@@ -43,8 +43,12 @@ namespace {
 // LineageOS's audio HAL wrapper for this tablet uses without Samsung's
 // effect: for each rotation, the speakers that take the left channel.
 // Turned to this landscape, a quarter counter-clockwise, the portrait bottom
-// is the right end, and the portrait right the top edge. Still to be checked
-// on the tablet, a speaker at a time.
+// is the right end, and the portrait right the top edge.
+//
+// The tablet agrees. In X4 and X5 only two amplifiers played, FL with its own
+// slot and RL with FR's (the kernel gave them 16-bit slots, in 32-bit ones):
+// in every rotation, the user heard FL's channel from the bottom right and
+// FR's from the bottom left.
 enum class Corner { kTopLeft, kTopRight, kBottomLeft, kBottomRight };
 constexpr std::array<Corner, kSpeakerCount> kSpeakers = {
         Corner::kBottomRight,  // FL

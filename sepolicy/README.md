@@ -12,8 +12,7 @@
   (android16-qpr2-release, a40de68), the policy for the power HAL
   ([`../pixel`](../pixel)), without what Pixel's own hardware needs (its
   display daemon's socket, `vendor_sched`) and the statsd client; with the
-  GPU's frequency limits, the energy-aware scheduling switch and the thermal
-  HAL's client.
+  GPU's frequency limits and the thermal HAL's client.
 - `pixel-thermal/`: `device/google/gs-common/thermal/sepolicy/thermal_hal`
   (main, 755a64e), the policy for the thermal HAL, without the logging and
   control scripts, Tensor's debugfs and the statsd client; it may read

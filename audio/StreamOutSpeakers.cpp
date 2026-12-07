@@ -210,6 +210,7 @@ Routing StreamOutSpeakers::currentRouting() const {
 
 void StreamOutSpeakers::closePcm() {
     if (mPcm != nullptr) {
+        mAmps->report();
         pcm_close(mPcm);
         mPcm = nullptr;
     }

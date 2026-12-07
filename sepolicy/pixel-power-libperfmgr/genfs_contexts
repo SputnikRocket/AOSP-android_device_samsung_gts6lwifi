@@ -1,5 +1,2 @@
 # The GPU's frequency limits (power/powerhint.json)
 genfscon sysfs /devices/platform/soc@0/2c00000.gpu/devfreq                    u:object_r:sysfs_devfreq_dir:s0
-# Energy-aware scheduling, off while an app launches; AOSP labels the other
-# scheduler sysctls
-genfscon proc /sys/kernel/sched_energy_aware                                   u:object_r:proc_sched:s0

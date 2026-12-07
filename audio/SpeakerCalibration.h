@@ -19,6 +19,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
 
 namespace aidl::android::hardware::audio::core::gts6lwifi {
@@ -61,5 +62,33 @@ std::array<CalibrationCoefficient, 4> calibrationCoefficients(
 
 // A value as an ALSA control of the DSP's holds it: the DSP's word, big-endian
 std::array<uint8_t, 4> toDspWord(uint32_t value);
+uint32_t fromDspWord(const std::array<uint8_t, 4>& word);
+
+// The protection firmware's coefficients that say how it is doing, by their
+// names, and their fixed point's fractional bits (0 for an integer). The
+// big data log's are Samsung's cirrus-bd.c's: the highest temperature, in
+// degrees, the highest excursion, in millimetres, how many times each went
+// over its limit, and how many times the firmware muted the speaker.
+struct StatusCoefficient {
+    const char* name;
+    unsigned int fractionalBits;
+};
+constexpr std::array<StatusCoefficient, 10> kStatusCoefficients = {{
+        {"CSPL_ENABLE", 0},
+        {"CSPL_STATE", 0},  // 0: running, 1: error
+        {"CAL_SET_STATUS", 0},
+        {"CSPL_OVERSIGHT_GAIN", 0},
+        {"CSPL_TEMPERATURE", 0},
+        {"BDLOG_MAX_TEMP", 14},
+        {"BDLOG_OVER_TEMP_COUNT", 0},
+        {"BDLOG_MAX_EXC", 19},
+        {"BDLOG_OVER_EXC_COUNT", 0},
+        {"BDLOG_ABNORMAL_MUTE", 0},
+}};
+using ProtectionStatus = std::array<std::optional<uint32_t>, kStatusCoefficients.size()>;
+
+// The status as the HAL logs it: each coefficient's name and value, "?" for
+// those that couldn't be read
+std::string describeStatus(const ProtectionStatus& status);
 
 }  // namespace aidl::android::hardware::audio::core::gts6lwifi

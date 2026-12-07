@@ -128,8 +128,24 @@ TARGET_USERIMAGES_SPARSE_EXT_DISABLED := true
 #
 BOARD_USES_DRM_HWCOMPOSER := true
 TARGET_USES_HWC2 := true
-# Mesa prebuilts from the Linaro vendor package (see Android.mk)
+
+# Mesa from upstream's main branch, built with its own meson build
+# (external/mesa3d/android): freedreno for OpenGL ES, turnip for Vulkan. AOSP's
+# external/mesa3d is Mesa 20.3: local_manifests/gts6lwifi-mesa.xml puts
+# upstream's in its place (see README.md). Upstream's build needs meson 1.7
+# or later, mako, flex, bison and glslangValidator on the build machine.
+#
+# TARGET_BUILD_MESA=false uses the Mesa prebuilts of the Linaro vendor
+# package instead, as up to X7 (see Android.mk).
+TARGET_BUILD_MESA ?= true
+ifeq ($(TARGET_BUILD_MESA),true)
+BOARD_MESA3D_USES_MESON_BUILD := true
+BOARD_MESA3D_GALLIUM_DRIVERS := freedreno
+BOARD_MESA3D_VULKAN_DRIVERS := freedreno
+BOARD_MESA3D_MESON_ARGS := -Dfreedreno-kmds=msm
+else
 BOARD_USE_CUSTOMIZED_MESA := true
+endif
 
 #
 # Wi-Fi: the WCN3998's WLAN, on the upstream ath10k_snoc driver, through

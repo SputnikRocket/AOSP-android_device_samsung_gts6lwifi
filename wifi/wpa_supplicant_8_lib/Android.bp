@@ -22,6 +22,9 @@ package {
 // driver_cmd_nl80211.c
 cc_library_static {
     name: "lib_driver_cmd_gts6lwifi",
+    // wpa_supplicant's own driver flags: with them its headers declare
+    // wpa_driver_nl80211_ops, and lay out its driver's data as it does
+    defaults: ["wpa_supplicant_driver_cflags_default"],
     srcs: ["driver_cmd_nl80211.c"],
     cflags: [
         "-DCONFIG_ANDROID_LOG",

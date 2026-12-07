@@ -21,9 +21,11 @@
 #include <chrono>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include <android-base/file.h>
 #include <android-base/logging.h>
+#include <android-base/parseint.h>
 #include <tinyalsa/mixer.h>
 
 namespace aidl::android::hardware::audio::core::gts6lwifi {
@@ -56,6 +58,34 @@ constexpr char kCalibrationDir[] = "/mnt/vendor/sec_efs/cirrus/";
 // type's ("Protection") and its algorithm's (CSPL, 0xcd)
 constexpr char kCoefficientPrefix[] = "DSP1 Protection cd ";
 
+// The amplifiers' gain with the protection: stock's speaker path's (AMP PCM
+// Gain 17, Analog PCM Volume on mainline: 17.5 dB), which stock's tuning of
+// the protection goes with. Without the protection they keep the default,
+// 0.5 dB.
+constexpr int kProtectedGain = 17;
+constexpr int kDefaultGain = 0;
+
+// Stock's speaker path's digital volume: 0 dB, the default
+constexpr int kDigitalVolume = 817;
+
+// Stock's other settings for the amplifiers, from its mixer paths: a soft
+// ramp on volume changes, and the brownout protection (VPBR), which turns
+// their volume down while their supply is low
+struct Setting {
+    const char* name;
+    const char* value;
+};
+constexpr Setting kSoftRamp = {"PCM Soft Ramp", ".5ms"};
+constexpr std::array<Setting, 7> kBrownout = {{
+        {"VPBR Release Rate", "5ms"},
+        {"VPBR Wait", "10ms"},
+        {"VPBR Attack Rate", "2.5us"},
+        {"VPBR Attack Volume", "1dB"},
+        {"VPBR Max Attenuation", "2"},
+        {"VPBR Threshold 1", "2.687"},  // volts
+        {"VPBR Enable", "Enabled"},
+}};
+
 std::string control(const Amp& amp, const std::string& name) {
     return std::string(amp.prefix) + " " + name;
 }
@@ -84,6 +114,18 @@ bool setEnum(struct mixer* mixer, const std::string& name, const char* value) {
         return false;
     }
     return true;
+}
+
+std::optional<uint32_t> getWord(struct mixer* mixer, const std::string& name) {
+    struct mixer_ctl* ctl = find(mixer, name);
+    if (ctl == nullptr) return std::nullopt;
+    std::array<uint8_t, 4> word;
+    if (mixer_ctl_get_num_values(ctl) != word.size() ||
+        mixer_ctl_get_array(ctl, word.data(), word.size()) != 0) {
+        PLOG(ERROR) << "cannot read " << name;
+        return std::nullopt;
+    }
+    return fromDspWord(word);
 }
 
 bool setWord(struct mixer* mixer, const std::string& name, uint32_t value) {
@@ -121,6 +163,40 @@ SpeakerCalibration readCalibration(const Amp& amp, const std::optional<uint32_t>
     return {.rdc = *rdc, .ambient = *ambient};
 }
 
+bool set(struct mixer* mixer, const Amp& amp, const Setting& setting) {
+    const std::string name = control(amp, setting.name);
+    struct mixer_ctl* ctl = find(mixer, name);
+    if (ctl == nullptr) return false;
+    int ret;
+    if (mixer_ctl_get_type(ctl) == MIXER_CTL_TYPE_ENUM) {
+        ret = mixer_ctl_set_enum_by_string(ctl, setting.value);
+    } else {
+        int value;
+        ret = ::android::base::ParseInt(setting.value, &value)
+                      ? mixer_ctl_set_value(ctl, 0, value)
+                      : -1;
+    }
+    if (ret != 0) {
+        PLOG(ERROR) << "cannot set " << name << " to " << setting.value;
+        return false;
+    }
+    return true;
+}
+
+void applyStockSettings(struct mixer* mixer) {
+    // Kernels before the brownout controls (kernel run 82) don't have them
+    const bool brownout =
+            mixer_get_ctl_by_name(mixer, control(kAmps[0], kBrownout[0].name).c_str()) != nullptr;
+    if (!brownout) LOG(WARNING) << "no brownout controls on the amplifiers: an older kernel";
+
+    for (const Amp& amp : kAmps) {
+        set(mixer, amp, kSoftRamp);
+        setValue(mixer, control(amp, "Digital PCM Volume"), kDigitalVolume);
+        if (!brownout) continue;
+        for (const Setting& setting : kBrownout) set(mixer, amp, setting);
+    }
+}
+
 // Whether each DSP has the firmware's controls
 bool hasProtection(struct mixer* mixer) {
     mixer_add_new_ctls(mixer);
@@ -138,6 +214,7 @@ SpeakerAmps::SpeakerAmps() : mMixer(mixer_open(kCard)) {
         LOG(ERROR) << "cannot open the sound card's mixer (card " << kCard << ")";
         return;
     }
+    applyStockSettings(mMixer);
     mLoader = std::thread([this] { loadProtection(); });
 }
 
@@ -211,11 +288,15 @@ void SpeakerAmps::route() {
              setEnum(mMixer, control(amp, "DSP RX2 Source"), "ASPRX1");
     }
     for (const Amp& amp : kAmps) {
-        ok = ok && setEnum(mMixer, control(amp, "PCM Source"), "DSP");
+        ok = ok && setEnum(mMixer, control(amp, "PCM Source"), "DSP") &&
+             setValue(mMixer, control(amp, "Analog PCM Volume"), kProtectedGain);
     }
     if (!ok) {
         LOG(ERROR) << "cannot route the speakers through their DSPs: playing unprotected";
-        for (const Amp& amp : kAmps) setEnum(mMixer, control(amp, "PCM Source"), "ASP");
+        for (const Amp& amp : kAmps) {
+            setEnum(mMixer, control(amp, "PCM Source"), "ASP");
+            setValue(mMixer, control(amp, "Analog PCM Volume"), kDefaultGain);
+        }
         mLoaded = false;
         return;
     }
@@ -233,6 +314,43 @@ void SpeakerAmps::calibrate() {
         for (const auto& [name, value] : calibrationCoefficients(mCalibration[i])) {
             setWord(mMixer, control(kAmps[i], std::string(kCoefficientPrefix) + name), value);
         }
+    }
+    logStatus("calibrated");
+}
+
+// The status coefficients are volatile too
+void SpeakerAmps::report() {
+    std::lock_guard<std::mutex> lock(mLock);
+    if (!mThroughDsp) return;
+
+    logStatus("stream done");
+
+    // As stock (cirrus-bd.c): the big data log starts again with each
+    // stream, so each report covers one. If the firmware's controls don't
+    // let it, the log covers every stream since the DSPs started.
+    if (!mClearsLog) return;
+    for (const Amp& amp : kAmps) {
+        for (const StatusCoefficient& coefficient : kStatusCoefficients) {
+            if (!std::string_view(coefficient.name).starts_with("BDLOG_")) continue;
+            if (!setWord(mMixer, control(amp, std::string(kCoefficientPrefix) + coefficient.name),
+                         0)) {
+                LOG(WARNING) << "cannot clear the protection's log: each report covers every "
+                                "stream since the DSPs started";
+                mClearsLog = false;
+                return;
+            }
+        }
+    }
+}
+
+void SpeakerAmps::logStatus(const char* when) {
+    for (const Amp& amp : kAmps) {
+        ProtectionStatus status;
+        for (size_t i = 0; i < kStatusCoefficients.size(); i++) {
+            status[i] = getWord(mMixer, control(amp, std::string(kCoefficientPrefix) +
+                                                             kStatusCoefficients[i].name));
+        }
+        LOG(INFO) << amp.prefix << ", " << when << ": " << describeStatus(status);
     }
 }
 

@@ -38,8 +38,14 @@ namespace aidl::android::hardware::audio::core::gts6lwifi {
 // and .bin in /vendor/firmware), and the calibration is on the EFS
 // partition, mounted read-only. The DSPs load the firmware when the HAL
 // starts, in the background, and the speakers play through them from the
-// next stream on. Until then, or without the firmware, the amplifiers play
-// the TDM slots directly, unprotected.
+// next stream on, at stock's gain. Until then, or without the firmware, the
+// amplifiers play the TDM slots directly, unprotected, at a 17 dB lower
+// gain.
+//
+// The HAL also gives the amplifiers stock's other settings when it starts:
+// a 0.5 ms ramp on volume changes, and the brownout protection, which turns
+// their volume down while their supply is low (from kernel run 82, which
+// has its controls).
 class SpeakerAmps {
   public:
     SpeakerAmps();
@@ -56,14 +62,21 @@ class SpeakerAmps {
     // calibration, as stock writes it each time they start
     void calibrate();
 
+    // Before the stream closes the PCM, while the DSPs still run: logs how
+    // the protection has been doing on each speaker during the stream, and
+    // clears the firmware's log of it for the next stream, as stock does
+    void report();
+
     static constexpr size_t kAmpCount = 4;
 
   private:
     void loadProtection();
+    void logStatus(const char* when);  // with mLock held
 
     std::mutex mLock;  // for the mixer and mThroughDsp
     struct mixer* mMixer = nullptr;
     bool mThroughDsp = false;  // the amplifiers play through their DSPs
+    bool mClearsLog = true;    // report() clears the protection's log
 
     std::array<SpeakerCalibration, kAmpCount> mCalibration;  // set before mLoaded
     std::atomic<bool> mLoaded = false;  // the DSPs run the protection

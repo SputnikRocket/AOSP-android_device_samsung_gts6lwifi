@@ -1,14 +1,28 @@
+# Samsung's /sys/class/sensors/ssc_core, which hexagonrpcd serves the SLPI:
+# the board's revision, as Samsung's kernel gives it from the bootloader's,
+# and the factory mode, off
+on post-fs-data
+    mkdir /data/vendor/hexagonrpcd 0750 system system
+    mkdir /data/vendor/hexagonrpcd/ssc_core 0750 system system
+    write /data/vendor/hexagonrpcd/ssc_core/ssc_hw_rev ${ro.boot.revision:-0}
+    write /data/vendor/hexagonrpcd/ssc_core/ssc_mode 0
+    chown system system /data/vendor/hexagonrpcd/ssc_core/ssc_hw_rev
+    chown system system /data/vendor/hexagonrpcd/ssc_core/ssc_mode
+    chmod 0440 /data/vendor/hexagonrpcd/ssc_core/ssc_hw_rev
+    chmod 0440 /data/vendor/hexagonrpcd/ssc_core/ssc_mode
+
 # hexagonrpcd's own (data/hexagonrpcd-sdsp.rc), with its output in the
 # kernel log (userdebug and eng builds): the SLPI's sensor domain, on the
-# SLPI's FastRPC channel.
+# SLPI's FastRPC channel. The sensors HAL (hal/) waits for the sensors the
+# SLPI sets up once it has read its registry from it.
 #
-# Not started at boot for now: attaching to the sensor domain crashes it
-# (EX:sensor_process, X3), and the SLPI with it, each time init restarts
-# hexagonrpcd. Start it by hand to test: start vendor.hexagonrpcd-sdsp
+# Up to X5, attaching to the sensor domain crashed it (EX:sensor_process),
+# and the SLPI with it, because the kernel mapped the SLPI's buffers where
+# the SLPI doesn't look (fixed in kernel run 80). In X6 it attached and
+# served the SLPI, started by hand; from X7 it starts at boot.
 service vendor.hexagonrpcd-sdsp /vendor/bin/hexagonrpcd -f /dev/fastrpc-sdsp -d sdsp -s -R /vendor/etc/hexagonrpcd-root
     class core
     user system
     group system
-    disabled
     oneshot
     stdio_to_kmsg

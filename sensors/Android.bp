@@ -21,8 +21,10 @@ package {
 // hexagonrpcd's tree (-R /vendor/etc/hexagonrpcd-root), which it shows the
 // SLPI's sensors as the stock vendor and persist partitions' paths: the
 // sensors' configuration (Samsung's, from extract-files.sh), the registry
-// stock's SLPI generated from it (on the persist partition, read-only), and
-// the SoC's description.
+// stock's SLPI generated from it and its version (on the persist partition,
+// read-only), and what the SLPI would choose a configuration by if it
+// generated the registry again: the platform, the SoC and the board's
+// revision (sns_reg_config).
 install_symlink {
     name: "gts6lwifi_hexagonrpcd_sensors_config",
     vendor: true,
@@ -44,11 +46,47 @@ install_symlink {
     symlink_target: "/mnt/vendor/persist/sensors/registry/registry",
 }
 
+// Without it the SLPI takes the registry for missing and generates it again,
+// which it can't write (X6)
 install_symlink {
-    name: "gts6lwifi_hexagonrpcd_socinfo",
+    name: "gts6lwifi_hexagonrpcd_sns_reg_version",
     vendor: true,
-    installed_location: "etc/hexagonrpcd-root/socinfo",
-    symlink_target: "/sys/devices/soc0",
+    installed_location: "etc/hexagonrpcd-root/sensors/sns_reg_version",
+    symlink_target: "/mnt/vendor/persist/sensors/registry/sns_reg_version",
+}
+
+// /sys/devices/soc0: mainline's has the SoC's ID, but not the platform
+// (hw_platform), which comes from Qualcomm's shared memory downstream.
+// Stock's registry is the one for "MTP" (its lsm6dso slave_config is the
+// MTP configuration's 107, not the QRD's 106). Without it, the SLPI
+// generates the registry again, which it can't write, and in X7 came up
+// without its accelerometer and gyroscope.
+//
+// The directory is soc0: up to X6 it was socinfo, a link to the kernel's,
+// and a build tree from then still has that link where the directory goes
+// (X7's build).
+prebuilt_etc {
+    name: "gts6lwifi_hexagonrpcd_hw_platform",
+    vendor: true,
+    src: "hw_platform",
+    sub_dir: "hexagonrpcd-root/soc0",
+}
+
+install_symlink {
+    name: "gts6lwifi_hexagonrpcd_soc_id",
+    vendor: true,
+    installed_location: "etc/hexagonrpcd-root/soc0/soc_id",
+    symlink_target: "/sys/devices/soc0/soc_id",
+}
+
+// /sys/class/sensors/ssc_core: the board's revision (ssc_hw_rev) and the
+// factory mode (ssc_mode), which Samsung's kernel provides; written at boot
+// (gts6lwifi_hexagonrpcd.rc)
+install_symlink {
+    name: "gts6lwifi_hexagonrpcd_ssc_core",
+    vendor: true,
+    installed_location: "etc/hexagonrpcd-root/ssc_core",
+    symlink_target: "/data/vendor/hexagonrpcd/ssc_core",
 }
 
 prebuilt_etc {

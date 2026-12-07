@@ -29,6 +29,7 @@
 # The health HAL, and the charge cycles it counts (health/)
 /vendor/bin/hw/android\.hardware\.health-service\.gts6lwifi		u:object_r:hal_health_default_exec:s0
 /data/vendor/health(/.*)?							u:object_r:gts6lwifi_health_data_file:s0
+/data/vendor/hexagonrpcd(/.*)?						u:object_r:gts6lwifi_hexagonrpcd_data_file:s0
 
 # hexagonrpcd, and FastRPC to the DSPs
 /vendor/bin/hexagonrpcd						u:object_r:hexagonrpcd_exec:s0

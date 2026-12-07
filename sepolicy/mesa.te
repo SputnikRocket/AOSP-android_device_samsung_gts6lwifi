@@ -1,0 +1,7 @@
+# Mesa's options (vendor.mesa.*): every process that renders with Mesa looks
+# them up, as minigbm's (minigbm_msm/minigbm_debug.te)
+allow { appdomain -isolated_app_all } vendor_mesa_prop:file { getattr map open read };
+get_prop(bootanim, vendor_mesa_prop)
+get_prop(surfaceflinger, vendor_mesa_prop)
+get_prop(system_server, vendor_mesa_prop)
+get_prop(hal_graphics_composer_default, vendor_mesa_prop)

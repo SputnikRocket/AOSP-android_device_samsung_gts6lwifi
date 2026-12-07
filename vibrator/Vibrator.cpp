@@ -20,6 +20,13 @@
  * strength. The kernel's regulator-haptic driver turns the regulator on for
  * a rumble effect. Effects are short pulses, long enough for the motor to
  * spin up, and shorter for lighter effects.
+ *
+ * Amplitude is played as length, for short vibrations: the motor stops once
+ * it has run as long as the asked amplitudes, over the time, add up to
+ * (but runs for the shortest felt pulse at least). SystemUI's volume steps,
+ * for one, are 60 ms of 4 to 20 % amplitude: at full strength throughout
+ * they were too strong (X5). Longer vibrations, such as ringtones and
+ * alarms, keep their length, and their rhythm.
  */
 
 #define LOG_TAG "VibratorGts6lwifi"
@@ -45,11 +52,20 @@ namespace {
 using std::chrono::milliseconds;
 using std::chrono::steady_clock;
 
-// The effects, at full strength
-constexpr int32_t kTickMs = 20;
-constexpr int32_t kClickMs = 30;
-constexpr int32_t kHeavyClickMs = 45;
+// The shortest the motor is on for: X4's key taps, clicks of 20 to 30 ms,
+// were barely felt, as the coin motor takes about that long to spin up
+constexpr int32_t kMinPulseMs = 35;
+
+// The effects, at full strength. X5's key taps, clicks of 42 ms (medium
+// strength), were still a little weak; X6's tick, 35 ms at medium
+// strength, wasn't felt at all
+constexpr int32_t kTickMs = 55;
+constexpr int32_t kClickMs = 60;
+constexpr int32_t kHeavyClickMs = 80;
 constexpr int32_t kDoubleClickPauseMs = 100;
+
+// The longest vibration whose amplitude is played as length
+constexpr int32_t kScaledMaxMs = 150;
 
 // The motor's only strength: the regulator on
 constexpr uint16_t kMagnitude = 0xffff;
@@ -96,9 +112,9 @@ struct DirCloser {
 int32_t effectMs(int32_t ms, EffectStrength strength) {
     switch (strength) {
         case EffectStrength::LIGHT:
-            return ms * 7 / 10;
+            return std::max(ms * 7 / 10, kMinPulseMs);
         case EffectStrength::MEDIUM:
-            return ms * 85 / 100;
+            return std::max(ms * 85 / 100, kMinPulseMs);
         case EffectStrength::STRONG:
         default:
             return ms;
@@ -160,10 +176,52 @@ void Vibrator::stop() {
         PLOG(ERROR) << "Cannot stop the vibration";
 }
 
+// Plays a pulse of on(), for at most durationMs, as long as its amplitudes
+// add up to, and the pause after it; false if interrupted. With mLock held.
+bool Vibrator::playScaled(std::unique_lock<std::mutex>& lock, uint64_t generation,
+                          const Pulse& pulse) {
+    using fms = std::chrono::duration<float, std::milli>;
+
+    const auto start = steady_clock::now();
+    const auto end = start + milliseconds(pulse.durationMs);
+    auto last = start;
+    float amplitude = mAmplitude;
+    float playedMs = 0;  // at full strength, as asked so far
+
+    rumble(pulse.durationMs);
+    while (true) {
+        const auto now = steady_clock::now();
+
+        playedMs += amplitude * fms(now - last).count();
+        last = now;
+        amplitude = mAmplitude;
+
+        const float remainingMs = std::max(fms(end - now).count(), 0.0f);
+        const float lengthMs = std::max(playedMs + amplitude * remainingMs,
+                                        static_cast<float>(kMinPulseMs));
+        const auto stopAt = std::min(
+                start + std::chrono::duration_cast<steady_clock::duration>(fms(lengthMs)), end);
+        if (now >= stopAt) break;
+
+        const uint64_t amplitudes = mAmplitudes;
+        if (mCondition.wait_until(lock, stopAt, [&] {
+                return mGeneration != generation || mAmplitudes != amplitudes;
+            })) {
+            if (mGeneration != generation) return false;
+        }
+    }
+    stop();
+
+    return !mCondition.wait_until(lock, end + milliseconds(pulse.pauseMs),
+                                  [&] { return mGeneration != generation; });
+}
+
 // Plays each vibration's pulses; a new one, or off(), interrupts it
 void Vibrator::worker() {
     std::unique_lock<std::mutex> lock(mLock);
-    uint64_t played = mGeneration;
+    // The generation before the first vibration, which may come before this
+    // thread runs
+    uint64_t played = 0;
 
     while (!mQuit) {
         mCondition.wait(lock, [&] { return mQuit || mGeneration != played; });
@@ -171,10 +229,19 @@ void Vibrator::worker() {
 
         const uint64_t generation = played = mGeneration;
         const std::vector<Pulse> pulses = mPulses;
+        const bool scaled = mScaled;
         const std::shared_ptr<IVibratorCallback> callback = mCallback;
         bool interrupted = false;
 
         for (const Pulse& pulse : pulses) {
+            if (scaled && pulse.durationMs <= kScaledMaxMs) {
+                if (!playScaled(lock, generation, pulse)) {
+                    interrupted = true;
+                    break;
+                }
+                continue;
+            }
+
             const auto start = steady_clock::now();
 
             if (pulse.durationMs > 0) rumble(pulse.durationMs);
@@ -193,12 +260,15 @@ void Vibrator::worker() {
     stop();
 }
 
-ndk::ScopedAStatus Vibrator::play(std::vector<Pulse> pulses,
+ndk::ScopedAStatus Vibrator::play(std::vector<Pulse> pulses, bool scaled,
                                   const std::shared_ptr<IVibratorCallback>& callback) {
     if (!mFd.ok()) return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
     {
         std::lock_guard<std::mutex> lock(mLock);
         mPulses = std::move(pulses);
+        mScaled = scaled;
+        // Until Android sets the vibration's amplitude, right after
+        mAmplitude = 1.0f;
         mCallback = callback;
         mGeneration++;
     }
@@ -207,7 +277,9 @@ ndk::ScopedAStatus Vibrator::play(std::vector<Pulse> pulses,
 }
 
 ndk::ScopedAStatus Vibrator::getCapabilities(int32_t* _aidl_return) {
-    *_aidl_return = mFd.ok() ? IVibrator::CAP_ON_CALLBACK | IVibrator::CAP_PERFORM_CALLBACK : 0;
+    *_aidl_return = mFd.ok() ? IVibrator::CAP_ON_CALLBACK | IVibrator::CAP_PERFORM_CALLBACK |
+                                       IVibrator::CAP_AMPLITUDE_CONTROL
+                             : 0;
     return ndk::ScopedAStatus::ok();
 }
 
@@ -227,7 +299,7 @@ ndk::ScopedAStatus Vibrator::off() {
 ndk::ScopedAStatus Vibrator::on(int32_t timeoutMs,
                                 const std::shared_ptr<IVibratorCallback>& callback) {
     if (timeoutMs <= 0) return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
-    return play({{timeoutMs, 0}}, callback);
+    return play({{std::max(timeoutMs, kMinPulseMs), 0}}, true, callback);
 }
 
 ndk::ScopedAStatus Vibrator::perform(Effect effect, EffectStrength strength,
@@ -256,7 +328,7 @@ ndk::ScopedAStatus Vibrator::perform(Effect effect, EffectStrength strength,
     int32_t durationMs = 0;
     for (const Pulse& pulse : pulses) durationMs += pulse.durationMs + pulse.pauseMs;
 
-    ndk::ScopedAStatus status = play(std::move(pulses), callback);
+    ndk::ScopedAStatus status = play(std::move(pulses), false, callback);
     if (status.isOk()) *_aidl_return = durationMs;
     return status;
 }
@@ -266,9 +338,18 @@ ndk::ScopedAStatus Vibrator::getSupportedEffects(std::vector<Effect>* _aidl_retu
     return ndk::ScopedAStatus::ok();
 }
 
-// The motor has one strength
-ndk::ScopedAStatus Vibrator::setAmplitude(float) {
-    return unsupported();
+// Played as length, for short vibrations of on()
+ndk::ScopedAStatus Vibrator::setAmplitude(float amplitude) {
+    if (!(amplitude > 0.0f && amplitude <= 1.0f))
+        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    if (!mFd.ok()) return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
+    {
+        std::lock_guard<std::mutex> lock(mLock);
+        mAmplitude = amplitude;
+        mAmplitudes++;
+    }
+    mCondition.notify_all();
+    return ndk::ScopedAStatus::ok();
 }
 
 ndk::ScopedAStatus Vibrator::performVendorEffect(const VendorEffect&,

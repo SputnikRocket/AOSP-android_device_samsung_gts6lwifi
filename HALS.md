@@ -14,7 +14,7 @@ device uses AOSP's, on the mainline drivers.
 | --- | --- | --- |
 | `android.hardware.wifi@1.4`: AOSP's service with Qualcomm's `libwifi-hal.so` | Qualcomm's nl80211 vendor commands, which only qca_cld3 has | `android.hardware.wifi`: AOSP's service, with this device's vendor library over standard nl80211 ([`wifi/hal`](wifi/hal)) |
 | `android.hardware.wifi.hostapd@1.2`, `vendor.samsung.hardware.wifi.hostapd@3.0` (`ISehHostapd`) | | `android.hardware.wifi.hostapd`: AOSP's hostapd |
-| `android.hardware.wifi.supplicant@1.3`, `vendor.samsung.hardware.wifi.supplicant@3.1` (`ISehSupplicant`) | | `android.hardware.wifi.supplicant`: AOSP's wpa_supplicant |
+| `android.hardware.wifi.supplicant@1.3`, `vendor.samsung.hardware.wifi.supplicant@3.1` (`ISehSupplicant`) | | `android.hardware.wifi.supplicant`: AOSP's wpa_supplicant, with this device's driver command library ([`wifi/wpa_supplicant_8_lib`](wifi/wpa_supplicant_8_lib)) for Android's country code |
 | `vendor.samsung.hardware.wifi@2.2` (`ISehWifi`) | Qualcomm's `libwifi-hal.so` | Not needed: only Samsung's framework calls it |
 | `android.hardware.bluetooth@1.0` (Qualcomm's) | Qualcomm's downstream UART and power driver | `android.hardware.bluetooth`: AOSP's, over the kernel's HCI user channel |
 | `android.hardware.bluetooth.audio@2.0`, `vendor.qti.hardware.bluetooth_audio@2.0`, `vendor.samsung.hardware.bluetooth.a2dp@1.0` | | The audio HAL's Bluetooth module |
@@ -30,7 +30,7 @@ device uses AOSP's, on the mainline drivers.
 | `android.hardware.cas@1.2` | | `android.hardware.cas`: AOSP's |
 | `android.hardware.media.omx@1.0`, `samsung.software.media.c2@1.0` | Venus's downstream driver | `android.hardware.media.c2`: AOSP's software codecs |
 | `vendor.samsung.hardware.camera.provider@4.0`, `vendor.qti.hardware.camera.device@1.0` | The downstream camera drivers | None yet |
-| `android.hardware.sensors@2.0` (multi-HAL) | The SLPI's sensor core, through Qualcomm's sscrpcd | None yet |
+| `android.hardware.sensors@2.0` (multi-HAL) | The SLPI's sensor core, through Qualcomm's sscrpcd | `android.hardware.sensors`: AOSP's multi-HAL, with this device's sub-HAL ([`sensors/hal`](sensors/hal)), a QMI client of the sensor core, which hexagonrpcd serves its files ([`sensors`](sensors)): Android's standard sensors, and the sensor core's others as vendor sensors |
 | `android.hardware.contexthub@1.0` | The SLPI's CHRE | None |
 | `android.hardware.gnss@2.1` (Qualcomm's), `vendor.samsung.hardware.gnss@2.0` | The modem's location engine, through Qualcomm's location stack | None yet |
 | `android.hardware.vibrator` (AIDL, sysfs), `vendor.samsung.hardware.vibrator@2.2` | The downstream motor driver (msm_vibrator: a coin motor on a regulator) | `android.hardware.vibrator`: this device's ([`vibrator`](vibrator)), over mainline's regulator-haptic input device |

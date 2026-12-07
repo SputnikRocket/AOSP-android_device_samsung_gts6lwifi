@@ -22,8 +22,10 @@
 # The bootloader message (BCB): init writes "boot-recovery" there for a
 # restart into recovery, and gives up the restart if it cannot
 /dev/block/by-name/misc                            /misc                emmc   defaults                                                                                               defaults
-# Signed remote processor firmware and the GPU zap shader (see Android.bp)
-/dev/block/by-name/apnhlos                         /mnt/vendor/apnhlos  vfat   ro,shortname=lower,uid=1000,gid=1000,dmask=227,fmask=337,context=u:object_r:gts6lwifi_apnhlos_file:s0  wait
+# Signed remote processor firmware and the GPU zap shader (see Android.bp).
+# Owned by root, as on stock, for the kernel's firmware loader, which reads
+# as root (with system's, uid 1000, it took a permission override, X7)
+/dev/block/by-name/apnhlos                         /mnt/vendor/apnhlos  vfat   ro,shortname=lower,uid=0,gid=1000,dmask=227,fmask=337,context=u:object_r:gts6lwifi_apnhlos_file:s0     wait
 # The sensors' registry, read-only and without replaying the journal: never
 # written
 /dev/block/by-name/persist                         /mnt/vendor/persist  ext4   ro,nosuid,nodev,noatime,noload,context=u:object_r:gts6lwifi_persist_file:s0                             wait
@@ -32,5 +34,8 @@
 # (audioserver) can't read the rest. Named after the partition: stock's
 # /mnt/vendor/efs is another one, efs.
 /dev/block/by-name/sec_efs                         /mnt/vendor/sec_efs  ext4   ro,nosuid,nodev,noexec,noatime,noload,context=u:object_r:gts6lwifi_efs_file:s0                       wait,nofail
-/devices/platform/soc@0/8804000.mmc/mmc_host/mmc*  auto                 auto   defaults                                                                                               voldmanaged=sdcard1:auto
+# The microSD card. Adoptable, which is what makes Android show it to apps
+# when it is portable storage: without it, it was mounted for the system
+# only (X7)
+/devices/platform/soc@0/8804000.mmc/mmc_host/mmc*  auto                 auto   defaults                                                                                               voldmanaged=sdcard1:auto,encryptable=userdata
 /dev/block/zram0                                   none                 swap   defaults                                                                                               zramsize=50%
