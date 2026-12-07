@@ -1,0 +1,829 @@
+/*
+ * Copyright (C) 2026 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/*
+ * The sensors on the SLPI, for AOSP's sensors multi-HAL: a sub-HAL that
+ * talks to Qualcomm's sensor core (Ssc.h) as stock's HAL does, over QMI.
+ *
+ * The sensors the sensor core has are found at start (it waits for the
+ * accelerometer, which appears once the SLPI has read its registry), and each
+ * becomes an Android sensor: the standard ones as their Android types (see
+ * kStandard), which the framework uses as it does on any device (the
+ * accelerometer for rotating the screen, the light sensor for automatic
+ * brightness, significant motion for Doze, the rotation vectors and the
+ * magnetic field for the compass...), and the others, which have no Android
+ * type (stock's gestures and motion detectors), as vendor sensors that apps
+ * can find by name: "com.qti.sensor.<data type>", with the sensor core's
+ * values as they are.
+ */
+
+#define LOG_TAG "sensors-ssc"
+
+#include "SensorsSubHal.h"
+
+#include <errno.h>
+#include <inttypes.h>
+#include <poll.h>
+#include <sys/eventfd.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <cmath>
+
+#include <android-base/stringprintf.h>
+#include <log/log.h>
+
+#include "Protobuf.h"
+
+namespace gts6lwifi::sensors {
+
+using ::android::base::StringAppendF;
+using ::android::hardware::Void;
+using V1_0::MetaDataEventType;
+using V1_0::Result;
+using V1_0::SensorFlagBits;
+using V1_0::SensorStatus;
+using V2_1::SensorType;
+
+namespace {
+
+constexpr uint32_t kContinuous = static_cast<uint32_t>(SensorFlagBits::CONTINUOUS_MODE);
+constexpr uint32_t kOnChange = static_cast<uint32_t>(SensorFlagBits::ON_CHANGE_MODE);
+constexpr uint32_t kOneShot = static_cast<uint32_t>(SensorFlagBits::ONE_SHOT_MODE);
+constexpr uint32_t kSpecial = static_cast<uint32_t>(SensorFlagBits::SPECIAL_REPORTING_MODE);
+constexpr uint32_t kWakeUp = static_cast<uint32_t>(SensorFlagBits::WAKE_UP);
+constexpr uint32_t kModeMask = static_cast<uint32_t>(SensorFlagBits::MASK_REPORTING_MODE);
+// A vendor sensor's reporting mode: its stream's
+constexpr uint32_t kModeOfStream = UINT32_MAX;
+
+// How long to wait for the sensor core's service, then for its
+// accelerometer (the SLPI reads its registry from hexagonrpcd)
+constexpr int kServiceTimeoutMs = 5000;
+constexpr int kSensorsTimeoutMs = 15000;
+constexpr int kDiscoveryTimeoutMs = 1500;
+
+}  // namespace
+
+struct Mapping {
+    const char* data_type;
+    SensorType type;
+    const char* label;
+    Kind kind;
+    const char* calibration;  // the data type of its calibration, if any
+    uint32_t mode;
+    bool wakeup;
+};
+
+namespace {
+
+// The sensor core's data types that are Android's sensors. Where two data
+// types name one Android sensor (stock's names and Qualcomm's), the first
+// the sensor core has is used.
+const Mapping kStandard[] = {
+        {"accel", SensorType::ACCELEROMETER, "Accelerometer", Kind::kVec3, nullptr, kContinuous,
+         false},
+        {"gyro", SensorType::GYROSCOPE, "Gyroscope", Kind::kVec3Calibrated, "gyro_cal",
+         kContinuous, false},
+        {"gyro", SensorType::GYROSCOPE_UNCALIBRATED, "Gyroscope (uncalibrated)",
+         Kind::kVec3Uncalibrated, "gyro_cal", kContinuous, false},
+        {"mag", SensorType::MAGNETIC_FIELD, "Magnetometer", Kind::kVec3Calibrated, "mag_cal",
+         kContinuous, false},
+        {"mag", SensorType::MAGNETIC_FIELD_UNCALIBRATED, "Magnetometer (uncalibrated)",
+         Kind::kVec3Uncalibrated, "mag_cal", kContinuous, false},
+        {"ambient_light", SensorType::LIGHT, "Ambient light", Kind::kScalar, nullptr, kOnChange,
+         false},
+        {"proximity", SensorType::PROXIMITY, "Proximity", Kind::kProximity, nullptr, kOnChange,
+         true},
+        {"pressure", SensorType::PRESSURE, "Pressure", Kind::kScalar, nullptr, kContinuous, false},
+        {"humidity", SensorType::RELATIVE_HUMIDITY, "Humidity", Kind::kScalar, nullptr, kOnChange,
+         false},
+        {"ambient_temperature", SensorType::AMBIENT_TEMPERATURE, "Ambient temperature",
+         Kind::kScalar, nullptr, kOnChange, false},
+        {"gravity", SensorType::GRAVITY, "Gravity", Kind::kVec3, nullptr, kContinuous, false},
+        {"linear_acceleration", SensorType::LINEAR_ACCELERATION, "Linear acceleration",
+         Kind::kVec3, nullptr, kContinuous, false},
+        {"rotv", SensorType::ROTATION_VECTOR, "Rotation vector", Kind::kRotation, nullptr,
+         kContinuous, false},
+        {"game_rv", SensorType::GAME_ROTATION_VECTOR, "Game rotation vector", Kind::kRotation,
+         nullptr, kContinuous, false},
+        {"geomag_rv", SensorType::GEOMAGNETIC_ROTATION_VECTOR, "Geomagnetic rotation vector",
+         Kind::kRotation, nullptr, kContinuous, false},
+        {"sig_motion", SensorType::SIGNIFICANT_MOTION, "Significant motion", Kind::kTrigger,
+         nullptr, kOneShot, true},
+        {"smd", SensorType::SIGNIFICANT_MOTION, "Significant motion", Kind::kTrigger, nullptr,
+         kOneShot, true},
+        {"step_detect", SensorType::STEP_DETECTOR, "Step detector", Kind::kTrigger, nullptr,
+         kSpecial, false},
+        {"step_detector", SensorType::STEP_DETECTOR, "Step detector", Kind::kTrigger, nullptr,
+         kSpecial, false},
+        {"pedometer", SensorType::STEP_COUNTER, "Step counter", Kind::kStepCounter, nullptr,
+         kOnChange, false},
+        {"step_counter", SensorType::STEP_COUNTER, "Step counter", Kind::kStepCounter, nullptr,
+         kOnChange, false},
+        {"tilt", SensorType::TILT_DETECTOR, "Tilt detector", Kind::kTrigger, nullptr, kSpecial,
+         true},
+};
+
+// The others: Qualcomm's algorithms and sensors with no Android type, and
+// stock's (Samsung's sensors.ssc.so names them), as vendor sensors, of types
+// from SENSOR_TYPE_DEVICE_PRIVATE_BASE in this order. Data types the sensor
+// core doesn't have are left out.
+//
+// The device orientation (device_orient) stays a vendor sensor: Android's
+// type for it would replace the accelerometer for rotating the screen, and
+// its values' meaning isn't known.
+const char* const kVendor[] = {
+        // Qualcomm's
+        "accel_cal", "sensor_temperature", "rgb", "ultra_violet", "hall", "sar", "ppg",
+        "heart_rate", "thermopile", "amd", "rmd", "device_orient", "facing", "basic_gestures",
+        "multishake", "bring_to_ear", "fmv", "dpc", "cmc", "distance_bound", "tilt_to_wake",
+        "offbody_detect", "pedometer_wrist", "psmd", "motion_detect",
+        // Stock's
+        "auto_rotation", "light_cct", "flicker", "device_position", "pickup", "putdown", "flat",
+        "movement", "free_fall", "call_gesture", "pocket_mode", "led_cover_event",
+        "wireless_charging_detection", "sar_backoff_motion", "step_count_alert",
+        "any_motion_detector", "interrupt_gyro", "activity_tracker", "change_location_trigger",
+};
+
+std::vector<Mapping> AllMappings() {
+    std::vector<Mapping> mappings(std::begin(kStandard), std::end(kStandard));
+    int32_t type = static_cast<int32_t>(SensorType::DEVICE_PRIVATE_BASE);
+    for (const char* data_type : kVendor)
+        mappings.push_back({data_type, static_cast<SensorType>(type++), nullptr, Kind::kRaw,
+                            nullptr, kModeOfStream, false});
+    return mappings;
+}
+
+const std::vector<Mapping>& Mappings() {
+    static const std::vector<Mapping> mappings = AllMappings();
+    return mappings;
+}
+
+std::vector<std::string> DataTypes() {
+    std::vector<std::string> types;
+    auto add = [&](const char* type) {
+        if (type && std::find(types.begin(), types.end(), type) == types.end())
+            types.push_back(type);
+    };
+    for (const Mapping& m : Mappings()) {
+        add(m.data_type);
+        add(m.calibration);
+    }
+    return types;
+}
+
+const SscSensorInfo* FindInfo(const std::vector<SscSensorInfo>& found, const char* type) {
+    if (!type) return nullptr;
+    for (const SscSensorInfo& info : found)
+        if (info.data_type == type) return &info;
+    return nullptr;
+}
+
+bool IsOnChange(const Sensor& sensor) {
+    return (sensor.info.flags & kModeMask) == kOnChange;
+}
+
+bool IsOneShot(const Sensor& sensor) {
+    return (sensor.info.flags & kModeMask) == kOneShot;
+}
+
+SensorStatus ToStatus(int status) {
+    switch (status) {
+        case 0:
+            return SensorStatus::UNRELIABLE;
+        case 1:
+            return SensorStatus::ACCURACY_LOW;
+        case 2:
+            return SensorStatus::ACCURACY_MEDIUM;
+        default:
+            return SensorStatus::ACCURACY_HIGH;
+    }
+}
+
+int64_t MonotonicMs() {
+    timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec * 1000LL + ts.tv_nsec / 1000000;
+}
+
+// A standard physical sensor's configuration event (sns_std_sensor's,
+// { 1 sample rate (float), ... }), which algorithms' own messages may share
+// the ID of
+bool IsConfigEvent(const SscEvent& event) {
+    if (event.msg_id != kMsgConfigEvent) return false;
+    ProtoReader reader(event.payload);
+    ProtoField field;
+    while (reader.Next(&field))
+        if (field.number == 1) return field.type == WireType::kFixed32;
+    return false;
+}
+
+std::string Hex(std::string_view bytes, size_t max) {
+    std::string s;
+    for (size_t i = 0; i < bytes.size() && i < max; i++)
+        StringAppendF(&s, "%02x", static_cast<uint8_t>(bytes[i]));
+    if (bytes.size() > max) s += "...";
+    return s;
+}
+
+}  // namespace
+
+SensorsSubHal::SensorsSubHal() {
+    Discover();
+    if (sensors_.empty()) return;
+    wake_fd_ = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+    thread_ = std::thread(&SensorsSubHal::Loop, this);
+}
+
+SensorsSubHal::~SensorsSubHal() {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        stopping_ = true;
+    }
+    if (thread_.joinable()) {
+        Wake();
+        thread_.join();
+    }
+    if (wake_fd_ >= 0) close(wake_fd_);
+}
+
+void SensorsSubHal::Discover() {
+    if (!watcher_.Open() || !watcher_.WaitForService(&service_, kServiceTimeoutMs)) {
+        ALOGE("The sensor core's service (QRTR %u) isn't there: no sensors", kSscService);
+        return;
+    }
+    service_up_ = true;
+
+    const std::vector<std::string> types = DataTypes();
+    int64_t deadline = MonotonicMs() + kSensorsTimeoutMs;
+    std::vector<SscSensorInfo> found;
+    for (;;) {
+        // The service may have restarted meanwhile
+        SscService service;
+        while (watcher_.Read(&service) == SscServiceWatcher::Change::kUp) service_ = service;
+
+        found = DiscoverSensors(service_, types, kDiscoveryTimeoutMs);
+        if (FindInfo(found, "accel") || MonotonicMs() > deadline) break;
+        ALOGI("No accelerometer yet; waiting for the SLPI to read its registry");
+        sleep(1);
+    }
+    if (FindInfo(found, "accel")) {
+        // The algorithms register once the sensors they use have
+        sleep(1);
+        std::vector<SscSensorInfo> again = DiscoverSensors(service_, types, kDiscoveryTimeoutMs);
+        if (again.size() > found.size()) found = std::move(again);
+    } else {
+        ALOGE("The sensor core has no accelerometer: is hexagonrpcd serving the SLPI?");
+    }
+    BuildSensors(found);
+}
+
+void SensorsSubHal::BuildSensors(const std::vector<SscSensorInfo>& found) {
+    auto stream_for = [&](const SscSensorInfo* info) -> Stream* {
+        if (!info) return nullptr;
+        for (auto& stream : streams_)
+            if (stream->info.suid == info->suid) return stream.get();
+        streams_.push_back(std::make_unique<Stream>());
+        streams_.back()->info = *info;
+        return streams_.back().get();
+    };
+    const SscSensorInfo* accel = FindInfo(found, "accel");
+
+    std::set<SensorType> types;
+    for (const Mapping& m : Mappings()) {
+        const SscSensorInfo* info = FindInfo(found, m.data_type);
+        if (!info || types.count(m.type)) continue;
+        const SscSensorInfo* cal = FindInfo(found, m.calibration);
+        if (m.kind == Kind::kVec3Uncalibrated && !cal) continue;
+        if (!info->available) ALOGW("%s: the sensor core says it isn't available", m.data_type);
+        types.insert(m.type);
+
+        auto sensor = std::make_unique<Sensor>();
+        sensor->mapping = &m;
+        sensor->stream = stream_for(info);
+        sensor->calibration = stream_for(cal);
+
+        uint32_t mode = m.mode;
+        bool wakeup = m.wakeup;
+        if (mode == kModeOfStream) {
+            mode = info->stream_type == kStreamContinuous ? kContinuous
+                   : info->stream_type == kStreamOnChange ? kOnChange
+                                                          : kOneShot;
+            // Android's one-shot sensors wake the processor
+            wakeup = mode == kOneShot;
+        }
+
+        // Rates: the sensor's own, or (an algorithm that doesn't say) the
+        // accelerometer's, which it runs from
+        std::vector<float> rates = info->rates;
+        bool streams = info->stream_type == kStreamContinuous || mode == kContinuous;
+        if (rates.empty() && accel && streams) rates = accel->rates;
+        if (rates.empty() && streams) rates = {1.0f, 50.0f};
+        if (!rates.empty()) {
+            sensor->min_rate = *std::min_element(rates.begin(), rates.end());
+            sensor->max_rate = *std::max_element(rates.begin(), rates.end());
+        }
+
+        float max_range = 0;
+        if (info->has_selected_range)
+            max_range = std::max(std::fabs(info->selected_range.first),
+                                 std::fabs(info->selected_range.second));
+        else
+            for (const auto& [min, max] : info->ranges)
+                max_range = std::max({max_range, std::fabs(min), std::fabs(max)});
+        if (max_range <= 0) {
+            switch (m.kind) {
+                case Kind::kVec3:  // gravity and linear acceleration: the accelerometer's
+                    max_range = 4 * 9.80665f;
+                    if (accel && accel->has_selected_range)
+                        max_range = std::fabs(accel->selected_range.second);
+                    break;
+                case Kind::kProximity:
+                    max_range = 5;
+                    break;
+                case Kind::kStepCounter:
+                    max_range = 1e9f;
+                    break;
+                default:
+                    max_range = 1;
+            }
+        }
+        float resolution = info->selected_resolution > 0  ? info->selected_resolution
+                           : !info->resolutions.empty() ? info->resolutions.front()
+                                                         : 0;
+        if (resolution <= 0) {
+            resolution = m.kind == Kind::kRotation ? 1e-6f
+                         : m.kind == Kind::kTrigger || m.kind == Kind::kStepCounter ||
+                                           m.kind == Kind::kProximity
+                                 ? 1.0f
+                                 : 0.01f;
+        }
+
+        V2_1::SensorInfo& si = sensor->info;
+        si.sensorHandle = static_cast<int32_t>(sensors_.size() + 1);
+        std::string name = info->name.empty() ? m.data_type : info->name;
+        if (m.label)
+            name += std::string(" ") + m.label;
+        else if (name != m.data_type)
+            name += std::string(" (") + m.data_type + ")";
+        si.name = name;
+        si.vendor = info->vendor.empty() ? "Qualcomm" : info->vendor;
+        si.version = static_cast<int32_t>(std::clamp<int64_t>(info->version, 1, INT32_MAX));
+        si.type = m.type;
+        si.typeAsString = m.kind == Kind::kRaw ? std::string("com.qti.sensor.") + m.data_type : "";
+        si.maxRange = max_range;
+        si.resolution = resolution;
+        float current_ua = info->active_current_ua + (cal ? cal->active_current_ua : 0);
+        si.power = current_ua > 0 ? current_ua / 1000 : 0.1f;
+        switch (mode) {
+            case kContinuous:
+                si.minDelay = static_cast<int32_t>(1e6f / sensor->max_rate);
+                si.maxDelay = static_cast<int32_t>(1e6f / sensor->min_rate);
+                break;
+            case kOnChange:
+                si.minDelay = sensor->max_rate > 0 ? static_cast<int32_t>(1e6f / sensor->max_rate)
+                                                   : 0;
+                si.maxDelay = sensor->min_rate > 0 ? static_cast<int32_t>(1e6f / sensor->min_rate)
+                                                   : 0;
+                break;
+            case kOneShot:
+                si.minDelay = -1;
+                si.maxDelay = 0;
+                break;
+            default:
+                si.minDelay = 0;
+                si.maxDelay = 0;
+        }
+        // Each sample is sent as it comes; the HAL batches nothing
+        si.fifoReservedEventCount = 0;
+        si.fifoMaxEventCount = 0;
+        si.requiredPermission = "";
+        si.flags = mode | (wakeup ? kWakeUp : 0);
+        sensor->rate = sensor->min_rate;
+
+        ALOGI("Sensor %d: %s, type %d (%s)%s", si.sensorHandle, si.name.c_str(),
+              static_cast<int>(si.type), m.data_type, cal ? ", calibrated" : "");
+        sensors_.push_back(std::move(sensor));
+    }
+    ALOGI("%zu Android sensors from %zu of the sensor core's", sensors_.size(), found.size());
+}
+
+Sensor* SensorsSubHal::FindSensor(int32_t handle) {
+    if (handle < 1 || handle > static_cast<int32_t>(sensors_.size())) return nullptr;
+    return sensors_[handle - 1].get();
+}
+
+// Starts, changes or stops a stream for what its Android sensors need: the
+// highest rate they ask for
+void SensorsSubHal::UpdateStreamLocked(Stream* stream) {
+    bool wanted = false;
+    float rate = 0;
+    for (const auto& sensor : sensors_) {
+        if (!sensor->enabled || (sensor->stream != stream && sensor->calibration != stream))
+            continue;
+        wanted = true;
+        if (sensor->stream == stream) rate = std::max(rate, sensor->rate);
+    }
+    if (!service_up_) {
+        stream->active = false;
+        return;
+    }
+    if (!wanted) {
+        if (stream->active && stream->client)
+            stream->client->Send(stream->info.suid, kMsgDisableRequest);
+        stream->active = false;
+        return;
+    }
+    if (stream->info.stream_type == kStreamContinuous) {
+        // A calibration runs at its slowest
+        const auto& rates = stream->info.rates;
+        if (rate <= 0) rate = rates.empty() ? 1.0f : *std::min_element(rates.begin(), rates.end());
+    } else {
+        rate = 0;
+    }
+    if (stream->active && rate == stream->rate) return;
+
+    if (!stream->client) {
+        stream->client = std::make_unique<SscClient>(service_);
+        if (!stream->client->Open()) {
+            stream->client.reset();
+            return;
+        }
+        Wake();  // for the loop to poll it
+    }
+    std::string request;
+    uint32_t msg_id = kMsgOnChangeRequest;
+    if (stream->info.stream_type == kStreamContinuous) {
+        request = ProtoWriter().Float(1, rate).data();
+        msg_id = kMsgStreamRequest;
+    }
+    if (!stream->client->Send(stream->info.suid, msg_id, request)) return;
+    ALOGI("%s: streaming%s", stream->info.data_type.c_str(),
+          rate > 0 ? android::base::StringPrintf(" at %g Hz", rate).c_str() : " its changes");
+    stream->active = true;
+    stream->rate = rate;
+}
+
+Return<void> SensorsSubHal::getSensorsList_2_1(V2_1::ISensors::getSensorsList_2_1_cb _hidl_cb) {
+    std::vector<V2_1::SensorInfo> list;
+    for (const auto& sensor : sensors_) list.push_back(sensor->info);
+    _hidl_cb(list);
+    return Void();
+}
+
+Return<Result> SensorsSubHal::setOperationMode(V1_0::OperationMode mode) {
+    // No data injection: the sensor core's data can't be replaced
+    return mode == V1_0::OperationMode::NORMAL ? Result::OK : Result::BAD_VALUE;
+}
+
+Return<Result> SensorsSubHal::activate(int32_t sensorHandle, bool enabled) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    Sensor* sensor = FindSensor(sensorHandle);
+    if (!sensor) return Result::BAD_VALUE;
+    if (sensor->enabled == enabled) return Result::OK;
+    sensor->enabled = enabled;
+    if (enabled) {
+        // Sensors that report changes report their state when activated
+        sensor->has_last = false;
+        sensor->steps_base = sensor->steps;
+    }
+    UpdateStreamLocked(sensor->stream);
+    if (sensor->calibration) UpdateStreamLocked(sensor->calibration);
+    return Result::OK;
+}
+
+Return<Result> SensorsSubHal::batch(int32_t sensorHandle, int64_t samplingPeriodNs,
+                                    int64_t /* maxReportLatencyNs */) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    Sensor* sensor = FindSensor(sensorHandle);
+    if (!sensor) return Result::BAD_VALUE;
+    if (sensor->max_rate > 0) {
+        float rate = samplingPeriodNs > 0 ? 1e9f / static_cast<float>(samplingPeriodNs)
+                                          : sensor->max_rate;
+        sensor->rate = std::clamp(rate, sensor->min_rate, sensor->max_rate);
+    }
+    if (sensor->enabled) UpdateStreamLocked(sensor->stream);
+    return Result::OK;
+}
+
+Return<Result> SensorsSubHal::flush(int32_t sensorHandle) {
+    sp<IHalProxyCallback> callback;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        Sensor* sensor = FindSensor(sensorHandle);
+        if (!sensor || IsOneShot(*sensor)) return Result::BAD_VALUE;
+        callback = callback_;
+    }
+    // Nothing is batched: the flush is complete
+    if (callback) {
+        V2_1::Event event = {};
+        event.sensorHandle = sensorHandle;
+        event.sensorType = SensorType::META_DATA;
+        event.u.meta.what = MetaDataEventType::META_DATA_FLUSH_COMPLETE;
+        callback->postEvents({event}, callback->createScopedWakelock(false));
+    }
+    return Result::OK;
+}
+
+Return<Result> SensorsSubHal::injectSensorData_2_1(const V2_1::Event& event) {
+    // The framework's additional information (the screen's state...) is of
+    // no use to the sensor core
+    return event.sensorType == SensorType::ADDITIONAL_INFO ? Result::OK
+                                                           : Result::INVALID_OPERATION;
+}
+
+Return<void> SensorsSubHal::registerDirectChannel(
+        const V1_0::SharedMemInfo& /* mem */, V2_0::ISensors::registerDirectChannel_cb _hidl_cb) {
+    _hidl_cb(Result::INVALID_OPERATION, -1);
+    return Void();
+}
+
+Return<Result> SensorsSubHal::unregisterDirectChannel(int32_t /* channelHandle */) {
+    return Result::INVALID_OPERATION;
+}
+
+Return<void> SensorsSubHal::configDirectReport(int32_t /* sensorHandle */,
+                                               int32_t /* channelHandle */,
+                                               V1_0::RateLevel /* rate */,
+                                               V2_0::ISensors::configDirectReport_cb _hidl_cb) {
+    _hidl_cb(Result::INVALID_OPERATION, 0);
+    return Void();
+}
+
+Return<Result> SensorsSubHal::initialize(const sp<IHalProxyCallback>& halProxyCallback) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    callback_ = halProxyCallback;
+    // The framework (re)started: nothing is active
+    for (auto& sensor : sensors_) sensor->enabled = false;
+    for (auto& stream : streams_) UpdateStreamLocked(stream.get());
+    return Result::OK;
+}
+
+Return<void> SensorsSubHal::debug(const hidl_handle& fd, const hidl_vec<hidl_string>& /* args */) {
+    if (fd.getNativeHandle() == nullptr || fd->numFds < 1) return Void();
+    int out = fd->data[0];
+    std::lock_guard<std::mutex> lock(mutex_);
+    dprintf(out, "Sensor core service: %s (QRTR %u:%u)\n", service_up_ ? "up" : "down",
+            service_.node, service_.port);
+    dprintf(out, "Sensor core sensors:\n");
+    for (const auto& stream : streams_) {
+        dprintf(out, "  %s\n", stream->info.ToString().c_str());
+        if (stream->active)
+            dprintf(out, "    streaming%s\n",
+                    stream->rate > 0
+                            ? android::base::StringPrintf(" at %g Hz", stream->rate).c_str()
+                            : " its changes");
+        if (stream->bias_status >= 0)
+            dprintf(out, "    bias %g %g %g, accuracy %d\n", stream->bias[0], stream->bias[1],
+                    stream->bias[2], stream->bias_status);
+    }
+    dprintf(out, "Android sensors:\n");
+    for (const auto& sensor : sensors_) {
+        const V2_1::SensorInfo& si = sensor->info;
+        dprintf(out, "  %d %s: type %d%s%s, range %g, resolution %g, %g mA, delay %d..%d us%s",
+                si.sensorHandle, si.name.c_str(), static_cast<int>(si.type),
+                si.typeAsString.empty() ? "" : " ", si.typeAsString.c_str(), si.maxRange,
+                si.resolution, si.power, si.minDelay, si.maxDelay,
+                (si.flags & kWakeUp) ? ", wake-up" : "");
+        dprintf(out, ", %s, %" PRIu64 " events", sensor->enabled ? "enabled" : "disabled",
+                sensor->events);
+        if (sensor->enabled && sensor->rate > 0) dprintf(out, ", %g Hz", sensor->rate);
+        dprintf(out, "\n");
+    }
+    return Void();
+}
+
+void SensorsSubHal::Wake() {
+    uint64_t one = 1;
+    if (wake_fd_ >= 0) (void)!write(wake_fd_, &one, sizeof(one));
+}
+
+void SensorsSubHal::Loop() {
+    for (;;) {
+        std::vector<pollfd> fds = {{wake_fd_, POLLIN, 0}, {watcher_.fd(), POLLIN, 0}};
+        std::vector<Stream*> polled;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (stopping_) return;
+            for (auto& stream : streams_) {
+                if (!stream->client) continue;
+                fds.push_back({stream->client->fd(), POLLIN, 0});
+                polled.push_back(stream.get());
+            }
+        }
+        if (poll(fds.data(), fds.size(), -1) < 0) {
+            if (errno != EINTR) {
+                ALOGE("poll: %s", strerror(errno));
+                sleep(1);
+            }
+            continue;
+        }
+        if (fds[0].revents) {
+            uint64_t count;
+            (void)!read(wake_fd_, &count, sizeof(count));
+        }
+
+        Events events;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (stopping_) return;
+            if (fds[1].revents) {
+                SscService service;
+                switch (watcher_.Read(&service)) {
+                    case SscServiceWatcher::Change::kDown:
+                        // The SLPI restarted: its clients are gone
+                        service_up_ = false;
+                        for (auto& stream : streams_) {
+                            stream->client.reset();
+                            stream->active = false;
+                        }
+                        polled.clear();
+                        break;
+                    case SscServiceWatcher::Change::kUp:
+                        // It's back: stream again what was streaming
+                        service_ = service;
+                        service_up_ = true;
+                        for (auto& stream : streams_) {
+                            stream->client.reset();
+                            stream->active = false;
+                        }
+                        polled.clear();
+                        for (auto& stream : streams_) UpdateStreamLocked(stream.get());
+                        break;
+                    default:
+                        break;
+                }
+            }
+            for (size_t i = 0; i < polled.size(); i++) {
+                Stream* stream = polled[i];
+                if (!fds[i + 2].revents || !stream->client) continue;
+                if (!stream->client->Receive([&](const Suid& suid, const SscEvent& event) {
+                        if (suid == stream->info.suid) HandleEventLocked(stream, event, &events);
+                    })) {
+                    // Opened again when next needed
+                    stream->client.reset();
+                    stream->active = false;
+                }
+            }
+        }
+        Post(&events);
+    }
+}
+
+void SensorsSubHal::HandleEventLocked(Stream* stream, const SscEvent& event, Events* out) {
+    if (stream->logged_msg_ids.insert(event.msg_id).second)
+        ALOGI("%s: first event %u: %s", stream->info.data_type.c_str(), event.msg_id,
+              Hex(event.payload, 48).c_str());
+
+    switch (event.msg_id) {
+        case kMsgAttributesEvent:
+        case kMsgFlushEvent:
+            return;
+        case kMsgErrorEvent:
+            ALOGW("%s: error from the sensor core: %s", stream->info.data_type.c_str(),
+                  Hex(event.payload, 48).c_str());
+            return;
+    }
+    if (IsConfigEvent(event)) return;
+
+    SscSample sample = DecodeSample(event.payload);
+
+    // A calibration: its bias, { 1 (repeated) bias, ..., 4 accuracy }, or
+    // a standard event's values
+    bool is_calibration = false;
+    for (const auto& sensor : sensors_)
+        if (sensor->calibration == stream) is_calibration = true;
+    if (is_calibration) {
+        const std::vector<float>* bias = sample.Field(1);
+        if (bias && bias->size() >= 3) std::copy_n(bias->begin(), 3, stream->bias.begin());
+        const std::vector<float>* status =
+                sample.Field(event.msg_id == kMsgSensorEvent ? 2 : 4);
+        stream->bias_status = status && !status->empty() ? static_cast<int>((*status)[0]) : 3;
+    }
+
+    for (const auto& sensor : sensors_)
+        if (sensor->enabled && sensor->stream == stream)
+            MakeEventLocked(sensor.get(), event, sample, out);
+}
+
+void SensorsSubHal::MakeEventLocked(Sensor* sensor, const SscEvent& event, const SscSample& sample,
+                                    Events* out) {
+    V2_1::Event e = {};
+    e.sensorHandle = sensor->info.sensorHandle;
+    e.sensorType = sensor->info.type;
+    int64_t now = BoottimeNs();
+    e.timestamp = std::min(SscTimestampToBoottimeNs(event.timestamp), now);
+
+    // The values: a standard event's { 1 (repeated) values, 2 accuracy };
+    // others' all in order
+    const std::vector<float>* field = sample.Field(1);
+    const std::vector<float>& values =
+            event.msg_id == kMsgSensorEvent && field ? *field : sample.all;
+    const std::vector<float>* status_field =
+            event.msg_id == kMsgSensorEvent ? sample.Field(2) : nullptr;
+    int status = status_field && !status_field->empty() ? static_cast<int>((*status_field)[0])
+                                                        : 3;
+    auto value = [&](size_t i) { return i < values.size() ? values[i] : 0.0f; };
+
+    const Stream* cal = sensor->calibration;
+    switch (sensor->mapping->kind) {
+        case Kind::kVec3:
+            e.u.vec3.x = value(0);
+            e.u.vec3.y = value(1);
+            e.u.vec3.z = value(2);
+            e.u.vec3.status = ToStatus(status);
+            break;
+        case Kind::kVec3Calibrated:
+            e.u.vec3.x = value(0) - (cal ? cal->bias[0] : 0);
+            e.u.vec3.y = value(1) - (cal ? cal->bias[1] : 0);
+            e.u.vec3.z = value(2) - (cal ? cal->bias[2] : 0);
+            e.u.vec3.status = ToStatus(cal && cal->bias_status >= 0 ? cal->bias_status : status);
+            break;
+        case Kind::kVec3Uncalibrated:
+            e.u.uncal.x = value(0);
+            e.u.uncal.y = value(1);
+            e.u.uncal.z = value(2);
+            e.u.uncal.x_bias = cal ? cal->bias[0] : 0;
+            e.u.uncal.y_bias = cal ? cal->bias[1] : 0;
+            e.u.uncal.z_bias = cal ? cal->bias[2] : 0;
+            break;
+        case Kind::kScalar:
+            e.u.scalar = value(0);
+            break;
+        case Kind::kProximity:
+            // Near (1) at 0 cm, far (0) at the sensor's range
+            e.u.scalar = value(0) >= 0.5f ? 0.0f : sensor->info.maxRange;
+            break;
+        case Kind::kRotation:
+            for (size_t i = 0; i < 4; i++) e.u.data[i] = value(i);
+            // The heading's accuracy, in radians: unknown (-1) if not given
+            if (sensor->info.type != SensorType::GAME_ROTATION_VECTOR)
+                e.u.data[4] = values.size() > 4 ? values[4] : -1.0f;
+            break;
+        case Kind::kTrigger:
+            e.u.scalar = 1.0f;
+            break;
+        case Kind::kStepCounter:
+            // The sensor core counts from the request
+            sensor->steps = sensor->steps_base + static_cast<uint64_t>(std::max(0.0f, value(0)));
+            e.u.stepCount = sensor->steps;
+            break;
+        case Kind::kRaw:
+            for (size_t i = 0; i < values.size() && i < 16; i++) e.u.data[i] = values[i];
+            break;
+    }
+
+    if (IsOnChange(*sensor)) {
+        std::array<float, 16> current;
+        for (size_t i = 0; i < current.size(); i++) current[i] = e.u.data[i];
+        if (sensor->has_last && current == sensor->last) return;
+        sensor->has_last = true;
+        sensor->last = current;
+    }
+    sensor->events++;
+    if (sensor->info.flags & kWakeUp)
+        out->wakeup.push_back(e);
+    else
+        out->normal.push_back(e);
+
+    if (IsOneShot(*sensor)) {
+        // Fired: a one-shot sensor deactivates itself
+        sensor->enabled = false;
+        UpdateStreamLocked(sensor->stream);
+    }
+}
+
+void SensorsSubHal::Post(Events* events) {
+    sp<IHalProxyCallback> callback;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        callback = callback_;
+    }
+    if (!callback) return;
+    if (!events->normal.empty())
+        callback->postEvents(events->normal, callback->createScopedWakelock(false));
+    if (!events->wakeup.empty())
+        callback->postEvents(events->wakeup, callback->createScopedWakelock(true));
+}
+
+}  // namespace gts6lwifi::sensors
+
+::android::hardware::sensors::V2_1::implementation::ISensorsSubHal* sensorsHalGetSubHal_2_1(
+        uint32_t* version) {
+    static gts6lwifi::sensors::SensorsSubHal subHal;
+    *version = SUB_HAL_2_1_VERSION;
+    return &subHal;
+}

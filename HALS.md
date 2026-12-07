@@ -30,7 +30,7 @@ device uses AOSP's, on the mainline drivers.
 | `android.hardware.cas@1.2` | | `android.hardware.cas`: AOSP's |
 | `android.hardware.media.omx@1.0`, `samsung.software.media.c2@1.0` | Venus's downstream driver | `android.hardware.media.c2`: AOSP's software codecs |
 | `vendor.samsung.hardware.camera.provider@4.0`, `vendor.qti.hardware.camera.device@1.0` | The downstream camera drivers | None yet |
-| `android.hardware.sensors@2.0` (multi-HAL) | The SLPI's sensor core, through Qualcomm's sscrpcd | None yet |
+| `android.hardware.sensors@2.0` (multi-HAL) | The SLPI's sensor core, through Qualcomm's sscrpcd | `android.hardware.sensors`: AOSP's multi-HAL, with this device's sub-HAL ([`sensors/hal`](sensors/hal)), a QMI client of the sensor core, which hexagonrpcd serves its files ([`sensors`](sensors)): Android's standard sensors, and the sensor core's others as vendor sensors |
 | `android.hardware.contexthub@1.0` | The SLPI's CHRE | None |
 | `android.hardware.gnss@2.1` (Qualcomm's), `vendor.samsung.hardware.gnss@2.0` | The modem's location engine, through Qualcomm's location stack | None yet |
 | `android.hardware.vibrator` (AIDL, sysfs), `vendor.samsung.hardware.vibrator@2.2` | The downstream motor driver (msm_vibrator: a coin motor on a regulator) | `android.hardware.vibrator`: this device's ([`vibrator`](vibrator)), over mainline's regulator-haptic input device |

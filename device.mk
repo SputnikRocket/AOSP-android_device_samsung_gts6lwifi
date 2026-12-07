@@ -275,6 +275,22 @@ PRODUCT_PACKAGES += \
     gts6lwifi_hexagonrpcd_soc_id \
     gts6lwifi_hexagonrpcd_ssc_core
 
+# The sensors HAL: AOSP's multi-HAL, with this device's sub-HAL for the
+# sensor core (sensors/hal), which hals.conf lists
+PRODUCT_PACKAGES += \
+    android.hardware.sensors-service.multihal \
+    sensors.ssc.gts6lwifi \
+    sensors.ssc.gts6lwifi.hals.conf
+
+# The sensors stock declares (as LineageOS's tree for the LTE model does)
+PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.sensor.accelerometer.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.accelerometer.xml \
+    frameworks/native/data/etc/android.hardware.sensor.compass.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.compass.xml \
+    frameworks/native/data/etc/android.hardware.sensor.gyroscope.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.gyroscope.xml \
+    frameworks/native/data/etc/android.hardware.sensor.light.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.light.xml \
+    frameworks/native/data/etc/android.hardware.sensor.stepcounter.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.stepcounter.xml \
+    frameworks/native/data/etc/android.hardware.sensor.stepdetector.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.stepdetector.xml
+
 PRODUCT_PACKAGES_DEBUG += \
     qrtr-lookup
 
