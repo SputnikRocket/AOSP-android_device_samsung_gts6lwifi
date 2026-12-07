@@ -774,6 +774,36 @@ void SensorsSubHal::HandleEventLocked(Stream* stream, const SscEvent& event, Eve
             MakeEventLocked(sensor.get(), event, sample, out);
 }
 
+namespace {
+
+// The sensor core reports motion in stock's frame, whose display is the
+// panel's native portrait one, which stock's SurfaceFlinger turns by 270
+// degrees (LineageOS's ro.surface_flinger.primary_display_orientation).
+// Here the panel's native landscape is Android's natural orientation, and
+// its frame Android's: x to the right and y up, the camera on top. In the
+// sensor core's frame x points up and y left (X8, rotating the tablet), so
+// Android's x is the core's -y and its y the core's x: a quarter turn
+// about z.
+void ToAndroidFrame(float* x, float* y) {
+    float core_x = *x;
+    *x = -*y;
+    *y = core_x;
+}
+
+// A rotation vector's quaternion (x, y, z, w), from the core's device frame
+// to Android's: q * (a quarter turn back about z), as Android's coordinates
+// are the core's turned a quarter forward
+void ToAndroidFrame(float* q) {
+    constexpr float k = static_cast<float>(M_SQRT1_2);
+    float x = q[0], y = q[1], z = q[2], w = q[3];
+    q[0] = k * (x - y);
+    q[1] = k * (x + y);
+    q[2] = k * (z - w);
+    q[3] = k * (w + z);
+}
+
+}  // namespace
+
 void SensorsSubHal::MakeEventLocked(Sensor* sensor, const SscEvent& event, const SscSample& sample,
                                     Events* out) {
     V2_1::Event e = {};
@@ -799,12 +829,14 @@ void SensorsSubHal::MakeEventLocked(Sensor* sensor, const SscEvent& event, const
             e.u.vec3.x = value(0);
             e.u.vec3.y = value(1);
             e.u.vec3.z = value(2);
+            ToAndroidFrame(&e.u.vec3.x, &e.u.vec3.y);
             e.u.vec3.status = ToStatus(status);
             break;
         case Kind::kVec3Calibrated:
             e.u.vec3.x = value(0) - (cal ? cal->bias[0] : 0);
             e.u.vec3.y = value(1) - (cal ? cal->bias[1] : 0);
             e.u.vec3.z = value(2) - (cal ? cal->bias[2] : 0);
+            ToAndroidFrame(&e.u.vec3.x, &e.u.vec3.y);
             e.u.vec3.status = ToStatus(cal && cal->bias_status >= 0 ? cal->bias_status : status);
             break;
         case Kind::kVec3Uncalibrated:
@@ -814,6 +846,8 @@ void SensorsSubHal::MakeEventLocked(Sensor* sensor, const SscEvent& event, const
             e.u.uncal.x_bias = cal ? cal->bias[0] : 0;
             e.u.uncal.y_bias = cal ? cal->bias[1] : 0;
             e.u.uncal.z_bias = cal ? cal->bias[2] : 0;
+            ToAndroidFrame(&e.u.uncal.x, &e.u.uncal.y);
+            ToAndroidFrame(&e.u.uncal.x_bias, &e.u.uncal.y_bias);
             break;
         case Kind::kScalar:
             e.u.scalar = value(0);
@@ -824,6 +858,7 @@ void SensorsSubHal::MakeEventLocked(Sensor* sensor, const SscEvent& event, const
             break;
         case Kind::kRotation:
             for (size_t i = 0; i < 4; i++) e.u.data[i] = value(i);
+            ToAndroidFrame(&e.u.data[0]);
             // The heading's accuracy, in radians: unknown (-1) if not given
             if (sensor->info.type != SensorType::GAME_ROTATION_VECTOR)
                 e.u.data[4] = values.size() > 4 ? values[4] : -1.0f;
