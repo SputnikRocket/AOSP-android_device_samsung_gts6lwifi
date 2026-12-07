@@ -18,12 +18,19 @@
  * The tablet's vibrator is a coin motor (an eccentric rotating mass) that
  * PM8150L's LDO7 powers, at 3.3 V as on stock: it is on or off, at one
  * strength. The kernel's regulator-haptic driver turns the regulator on for
- * a rumble effect. Effects are short pulses, long enough for the motor to
- * spin up, and shorter for lighter effects.
+ * a rumble effect.
+ *
+ * The effects are stock's: Samsung's vibrator HAL
+ * (vendor.samsung.hardware.vibrator@2.2-service) drives this motor (COINDC,
+ * its "on" method) with fixed pulses, whatever the strength asked: a click,
+ * a tick and a heavy click are the motor on for 7 ms, reported as 17 ms
+ * long; a double click is 10 ms on, 70 ms off and 15 ms on, reported as
+ * 105 ms. Thud and pop it doesn't support. on() runs the motor for the time
+ * asked, as stock's does.
  *
  * Amplitude is played as length, for short vibrations: the motor stops once
  * it has run as long as the asked amplitudes, over the time, add up to
- * (but runs for the shortest felt pulse at least). SystemUI's volume steps,
+ * (but runs for stock's shortest pulse at least). SystemUI's volume steps,
  * for one, are 60 ms of 4 to 20 % amplitude: at full strength throughout
  * they were too strong (X5). Longer vibrations, such as ringtones and
  * alarms, keep their length, and their rhythm.
@@ -52,17 +59,18 @@ namespace {
 using std::chrono::milliseconds;
 using std::chrono::steady_clock;
 
-// The shortest the motor is on for: X4's key taps, clicks of 20 to 30 ms,
-// were barely felt, as the coin motor takes about that long to spin up
-constexpr int32_t kMinPulseMs = 35;
+// Stock's effects, from its HAL: the motor's on times, and the lengths it
+// reports, which the pauses after the pulses here make up
+constexpr int32_t kClickMs = 7;  // a click, a tick and a heavy click alike
+constexpr int32_t kClickLengthMs = 17;
+constexpr int32_t kDoubleClickFirstMs = 10;
+constexpr int32_t kDoubleClickPauseMs = 70;
+constexpr int32_t kDoubleClickSecondMs = 15;
+constexpr int32_t kDoubleClickLengthMs = 105;
 
-// The effects, at full strength. X5's key taps, clicks of 42 ms (medium
-// strength), were still a little weak; X6's tick, 35 ms at medium
-// strength, wasn't felt at all
-constexpr int32_t kTickMs = 55;
-constexpr int32_t kClickMs = 60;
-constexpr int32_t kHeavyClickMs = 80;
-constexpr int32_t kDoubleClickPauseMs = 100;
+// The shortest the motor is on for, when amplitude is played as length:
+// stock's shortest pulse
+constexpr int32_t kMinPulseMs = kClickMs;
 
 // The longest vibration whose amplitude is played as length
 constexpr int32_t kScaledMaxMs = 150;
@@ -106,19 +114,6 @@ struct DirCloser {
     }
     LOG(ERROR) << "No vibrator: no input device with a rumble effect";
     return {};
-}
-
-// An effect's length, for its strength
-int32_t effectMs(int32_t ms, EffectStrength strength) {
-    switch (strength) {
-        case EffectStrength::LIGHT:
-            return std::max(ms * 7 / 10, kMinPulseMs);
-        case EffectStrength::MEDIUM:
-            return std::max(ms * 85 / 100, kMinPulseMs);
-        case EffectStrength::STRONG:
-        default:
-            return ms;
-    }
 }
 
 ndk::ScopedAStatus unsupported() {
@@ -299,27 +294,25 @@ ndk::ScopedAStatus Vibrator::off() {
 ndk::ScopedAStatus Vibrator::on(int32_t timeoutMs,
                                 const std::shared_ptr<IVibratorCallback>& callback) {
     if (timeoutMs <= 0) return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
-    return play({{std::max(timeoutMs, kMinPulseMs), 0}}, true, callback);
+    return play({{timeoutMs, 0}}, true, callback);
 }
 
-ndk::ScopedAStatus Vibrator::perform(Effect effect, EffectStrength strength,
+// Stock's, at any strength (see the top)
+ndk::ScopedAStatus Vibrator::perform(Effect effect, EffectStrength,
                                      const std::shared_ptr<IVibratorCallback>& callback,
                                      int32_t* _aidl_return) {
-    const int32_t clickMs = effectMs(kClickMs, strength);
     std::vector<Pulse> pulses;
 
     switch (effect) {
         case Effect::TICK:
-            pulses = {{effectMs(kTickMs, strength), 0}};
-            break;
         case Effect::CLICK:
-            pulses = {{clickMs, 0}};
-            break;
         case Effect::HEAVY_CLICK:
-            pulses = {{effectMs(kHeavyClickMs, strength), 0}};
+            pulses = {{kClickMs, kClickLengthMs - kClickMs}};
             break;
         case Effect::DOUBLE_CLICK:
-            pulses = {{clickMs, kDoubleClickPauseMs}, {clickMs, 0}};
+            pulses = {{kDoubleClickFirstMs, kDoubleClickPauseMs},
+                      {kDoubleClickSecondMs, kDoubleClickLengthMs - kDoubleClickFirstMs -
+                                                     kDoubleClickPauseMs - kDoubleClickSecondMs}};
             break;
         default:
             return unsupported();
