@@ -5,7 +5,7 @@ sensors' configuration and registry. It is linux-msm's
 [hexagonrpc](https://github.com/linux-msm/hexagonrpc), at commit
 `da7a3742ab8d5273a281b70ee11f16fb2cb6a690`: the library (`libhexagonrpc/`,
 `include/`) and the daemon (`hexagonrpcd/`), under its license (`COPYING`,
-GPL-3.0-or-later), with two changes to the daemon:
+GPL-3.0-or-later), with these changes to the daemon:
 
 * `listener.c`: a request it can't serve gets its error as the answer, and
   the listener waits for the next one, as Qualcomm's library does, instead
@@ -15,7 +15,12 @@ GPL-3.0-or-later), with two changes to the daemon:
   `/mnt/vendor/persist/sensors/registry/sns_reg_version` (`sensors/sns_reg_version`
   in the `-R` directory), and Samsung's `/sys/class/sensors/ssc_core`
   (`ssc_core/`), both of which Samsung's `sns_reg_config` names. Without the
-  version, the SLPI generated the registry again (X6).
+  version, the SLPI generated the registry again (X6). The `-R` directory's
+  `/sys/devices/soc0` is `soc0/` (upstream's `socinfo/`): X6's tree had a
+  link there, which a build tree from then still has.
+* `apps_std.c`: attempts to open a file for writing, which the daemon
+  refuses, are logged 20 times, then no more. The SLPI tried about 1500
+  times in a row when it generated its registry again (X7).
 
 Upstream's Android.bp files list sources it renamed or removed long ago
 (`context.c`, `fastrpc.c`, `interfaces.c`, `aee_error.c`), so a checkout of

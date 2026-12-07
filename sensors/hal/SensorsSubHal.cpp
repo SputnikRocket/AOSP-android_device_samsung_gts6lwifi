@@ -69,10 +69,14 @@ constexpr uint32_t kModeMask = static_cast<uint32_t>(SensorFlagBits::MASK_REPORT
 // A vendor sensor's reporting mode: its stream's
 constexpr uint32_t kModeOfStream = UINT32_MAX;
 
-// How long to wait for the sensor core's service, then for its
-// accelerometer (the SLPI reads its registry from hexagonrpcd)
+// How long to wait for the sensor core's service, then for its sensors (the
+// SLPI sets them up once it has read its registry from hexagonrpcd). Android
+// waits for the HAL's sensor list before it finishes booting, so the wait
+// for the accelerometer ends early once the list stops changing: in X7,
+// with no accelerometer, waiting the full 15 s made boot 10 s longer.
 constexpr int kServiceTimeoutMs = 5000;
-constexpr int kSensorsTimeoutMs = 15000;
+constexpr int kSensorsTimeoutMs = 10000;
+constexpr int kStableRounds = 3;  // of about a second each
 constexpr int kDiscoveryTimeoutMs = 1500;
 
 }  // namespace
@@ -270,14 +274,19 @@ void SensorsSubHal::Discover() {
     const std::vector<std::string> types = DataTypes();
     int64_t deadline = MonotonicMs() + kSensorsTimeoutMs;
     std::vector<SscSensorInfo> found;
+    int stable = 0;
     for (;;) {
         // The service may have restarted meanwhile
         SscService service;
         while (watcher_.Read(&service) == SscServiceWatcher::Change::kUp) service_ = service;
 
-        found = DiscoverSensors(service_, types, kDiscoveryTimeoutMs);
-        if (FindInfo(found, "accel") || MonotonicMs() > deadline) break;
-        ALOGI("No accelerometer yet; waiting for the SLPI to read its registry");
+        std::vector<SscSensorInfo> now = DiscoverSensors(service_, types, kDiscoveryTimeoutMs);
+        stable = !now.empty() && now.size() == found.size() ? stable + 1 : 0;
+        found = std::move(now);
+        if (FindInfo(found, "accel") || stable >= kStableRounds || MonotonicMs() > deadline)
+            break;
+        ALOGI("No accelerometer yet (%zu of the sensor core's sensors); waiting for the SLPI "
+              "to read its registry", found.size());
         sleep(1);
     }
     if (FindInfo(found, "accel")) {

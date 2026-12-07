@@ -37,6 +37,7 @@ struct apps_std_ctx {
 	int adsp_avs_cfg_dirfd;
 	int adsp_library_dirfd;
 	struct hexagonfs_fd *fds[HEXAGONFS_MAX_FD];
+	unsigned int write_attempts;
 };
 
 static const int apps_std_whence_table[] = {
@@ -167,8 +168,18 @@ static uint32_t apps_std_fopen_with_env(void *data,
 
 	rw_mode = ((const char *) inbufs[4].p)[0];
 	if (rw_mode == 'w' || rw_mode == 'a') {
-		fprintf(stderr, "Tried to open %s for writing\n",
-				(const char *) inbufs[3].p);
+		/*
+		 * A DSP that can't write retries, file after file: the SLPI
+		 * tried about 1500 times in a row when it regenerated its
+		 * registry, which flooded the kernel log at boot.
+		 */
+		if (ctx->write_attempts < 20)
+			fprintf(stderr, "Tried to open %s for writing\n",
+					(const char *) inbufs[3].p);
+		else if (ctx->write_attempts == 20)
+			fprintf(stderr, "Tried to open %s for writing; not logging further attempts\n",
+					(const char *) inbufs[3].p);
+		ctx->write_attempts++;
 		return AEE_EUNSUPPORTED;
 	}
 

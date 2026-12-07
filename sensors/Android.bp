@@ -58,18 +58,24 @@ install_symlink {
 // /sys/devices/soc0: mainline's has the SoC's ID, but not the platform
 // (hw_platform), which comes from Qualcomm's shared memory downstream.
 // Stock's registry is the one for "MTP" (its lsm6dso slave_config is the
-// MTP configuration's 107, not the QRD's 106).
+// MTP configuration's 107, not the QRD's 106). Without it, the SLPI
+// generates the registry again, which it can't write, and in X7 came up
+// without its accelerometer and gyroscope.
+//
+// The directory is soc0: up to X6 it was socinfo, a link to the kernel's,
+// and a build tree from then still has that link where the directory goes
+// (X7's build).
 prebuilt_etc {
     name: "gts6lwifi_hexagonrpcd_hw_platform",
     vendor: true,
     src: "hw_platform",
-    sub_dir: "hexagonrpcd-root/socinfo",
+    sub_dir: "hexagonrpcd-root/soc0",
 }
 
 install_symlink {
     name: "gts6lwifi_hexagonrpcd_soc_id",
     vendor: true,
-    installed_location: "etc/hexagonrpcd-root/socinfo/soc_id",
+    installed_location: "etc/hexagonrpcd-root/soc0/soc_id",
     symlink_target: "/sys/devices/soc0/soc_id",
 }
 

@@ -33,7 +33,7 @@
 #define SNS_REG_CONFIG		"/sensors/sns_reg.conf"
 #define SNS_REG_VERSION		"/sensors/sns_reg_version"
 #define SSC_CORE		"/ssc_core/"
-#define SYSFS_SOCINFO		"/socinfo/"
+#define SYSFS_SOCINFO		"/soc0/"
 
 static struct hexagonfs_dirent *hfs_mkdir(const char *name, size_t n_ents, ...)
 {
