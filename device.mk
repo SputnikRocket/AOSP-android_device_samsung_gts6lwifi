@@ -51,6 +51,12 @@ PRODUCT_VENDOR_PROPERTIES += \
     ro.soc.manufacturer=QTI \
     ro.soc.model=SM8150
 
+# The charger mode's screen (minui): 32-bit buffers. Without a format, minui
+# makes 16-bit (RGB565) ones but still draws 32-bit pixels into them, which
+# showed as white bars and then overran the buffer (X6).
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.minui.pixel_format=RGBX_8888
+
 # Everything for this hardware is on the vendor partition, so that a generic
 # system image (GSI) runs on it too: the framework's settings come from a
 # vendor overlay, not from overlays built into the system's framework.
