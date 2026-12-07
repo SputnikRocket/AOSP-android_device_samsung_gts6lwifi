@@ -63,17 +63,20 @@ class SpeakerAmps {
     void calibrate();
 
     // Before the stream closes the PCM, while the DSPs still run: logs how
-    // the protection has been doing on each speaker
+    // the protection has been doing on each speaker during the stream, and
+    // clears the firmware's log of it for the next stream, as stock does
     void report();
 
     static constexpr size_t kAmpCount = 4;
 
   private:
     void loadProtection();
+    void logStatus(const char* when);  // with mLock held
 
     std::mutex mLock;  // for the mixer and mThroughDsp
     struct mixer* mMixer = nullptr;
     bool mThroughDsp = false;  // the amplifiers play through their DSPs
+    bool mClearsLog = true;    // report() clears the protection's log
 
     std::array<SpeakerCalibration, kAmpCount> mCalibration;  // set before mLoaded
     std::atomic<bool> mLoaded = false;  // the DSPs run the protection

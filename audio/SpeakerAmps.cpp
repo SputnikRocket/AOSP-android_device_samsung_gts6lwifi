@@ -21,6 +21,7 @@
 #include <chrono>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include <android-base/file.h>
 #include <android-base/logging.h>
@@ -314,6 +315,7 @@ void SpeakerAmps::calibrate() {
             setWord(mMixer, control(kAmps[i], std::string(kCoefficientPrefix) + name), value);
         }
     }
+    logStatus("calibrated");
 }
 
 // The status coefficients are volatile too
@@ -321,13 +323,34 @@ void SpeakerAmps::report() {
     std::lock_guard<std::mutex> lock(mLock);
     if (!mThroughDsp) return;
 
+    logStatus("stream done");
+
+    // As stock (cirrus-bd.c): the big data log starts again with each
+    // stream, so each report covers one. If the firmware's controls don't
+    // let it, the log covers every stream since the DSPs started.
+    if (!mClearsLog) return;
+    for (const Amp& amp : kAmps) {
+        for (const StatusCoefficient& coefficient : kStatusCoefficients) {
+            if (!std::string_view(coefficient.name).starts_with("BDLOG_")) continue;
+            if (!setWord(mMixer, control(amp, std::string(kCoefficientPrefix) + coefficient.name),
+                         0)) {
+                LOG(WARNING) << "cannot clear the protection's log: each report covers every "
+                                "stream since the DSPs started";
+                mClearsLog = false;
+                return;
+            }
+        }
+    }
+}
+
+void SpeakerAmps::logStatus(const char* when) {
     for (const Amp& amp : kAmps) {
         ProtectionStatus status;
         for (size_t i = 0; i < kStatusCoefficients.size(); i++) {
             status[i] = getWord(mMixer, control(amp, std::string(kCoefficientPrefix) +
                                                              kStatusCoefficients[i].name));
         }
-        LOG(INFO) << amp.prefix << ": " << describeStatus(status);
+        LOG(INFO) << amp.prefix << ", " << when << ": " << describeStatus(status);
     }
 }
 
