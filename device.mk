@@ -121,7 +121,8 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     gts6lwifi_a630_sqe.fw \
     a640_gmu.bin \
-    gts6lwifi_apnhlos_firmware
+    gts6lwifi_apnhlos_firmware \
+    gts6lwifi_firmware_mnt
 
 # OpenGL ES 3.2 with the Android extension pack, and Vulkan 1.3 at feature
 # level 1, which freedreno and turnip support on the A640. The dEQP levels

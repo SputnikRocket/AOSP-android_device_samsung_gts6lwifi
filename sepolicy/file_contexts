@@ -38,3 +38,6 @@
 # The audio HAL's core service is in an APEX, labelled by its own
 # file_contexts (audio/apex_file_contexts)
 
+# The firmware partition's mount point (fstab)
+/vendor/firmware_mnt							u:object_r:gts6lwifi_apnhlos_file:s0
+

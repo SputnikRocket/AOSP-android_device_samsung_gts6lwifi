@@ -28,7 +28,6 @@ on init
     write /dev/cpuset/top-app/cpus 0-7
 
 on early-fs
-    mkdir /mnt/vendor/apnhlos 0755 root root
     mkdir /mnt/vendor/sec_efs 0755 root root
     mkdir /mnt/vendor/persist 0755 root root
 

@@ -23,6 +23,22 @@ $(eval $(call declare-1p-copy-files,device/samsung/gts6lwifi,.xml))
 $(eval $(call declare-1p-copy-files,device/samsung/gts6lwifi,fstab.gts6lwifi))
 $(eval $(call declare-1p-copy-files,device/samsung/gts6lwifi,.conf))
 
+# /vendor/firmware_mnt, where init mounts the firmware partition (fstab), as
+# on stock: an empty directory in the vendor image, which no Soong module
+# type makes.
+include $(CLEAR_VARS)
+LOCAL_MODULE := gts6lwifi_firmware_mnt
+LOCAL_MODULE_CLASS := FAKE
+LOCAL_MODULE_SUFFIX := -timestamp
+LOCAL_LICENSE_KINDS := SPDX-license-identifier-Apache-2.0
+LOCAL_LICENSE_CONDITIONS := notice
+include $(BUILD_SYSTEM)/base_rules.mk
+
+$(LOCAL_BUILT_MODULE): PRIVATE_MOUNT_POINT := $(TARGET_OUT_VENDOR)/firmware_mnt
+$(LOCAL_BUILT_MODULE):
+	$(hide) mkdir -p $(PRIVATE_MOUNT_POINT)
+	$(hide) mkdir -p $(dir $@) && touch $@
+
 # With TARGET_BUILD_MESA=false (BoardConfig.mk), Mesa (freedreno and turnip)
 # from the Linaro vendor package, the build that db845c ships, in place of
 # upstream's from vendor/mesa3d. The package's own Android.mk only defines

@@ -135,11 +135,12 @@ sh_binary {
 
 // The remote processor firmware and the GPU zap shader are signed for this
 // device and stay on its firmware partition (apnhlos), which init mounts at
-// /mnt/vendor/apnhlos. The kernel loads them from firmware_class.path
-// (/vendor/firmware) as qcom/sm8150/samsung/gts6lwifi/<name>.mdt.
+// /vendor/firmware_mnt (gts6lwifi_firmware_mnt, Android.mk), as on stock.
+// The kernel loads them from firmware_class.path (/vendor/firmware) as
+// qcom/sm8150/samsung/gts6lwifi/<name>.mdt.
 install_symlink {
     name: "gts6lwifi_apnhlos_firmware",
     vendor: true,
     installed_location: "firmware/qcom/sm8150/samsung/gts6lwifi",
-    symlink_target: "/mnt/vendor/apnhlos/image",
+    symlink_target: "/vendor/firmware_mnt/image",
 }

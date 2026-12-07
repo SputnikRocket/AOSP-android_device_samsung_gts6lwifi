@@ -1,6 +1,7 @@
 # The stock firmware partition (apnhlos): signed remote processor firmware
-# and the GPU zap shader, mounted read-only at /mnt/vendor/apnhlos
-type gts6lwifi_apnhlos_file, fs_type, contextmount_type;
+# and the GPU zap shader, mounted read-only at /vendor/firmware_mnt, which
+# has the same label
+type gts6lwifi_apnhlos_file, fs_type, contextmount_type, vendor_file_type, file_type;
 type gts6lwifi_apnhlos_block_device, dev_type;
 
 # The panel's backlight (brightness, bl_power), set by the composer
