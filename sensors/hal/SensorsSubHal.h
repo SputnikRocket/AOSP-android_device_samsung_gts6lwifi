@@ -120,6 +120,7 @@ class SensorsSubHal : public V2_1::implementation::ISensorsSubHal {
     void BuildSensors(const std::vector<SscSensorInfo>& found);
     Sensor* FindSensor(int32_t handle);
     void UpdateStreamLocked(Stream* stream);
+    void Rediscover();
     void Loop();
     void Wake();
     void HandleEventLocked(Stream* stream, const SscEvent& event, Events* out);
@@ -132,6 +133,10 @@ class SensorsSubHal : public V2_1::implementation::ISensorsSubHal {
     SscServiceWatcher watcher_;
     SscService service_;
     bool service_up_ = false;
+    // After the sensor core's service came back: its sensors, to look up
+    // again before streaming, until this time (MonotonicMs)
+    bool rediscover_ = false;
+    int64_t rediscover_until_ = 0;
     std::vector<std::unique_ptr<Stream>> streams_;
     std::vector<std::unique_ptr<Sensor>> sensors_;
     int wake_fd_ = -1;

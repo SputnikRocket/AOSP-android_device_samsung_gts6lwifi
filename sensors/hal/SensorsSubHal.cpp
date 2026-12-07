@@ -78,6 +78,10 @@ constexpr int kServiceTimeoutMs = 5000;
 constexpr int kSensorsTimeoutMs = 10000;
 constexpr int kStableRounds = 3;  // of about a second each
 constexpr int kDiscoveryTimeoutMs = 1500;
+// How long to look the sensors up again after the SLPI restarted: it sets
+// them up again once hexagonrpcd, which init restarts too, serves it the
+// registry
+constexpr int kRediscoveryTimeoutMs = 30000;
 
 }  // namespace
 
@@ -620,20 +624,56 @@ void SensorsSubHal::Wake() {
     if (wake_fd_ >= 0) (void)!write(wake_fd_, &one, sizeof(one));
 }
 
+// After the SLPI restarted: its sensors' SUIDs may have changed. Looks them
+// up by data type, a round a second, until all are there or it is time,
+// then streams again what was streaming.
+void SensorsSubHal::Rediscover() {
+    SscService service;
+    std::vector<std::string> types;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!rediscover_ || !service_up_) return;
+        service = service_;
+        for (const auto& stream : streams_) types.push_back(stream->info.data_type);
+    }
+    std::vector<SscSensorInfo> found = DiscoverSensors(service, types, kDiscoveryTimeoutMs);
+
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!rediscover_ || !service_up_ || service.node != service_.node ||
+        service.port != service_.port)
+        return;
+    size_t back = 0;
+    for (auto& stream : streams_) {
+        const SscSensorInfo* info = FindInfo(found, stream->info.data_type.c_str());
+        if (!info) continue;
+        stream->info.suid = info->suid;
+        back++;
+    }
+    bool late = MonotonicMs() > rediscover_until_;
+    if (back < streams_.size() && !late) return;
+    ALOGI("Sensor core back with %zu of %zu sensors", back, streams_.size());
+    rediscover_ = false;
+    for (auto& stream : streams_) UpdateStreamLocked(stream.get());
+}
+
 void SensorsSubHal::Loop() {
     for (;;) {
+        Rediscover();
+
         std::vector<pollfd> fds = {{wake_fd_, POLLIN, 0}, {watcher_.fd(), POLLIN, 0}};
         std::vector<Stream*> polled;
+        int timeout_ms = -1;
         {
             std::lock_guard<std::mutex> lock(mutex_);
             if (stopping_) return;
+            if (rediscover_) timeout_ms = 1000;
             for (auto& stream : streams_) {
                 if (!stream->client) continue;
                 fds.push_back({stream->client->fd(), POLLIN, 0});
                 polled.push_back(stream.get());
             }
         }
-        if (poll(fds.data(), fds.size(), -1) < 0) {
+        if (poll(fds.data(), fds.size(), timeout_ms) < 0) {
             if (errno != EINTR) {
                 ALOGE("poll: %s", strerror(errno));
                 sleep(1);
@@ -654,7 +694,9 @@ void SensorsSubHal::Loop() {
                 switch (watcher_.Read(&service)) {
                     case SscServiceWatcher::Change::kDown:
                         // The SLPI restarted: its clients are gone
+                        ALOGW("Sensor core service gone (the SLPI stopped)");
                         service_up_ = false;
+                        rediscover_ = false;
                         for (auto& stream : streams_) {
                             stream->client.reset();
                             stream->active = false;
@@ -662,7 +704,10 @@ void SensorsSubHal::Loop() {
                         polled.clear();
                         break;
                     case SscServiceWatcher::Change::kUp:
-                        // It's back: stream again what was streaming
+                        // It's back, but its sensors only once it has
+                        // its registry again: look them up, then stream
+                        // again what was streaming (Rediscover). Asked
+                        // at once, they were refused (X8).
                         service_ = service;
                         service_up_ = true;
                         for (auto& stream : streams_) {
@@ -670,7 +715,8 @@ void SensorsSubHal::Loop() {
                             stream->active = false;
                         }
                         polled.clear();
-                        for (auto& stream : streams_) UpdateStreamLocked(stream.get());
+                        rediscover_ = true;
+                        rediscover_until_ = MonotonicMs() + kRediscoveryTimeoutMs;
                         break;
                     default:
                         break;

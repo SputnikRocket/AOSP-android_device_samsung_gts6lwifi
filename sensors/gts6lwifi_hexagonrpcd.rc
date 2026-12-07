@@ -20,9 +20,12 @@ on post-fs-data
 # and the SLPI with it, because the kernel mapped the SLPI's buffers where
 # the SLPI doesn't look (fixed in kernel run 80). In X6 it attached and
 # served the SLPI, started by hand; from X7 it starts at boot.
+#
+# When the SLPI crashes and restarts, the daemon's FastRPC channel goes away
+# and it exits: init starts it again, so that it serves the SLPI's new
+# sensor domain (X8: the sensors stayed dead after a crash).
 service vendor.hexagonrpcd-sdsp /vendor/bin/hexagonrpcd -f /dev/fastrpc-sdsp -d sdsp -s -R /vendor/etc/hexagonrpcd-root
     class core
     user system
     group system
-    oneshot
     stdio_to_kmsg
