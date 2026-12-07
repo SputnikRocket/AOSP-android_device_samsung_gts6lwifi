@@ -315,8 +315,22 @@ over its limits or muted the speaker). Without the firmware (no
 unprotected, at their default gain, 17 dB lower: the HAL's log says so ("no
 speaker protection").
 
+The HAL gives the amplifiers stock's other settings too, from its mixer
+paths: 0 dB of digital volume (`Digital PCM Volume` 817), a 0.5 ms ramp on
+volume changes (`PCM Soft Ramp`), and the brownout protection (`VPBR`
+controls, from kernel run 82), which turns their volume down while their
+supply is below 2.687 V.
+
 The ADSP's route from Android's stream to the speakers' TDM port is the HAL's
 too (`SEC_TDM_RX_0 Audio Mixer MultiMedia1`), set before each stream.
+
+Media on the speakers has stock's volume steps
+([`audio_policy_volumes.xml`](audio/audio_policy_volumes.xml)), from
+Samsung's volume table for them (`ro.vendor.audio.soundbooster.volume_table`):
+from -43 dB at step 1 to 0 dB at step 15. The low steps are 6 to 10 dB
+louder than AOSP's (-34 dB at step 3, where AOSP's is -40 dB); from step 9
+(-15 dB) up, they are within 2.5 dB of AOSP's. The other streams and
+devices have AOSP's steps, as on LineageOS.
 
 ## GSI
 

@@ -24,6 +24,7 @@
 
 #include <android-base/file.h>
 #include <android-base/logging.h>
+#include <android-base/parseint.h>
 #include <tinyalsa/mixer.h>
 
 namespace aidl::android::hardware::audio::core::gts6lwifi {
@@ -62,6 +63,27 @@ constexpr char kCoefficientPrefix[] = "DSP1 Protection cd ";
 // 0.5 dB.
 constexpr int kProtectedGain = 17;
 constexpr int kDefaultGain = 0;
+
+// Stock's speaker path's digital volume: 0 dB, the default
+constexpr int kDigitalVolume = 817;
+
+// Stock's other settings for the amplifiers, from its mixer paths: a soft
+// ramp on volume changes, and the brownout protection (VPBR), which turns
+// their volume down while their supply is low
+struct Setting {
+    const char* name;
+    const char* value;
+};
+constexpr Setting kSoftRamp = {"PCM Soft Ramp", ".5ms"};
+constexpr std::array<Setting, 7> kBrownout = {{
+        {"VPBR Release Rate", "5ms"},
+        {"VPBR Wait", "10ms"},
+        {"VPBR Attack Rate", "2.5us"},
+        {"VPBR Attack Volume", "1dB"},
+        {"VPBR Max Attenuation", "2"},
+        {"VPBR Threshold 1", "2.687"},  // volts
+        {"VPBR Enable", "Enabled"},
+}};
 
 std::string control(const Amp& amp, const std::string& name) {
     return std::string(amp.prefix) + " " + name;
@@ -140,6 +162,40 @@ SpeakerCalibration readCalibration(const Amp& amp, const std::optional<uint32_t>
     return {.rdc = *rdc, .ambient = *ambient};
 }
 
+bool set(struct mixer* mixer, const Amp& amp, const Setting& setting) {
+    const std::string name = control(amp, setting.name);
+    struct mixer_ctl* ctl = find(mixer, name);
+    if (ctl == nullptr) return false;
+    int ret;
+    if (mixer_ctl_get_type(ctl) == MIXER_CTL_TYPE_ENUM) {
+        ret = mixer_ctl_set_enum_by_string(ctl, setting.value);
+    } else {
+        int value;
+        ret = ::android::base::ParseInt(setting.value, &value)
+                      ? mixer_ctl_set_value(ctl, 0, value)
+                      : -1;
+    }
+    if (ret != 0) {
+        PLOG(ERROR) << "cannot set " << name << " to " << setting.value;
+        return false;
+    }
+    return true;
+}
+
+void applyStockSettings(struct mixer* mixer) {
+    // Kernels before the brownout controls (kernel run 82) don't have them
+    const bool brownout =
+            mixer_get_ctl_by_name(mixer, control(kAmps[0], kBrownout[0].name).c_str()) != nullptr;
+    if (!brownout) LOG(WARNING) << "no brownout controls on the amplifiers: an older kernel";
+
+    for (const Amp& amp : kAmps) {
+        set(mixer, amp, kSoftRamp);
+        setValue(mixer, control(amp, "Digital PCM Volume"), kDigitalVolume);
+        if (!brownout) continue;
+        for (const Setting& setting : kBrownout) set(mixer, amp, setting);
+    }
+}
+
 // Whether each DSP has the firmware's controls
 bool hasProtection(struct mixer* mixer) {
     mixer_add_new_ctls(mixer);
@@ -157,6 +213,7 @@ SpeakerAmps::SpeakerAmps() : mMixer(mixer_open(kCard)) {
         LOG(ERROR) << "cannot open the sound card's mixer (card " << kCard << ")";
         return;
     }
+    applyStockSettings(mMixer);
     mLoader = std::thread([this] { loadProtection(); });
 }
 

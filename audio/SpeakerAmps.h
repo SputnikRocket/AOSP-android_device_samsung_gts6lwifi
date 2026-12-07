@@ -41,6 +41,11 @@ namespace aidl::android::hardware::audio::core::gts6lwifi {
 // next stream on, at stock's gain. Until then, or without the firmware, the
 // amplifiers play the TDM slots directly, unprotected, at a 17 dB lower
 // gain.
+//
+// The HAL also gives the amplifiers stock's other settings when it starts:
+// a 0.5 ms ramp on volume changes, and the brownout protection, which turns
+// their volume down while their supply is low (from kernel run 82, which
+// has its controls).
 class SpeakerAmps {
   public:
     SpeakerAmps();
