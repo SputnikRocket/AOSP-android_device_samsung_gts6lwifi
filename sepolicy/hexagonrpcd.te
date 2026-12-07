@@ -8,6 +8,7 @@ allow hexagonrpcd gts6lwifi_fastrpc_device:chr_file rw_file_perms;
 # Its tree (/vendor/etc/hexagonrpcd-root) and what it links to: the
 # sensors' configuration, the registry on persist, the SoC's description
 allow hexagonrpcd vendor_configs_file:dir r_dir_perms;
+allow hexagonrpcd vendor_configs_file:file r_file_perms;
 allow hexagonrpcd vendor_configs_file:lnk_file read;
 allow hexagonrpcd vendor_firmware_file:dir r_dir_perms;
 allow hexagonrpcd vendor_firmware_file:file r_file_perms;
@@ -17,6 +18,9 @@ allow hexagonrpcd gts6lwifi_persist_file:file r_file_perms;
 allow hexagonrpcd sysfs_gts6lwifi_soc:dir r_dir_perms;
 allow hexagonrpcd sysfs_gts6lwifi_soc:file r_file_perms;
 allow hexagonrpcd sysfs_gts6lwifi_soc:lnk_file read;
+allow hexagonrpcd vendor_data_file:dir search;
+allow hexagonrpcd gts6lwifi_hexagonrpcd_data_file:dir r_dir_perms;
+allow hexagonrpcd gts6lwifi_hexagonrpcd_data_file:file r_file_perms;
 
 # The device tree's model and compatible, from which it guesses a directory
 # of files, before it takes the one it is given (-R)

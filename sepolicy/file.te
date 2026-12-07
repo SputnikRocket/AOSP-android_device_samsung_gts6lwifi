@@ -22,6 +22,9 @@ type gts6lwifi_fastrpc_device, dev_type;
 # The battery's charge cycles, counted by the health HAL (health/)
 type gts6lwifi_health_data_file, file_type, data_file_type;
 
+# What hexagonrpcd serves the SLPI as Samsung's /sys/class/sensors/ssc_core
+type gts6lwifi_hexagonrpcd_data_file, file_type, data_file_type;
+
 # The SoC's description (/sys/devices/soc0), which hexagonrpcd serves the
 # SLPI, and the device tree's model, which it reads
 type sysfs_gts6lwifi_soc, sysfs_type, fs_type;

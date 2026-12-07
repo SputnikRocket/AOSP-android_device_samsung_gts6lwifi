@@ -5,12 +5,17 @@ sensors' configuration and registry. It is linux-msm's
 [hexagonrpc](https://github.com/linux-msm/hexagonrpc), at commit
 `da7a3742ab8d5273a281b70ee11f16fb2cb6a690`: the library (`libhexagonrpc/`,
 `include/`) and the daemon (`hexagonrpcd/`), under its license (`COPYING`,
-GPL-3.0-or-later), with a change to the daemon:
+GPL-3.0-or-later), with two changes to the daemon:
 
 * `listener.c`: a request it can't serve gets its error as the answer, and
   the listener waits for the next one, as Qualcomm's library does, instead
   of exiting. When a client attaches to the sensor PD again, the PD's first
   request has handle -1 (X6: the second start exited at once).
+* `rpcd_builder.c`: the tree has the registry's version,
+  `/mnt/vendor/persist/sensors/registry/sns_reg_version` (`sensors/sns_reg_version`
+  in the `-R` directory), and Samsung's `/sys/class/sensors/ssc_core`
+  (`ssc_core/`), both of which Samsung's `sns_reg_config` names. Without the
+  version, the SLPI generated the registry again (X6).
 
 Upstream's Android.bp files list sources it renamed or removed long ago
 (`context.c`, `fastrpc.c`, `interfaces.c`, `aee_error.c`), so a checkout of
@@ -24,4 +29,4 @@ installed names upstream's: `/vendor/bin/hexagonrpcd`,
 Copy `COPYING`, `include/`, `libhexagonrpc/` and `hexagonrpcd/` from a new
 commit, without its Android.bp files, and bring the source lists in
 `Android.bp` in line with the meson.build files.
-Keep the change above, unless upstream has its own.
+Keep the two changes above, unless upstream has its own.

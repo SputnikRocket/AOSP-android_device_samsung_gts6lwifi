@@ -270,7 +270,10 @@ PRODUCT_PACKAGES += \
     gts6lwifi_hexagonrpcd_sensors_config \
     gts6lwifi_hexagonrpcd_sns_reg_conf \
     gts6lwifi_hexagonrpcd_sensors_registry \
-    gts6lwifi_hexagonrpcd_socinfo
+    gts6lwifi_hexagonrpcd_sns_reg_version \
+    gts6lwifi_hexagonrpcd_hw_platform \
+    gts6lwifi_hexagonrpcd_soc_id \
+    gts6lwifi_hexagonrpcd_ssc_core
 
 PRODUCT_PACKAGES_DEBUG += \
     qrtr-lookup
