@@ -586,17 +586,30 @@ int run_fastrpc_listener(int fd,
 		if (ret)
 			break;
 
-		if (returned != NULL)
+		if (returned != NULL) {
 			iobuf_free(n_outbufs, returned);
+			returned = NULL;
+		}
 
 		ret = invoke_requested_procedure(n_ifaces, ifaces,
 						 handle, sc, &result,
 						 decoded, &returned);
-		if (ret)
-			break;
 
-		if (decoded != NULL)
+		if (decoded != NULL) {
 			iobuf_free(REMOTE_SCALARS_INBUFS(sc), decoded);
+			decoded = NULL;
+		}
+
+		/*
+		 * Answer a request that can't be served with its error and no
+		 * output buffers, and wait for the next one, as Qualcomm's
+		 * listener does: the sensor PD's first request after a client
+		 * attaches again has handle -1.
+		 */
+		if (ret) {
+			sc &= ~REMOTE_SCALARS_MAKE(0, 0, 0xff);
+			ret = 0;
+		}
 
 		n_outbufs = REMOTE_SCALARS_OUTBUFS(sc);
 	}
