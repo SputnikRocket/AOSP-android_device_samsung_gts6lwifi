@@ -13,17 +13,16 @@ on post-fs-data
 
 # hexagonrpcd's own (data/hexagonrpcd-sdsp.rc), with its output in the
 # kernel log (userdebug and eng builds): the SLPI's sensor domain, on the
-# SLPI's FastRPC channel.
+# SLPI's FastRPC channel. The sensors HAL (hal/) waits for the sensors the
+# SLPI sets up once it has read its registry from it.
 #
-# Not started at boot yet. Up to X5, attaching to the sensor domain crashed
-# it (EX:sensor_process), and the SLPI with it, because the kernel mapped
-# the SLPI's buffers where the SLPI doesn't look (fixed in kernel run 80).
-# In X6 it attached and served the SLPI. Start it by hand to test:
-# start vendor.hexagonrpcd-sdsp
+# Up to X5, attaching to the sensor domain crashed it (EX:sensor_process),
+# and the SLPI with it, because the kernel mapped the SLPI's buffers where
+# the SLPI doesn't look (fixed in kernel run 80). In X6 it attached and
+# served the SLPI, started by hand; from X7 it starts at boot.
 service vendor.hexagonrpcd-sdsp /vendor/bin/hexagonrpcd -f /dev/fastrpc-sdsp -d sdsp -s -R /vendor/etc/hexagonrpcd-root
     class core
     user system
     group system
-    disabled
     oneshot
     stdio_to_kmsg
