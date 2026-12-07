@@ -69,6 +69,7 @@ prebuilt_etc {
     name: "gts6lwifi_hexagonrpcd_hw_platform",
     vendor: true,
     src: "hw_platform",
+    filename: "hw_platform",
     sub_dir: "hexagonrpcd-root/soc0",
 }
 
