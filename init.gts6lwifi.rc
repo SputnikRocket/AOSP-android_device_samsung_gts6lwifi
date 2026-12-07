@@ -82,6 +82,11 @@ on property:sys.boot_completed=1
     setprop vendor.powerhal.init 1
     trigger sys-boot-completed-set
 
+# minigbm without UBWC compression, for every graphics buffer, to compare
+# (device.mk). Persistent properties load before the graphics HALs start.
+on property:persist.vendor.gts6lwifi.ubwc=0
+    setprop vendor.minigbm.debug nocompression
+
 on sys-boot-completed-set && property:persist.sys.zram_enabled=1
     swapon_all /vendor/etc/fstab.${ro.hardware}
 

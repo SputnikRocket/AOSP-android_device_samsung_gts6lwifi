@@ -1,1 +1,8 @@
 vendor_internal_prop(vendor_hwc_prop)
+
+# Mesa's options (vendor.mesa.*), which every process that uses Mesa reads,
+# apps included
+vendor_public_prop(vendor_mesa_prop)
+
+# The WLAN firmware's and driver's versions, which the Wi-Fi HAL publishes
+vendor_internal_prop(vendor_gts6lwifi_wlan_version_prop)

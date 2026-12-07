@@ -67,15 +67,18 @@ PRODUCT_SOONG_NAMESPACES += \
     device/samsung/gts6lwifi \
     device/linaro/dragonboard
 
-# Linaro vendor package (the Mesa prebuilts, see Android.mk):
+# Linaro vendor package, for its Mesa prebuilts, which the build only uses
+# with TARGET_BUILD_MESA=false (see BoardConfig.mk and Android.mk):
 #   ./device/linaro/dragonboard/fetch-vendor-package.sh
 # Not its linux-firmware namespace: Soong makes install rules for every
 # module of an exported namespace, and its qca/ Bluetooth files would
 # collide with Samsung's. The two linux-firmware files used here are in
 # firmware/.
 include device/linaro/dragonboard/vendor-package-ver.mk
+ifeq ($(TARGET_BUILD_MESA),false)
 ifeq ($(wildcard $(LINARO_VENDOR_PATH)shared/$(EXPECTED_LINARO_VENDOR_VERSION)),)
   $(warning Missing the Linaro vendor package: run ./device/linaro/dragonboard/fetch-vendor-package.sh)
+endif
 endif
 
 #
@@ -99,8 +102,9 @@ PRODUCT_VENDOR_PROPERTIES += \
     ro.crypto.dm_default_key.options_format.version=2
 
 #
-# Graphics: Mesa freedreno (GL) and turnip (Vulkan) on the MSM DRM driver,
-# drm_hwcomposer and minigbm, as on db845c
+# Graphics: Mesa freedreno (OpenGL ES 3.2) and turnip (Vulkan 1.3) on the MSM
+# DRM driver, upstream's (BoardConfig.mk), with drm_hwcomposer and minigbm,
+# as on db845c
 #
 $(call inherit-product, device/linaro/dragonboard/shared/graphics/drm_hwcomposer/device.mk)
 $(call inherit-product, device/linaro/dragonboard/shared/graphics/minigbm_msm/device.mk)
@@ -119,11 +123,30 @@ PRODUCT_PACKAGES += \
     a640_gmu.bin \
     gts6lwifi_apnhlos_firmware
 
+# OpenGL ES 3.2 with the Android extension pack, and Vulkan 1.3 at feature
+# level 1, which freedreno and turnip support on the A640. The dEQP levels
+# are what Vulkan 1.3 requires at least.
+#
+# The UI renders with OpenGL ES (skiagl), as on db845c: to try Vulkan,
+# setprop debug.hwui.renderer skiavk, then restart the framework
+# (stop; start).
 PRODUCT_VENDOR_PROPERTIES += \
     ro.hardware.egl=mesa \
     ro.hardware.vulkan=freedreno \
-    ro.opengles.version=196608 \
+    ro.opengles.version=196610 \
     debug.hwui.renderer=skiagl
+
+PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.opengles.aep.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.opengles.aep.xml \
+    frameworks/native/data/etc/android.software.opengles.deqp.level-2022-03-01.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.opengles.deqp.level.xml \
+    frameworks/native/data/etc/android.hardware.vulkan.compute-0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.compute.xml \
+    frameworks/native/data/etc/android.hardware.vulkan.level-1.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.level.xml \
+    frameworks/native/data/etc/android.hardware.vulkan.version-1_3.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.version.xml \
+    frameworks/native/data/etc/android.software.vulkan.deqp.level-2022-03-01.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.vulkan.deqp.level.xml
+
+# Turning UBWC compression off for every graphics buffer, to compare (the
+# GPU's read faults in X5 to X7): setprop persist.vendor.gts6lwifi.ubwc 0,
+# then reboot (init.gts6lwifi.rc)
 
 # The MSM display driver takes over from simpledrm (the bootloader's splash)
 # but keeps DRM minor 1: there is no card0 for drm_hwcomposer to start from.
@@ -138,14 +161,6 @@ PRODUCT_VENDOR_PROPERTIES += \
 # for the display manager
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/display/display_port_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/displayconfig/display_port_0.xml
-
-PRODUCT_COPY_FILES += \
-    frameworks/native/data/etc/android.hardware.opengles.aep.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.opengles.aep.xml \
-    frameworks/native/data/etc/android.software.opengles.deqp.level-2022-03-01.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.opengles.deqp.level.xml \
-    frameworks/native/data/etc/android.hardware.vulkan.compute-0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.compute.xml \
-    frameworks/native/data/etc/android.hardware.vulkan.level-1.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.level.xml \
-    frameworks/native/data/etc/android.hardware.vulkan.version-1_1.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.version.xml \
-    frameworks/native/data/etc/android.software.vulkan.deqp.level-2021-03-01.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.vulkan.deqp.level.xml
 
 TARGET_USES_VULKAN := true
 
