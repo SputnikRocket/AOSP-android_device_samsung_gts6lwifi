@@ -36,3 +36,6 @@ type sysfs_gts6lwifi_powercap, sysfs_type, fs_type;
 
 # The UFS disk's discard limit, which AOSP's init.rc sets
 type sysfs_gts6lwifi_ufs_discard, sysfs_type, fs_type;
+
+# The kernel's firmware search path (/sys/module/firmware_class/parameters/path)
+type sysfs_gts6lwifi_fw_path, sysfs_type, fs_type;

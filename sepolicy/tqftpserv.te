@@ -12,3 +12,6 @@ userdebug_or_eng(`
   allow tqftpserv kmsg_debug_device:chr_file { getattr ioctl write };
   allow rmtfs kmsg_debug_device:chr_file { getattr ioctl write };
 ')
+
+# tqftpserv looks up the kernel's firmware search path
+allow tqftpserv sysfs_gts6lwifi_fw_path:file r_file_perms;
