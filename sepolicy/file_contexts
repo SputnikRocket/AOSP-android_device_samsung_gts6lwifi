@@ -41,3 +41,7 @@
 # The firmware partition's mount point (fstab)
 /vendor/firmware_mnt							u:object_r:gts6lwifi_apnhlos_file:s0
 
+# Upstream Mesa's libraries load into SurfaceFlinger, the zygote's apps and
+# the boot animation (sphal namespace), and with them this vendor library
+# of theirs
+/vendor/lib(64)?/libaconfig_storage_read_api_cc\.so			u:object_r:same_process_hal_file:s0
