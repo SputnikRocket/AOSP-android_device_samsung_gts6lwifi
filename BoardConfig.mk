@@ -130,10 +130,11 @@ BOARD_USES_DRM_HWCOMPOSER := true
 TARGET_USES_HWC2 := true
 
 # Mesa from upstream's main branch, built with its own meson build
-# (external/mesa3d/android): freedreno for OpenGL ES, turnip for Vulkan. AOSP's
-# external/mesa3d is Mesa 20.3: local_manifests/gts6lwifi-mesa.xml puts
-# upstream's in its place (see README.md). Upstream's build needs meson 1.7
-# or later, mako, flex, bison and glslangValidator on the build machine.
+# (vendor/mesa3d/android): freedreno for OpenGL ES, turnip for Vulkan.
+# local_manifests/gts6lwifi.xml puts it in vendor/mesa3d, next to AOSP's
+# external/mesa3d (Mesa 20.3, which builds no driver here; see README.md).
+# Upstream's build needs meson 1.7 or later, mako, flex, bison and
+# glslangValidator on the build machine.
 #
 # TARGET_BUILD_MESA=false uses the Mesa prebuilts of the Linaro vendor
 # package instead, as up to X7 (see Android.mk).

@@ -25,7 +25,7 @@ $(eval $(call declare-1p-copy-files,device/samsung/gts6lwifi,.conf))
 
 # With TARGET_BUILD_MESA=false (BoardConfig.mk), Mesa (freedreno and turnip)
 # from the Linaro vendor package, the build that db845c ships, in place of
-# upstream's from external/mesa3d. The package's own Android.mk only defines
+# upstream's from vendor/mesa3d. The package's own Android.mk only defines
 # these modules for db845c and sm8x50 (by TARGET_DEVICE), so define them
 # here, from the same files.
 ifneq ($(TARGET_BUILD_MESA),true)
