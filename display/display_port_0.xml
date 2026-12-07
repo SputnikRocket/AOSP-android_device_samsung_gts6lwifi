@@ -28,6 +28,13 @@
      LineageOS's device tree for the LTE model has them): 162 nits by
      default, at most 270 nits once the skin temperature is moderate (41
      degrees, see the thermal HAL) and 181 nits once it is severe (43).
+
+     Automatic brightness, from the light sensor (on the SLPI, see
+     sensors/hal): stock's curve, from its framework overlay
+     (config_autoBrightnessLevels and config_autoBrightnessDisplayValuesNits,
+     as LineageOS's tree for the LTE model has them), on this scale: from 10
+     nits in the dark to 162 at 500 lux, and the panel's most, 360 nits, from
+     2000 lux, where stock goes on into its high brightness mode.
 -->
 <displayConfiguration>
     <name>AMSA05RB06</name>
@@ -54,4 +61,66 @@
             </brightnessThrottlingPoint>
         </brightnessThrottlingMap>
     </thermalThrottling>
+    <autoBrightness enabled="true">
+        <luxToBrightnessMapping>
+            <map>
+                <point>
+                    <first>0</first>
+                    <second>0.0223</second>
+                </point>
+                <point>
+                    <first>1</first>
+                    <second>0.0279</second>
+                </point>
+                <point>
+                    <first>2</first>
+                    <second>0.0363</second>
+                </point>
+                <point>
+                    <first>3</first>
+                    <second>0.0503</second>
+                </point>
+                <point>
+                    <first>4</first>
+                    <second>0.0559</second>
+                </point>
+                <point>
+                    <first>5</first>
+                    <second>0.0642</second>
+                </point>
+                <point>
+                    <first>10</first>
+                    <second>0.1341</second>
+                </point>
+                <point>
+                    <first>30</first>
+                    <second>0.3045</second>
+                </point>
+                <point>
+                    <first>50</first>
+                    <second>0.3045</second>
+                </point>
+                <point>
+                    <first>100</first>
+                    <second>0.3134</second>
+                </point>
+                <point>
+                    <first>200</first>
+                    <second>0.3687</second>
+                </point>
+                <point>
+                    <first>500</first>
+                    <second>0.4469</second>
+                </point>
+                <point>
+                    <first>1000</first>
+                    <second>0.6899</second>
+                </point>
+                <point>
+                    <first>2000</first>
+                    <second>1.0</second>
+                </point>
+            </map>
+        </luxToBrightnessMapping>
+    </autoBrightness>
 </displayConfiguration>
