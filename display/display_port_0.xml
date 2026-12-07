@@ -20,107 +20,313 @@
      no EDID for it, so SurfaceFlinger identifies the primary display by its
      port alone: 0.
 
-     The kernel's panel driver sets the brightness in nits, linearly, from 2
-     nits (0.0) to 360 (1.0): the stock panel's range, without its high
-     brightness mode above (up to 500 nits, in sunlight).
+     Stock's brightness, as LineageOS's device tree for the LTE model has it
+     (from stock's framework overlay and thermal policy), on the kernel's
+     scale: the panel driver has Samsung's 256 levels, 0 (2 nits) to 255 (360
+     nits), as stock's driver has them. drm_hwcomposer sets level
+     int(255 * brightness), so a level's brightness is the middle of its
+     range here, (level + 0.5) / 255, with 0.0 and 1.0 for the ends; the
+     nits are stock's framework's, which has level 27 at 30.5 (between 26's
+     and 28's) where the kernel's table repeats 30. Stock goes on into the
+     panel's high brightness mode (to 500 nits, from 3000 lux), which the
+     driver doesn't have.
 
-     Stock's values, from its framework overlay and thermal policy (as
-     LineageOS's device tree for the LTE model has them): 162 nits by
-     default, at most 270 nits once the skin temperature is moderate (41
-     degrees, see the thermal HAL) and 181 nits once it is severe (43).
+     Stock's level 125 (162 nits) by default; at most level 206 (270 nits)
+     once the skin temperature is moderate (41 degrees, see the thermal HAL)
+     and level 140 (181 nits) once it is severe (43).
 
      Automatic brightness, from the light sensor (on the SLPI, see
-     sensors/hal): stock's curve, from its framework overlay
-     (config_autoBrightnessLevels and config_autoBrightnessDisplayValuesNits,
-     as LineageOS's tree for the LTE model has them), on this scale: from 10
-     nits in the dark to 162 at 500 lux, and the panel's most, 360 nits, from
-     2000 lux, where stock goes on into its high brightness mode.
+     sensors/hal): stock's curve (its config_autoBrightnessLevels and
+     config_autoBrightnessDisplayValuesNits), from level 8 (10 nits) in the
+     dark to level 125 (162 nits) at 500 lux, and 255 (360 nits) from 2000
+     lux.
 -->
 <displayConfiguration>
     <name>AMSA05RB06</name>
-    <screenBrightnessMap interpolation="linear">
-        <point>
-            <value>0.0</value>
-            <nits>2.0</nits>
-        </point>
-        <point>
-            <value>1.0</value>
-            <nits>360.0</nits>
-        </point>
+    <screenBrightnessMap>
+        <point><value>0.0</value><nits>2</nits></point>
+        <point><value>0.0059</value><nits>3</nits></point>
+        <point><value>0.0098</value><nits>4</nits></point>
+        <point><value>0.0137</value><nits>5</nits></point>
+        <point><value>0.0176</value><nits>6</nits></point>
+        <point><value>0.0216</value><nits>7</nits></point>
+        <point><value>0.0255</value><nits>8</nits></point>
+        <point><value>0.0294</value><nits>9</nits></point>
+        <point><value>0.0333</value><nits>10</nits></point>
+        <point><value>0.0373</value><nits>11</nits></point>
+        <point><value>0.0412</value><nits>12</nits></point>
+        <point><value>0.0451</value><nits>13</nits></point>
+        <point><value>0.0490</value><nits>14</nits></point>
+        <point><value>0.0529</value><nits>15</nits></point>
+        <point><value>0.0569</value><nits>16</nits></point>
+        <point><value>0.0608</value><nits>17</nits></point>
+        <point><value>0.0647</value><nits>19</nits></point>
+        <point><value>0.0686</value><nits>20</nits></point>
+        <point><value>0.0725</value><nits>21</nits></point>
+        <point><value>0.0765</value><nits>22</nits></point>
+        <point><value>0.0804</value><nits>24</nits></point>
+        <point><value>0.0843</value><nits>25</nits></point>
+        <point><value>0.0882</value><nits>26</nits></point>
+        <point><value>0.0922</value><nits>27</nits></point>
+        <point><value>0.0961</value><nits>28</nits></point>
+        <point><value>0.1000</value><nits>29</nits></point>
+        <point><value>0.1039</value><nits>30</nits></point>
+        <point><value>0.1078</value><nits>30.5</nits></point>
+        <point><value>0.1118</value><nits>31</nits></point>
+        <point><value>0.1157</value><nits>32</nits></point>
+        <point><value>0.1196</value><nits>33</nits></point>
+        <point><value>0.1235</value><nits>34</nits></point>
+        <point><value>0.1275</value><nits>36</nits></point>
+        <point><value>0.1314</value><nits>37</nits></point>
+        <point><value>0.1353</value><nits>38</nits></point>
+        <point><value>0.1392</value><nits>39</nits></point>
+        <point><value>0.1431</value><nits>40</nits></point>
+        <point><value>0.1471</value><nits>41</nits></point>
+        <point><value>0.1510</value><nits>43</nits></point>
+        <point><value>0.1549</value><nits>44</nits></point>
+        <point><value>0.1588</value><nits>46</nits></point>
+        <point><value>0.1627</value><nits>47</nits></point>
+        <point><value>0.1667</value><nits>49</nits></point>
+        <point><value>0.1706</value><nits>50</nits></point>
+        <point><value>0.1745</value><nits>52</nits></point>
+        <point><value>0.1784</value><nits>53</nits></point>
+        <point><value>0.1824</value><nits>54</nits></point>
+        <point><value>0.1863</value><nits>55</nits></point>
+        <point><value>0.1902</value><nits>56</nits></point>
+        <point><value>0.1941</value><nits>57</nits></point>
+        <point><value>0.1980</value><nits>59</nits></point>
+        <point><value>0.2020</value><nits>60</nits></point>
+        <point><value>0.2059</value><nits>61</nits></point>
+        <point><value>0.2098</value><nits>63</nits></point>
+        <point><value>0.2137</value><nits>64</nits></point>
+        <point><value>0.2176</value><nits>65</nits></point>
+        <point><value>0.2216</value><nits>67</nits></point>
+        <point><value>0.2255</value><nits>68</nits></point>
+        <point><value>0.2294</value><nits>69</nits></point>
+        <point><value>0.2333</value><nits>71</nits></point>
+        <point><value>0.2373</value><nits>72</nits></point>
+        <point><value>0.2412</value><nits>74</nits></point>
+        <point><value>0.2451</value><nits>75</nits></point>
+        <point><value>0.2490</value><nits>77</nits></point>
+        <point><value>0.2529</value><nits>79</nits></point>
+        <point><value>0.2569</value><nits>80</nits></point>
+        <point><value>0.2608</value><nits>82</nits></point>
+        <point><value>0.2647</value><nits>84</nits></point>
+        <point><value>0.2686</value><nits>85</nits></point>
+        <point><value>0.2725</value><nits>87</nits></point>
+        <point><value>0.2765</value><nits>89</nits></point>
+        <point><value>0.2804</value><nits>91</nits></point>
+        <point><value>0.2843</value><nits>93</nits></point>
+        <point><value>0.2882</value><nits>94</nits></point>
+        <point><value>0.2922</value><nits>96</nits></point>
+        <point><value>0.2961</value><nits>97</nits></point>
+        <point><value>0.3000</value><nits>98</nits></point>
+        <point><value>0.3039</value><nits>100</nits></point>
+        <point><value>0.3078</value><nits>102</nits></point>
+        <point><value>0.3118</value><nits>103</nits></point>
+        <point><value>0.3157</value><nits>105</nits></point>
+        <point><value>0.3196</value><nits>106</nits></point>
+        <point><value>0.3235</value><nits>107</nits></point>
+        <point><value>0.3275</value><nits>108</nits></point>
+        <point><value>0.3314</value><nits>109</nits></point>
+        <point><value>0.3353</value><nits>110</nits></point>
+        <point><value>0.3392</value><nits>111</nits></point>
+        <point><value>0.3431</value><nits>113</nits></point>
+        <point><value>0.3471</value><nits>114</nits></point>
+        <point><value>0.3510</value><nits>116</nits></point>
+        <point><value>0.3549</value><nits>117</nits></point>
+        <point><value>0.3588</value><nits>119</nits></point>
+        <point><value>0.3627</value><nits>120</nits></point>
+        <point><value>0.3667</value><nits>121</nits></point>
+        <point><value>0.3706</value><nits>123</nits></point>
+        <point><value>0.3745</value><nits>124</nits></point>
+        <point><value>0.3784</value><nits>125</nits></point>
+        <point><value>0.3824</value><nits>126</nits></point>
+        <point><value>0.3863</value><nits>127</nits></point>
+        <point><value>0.3902</value><nits>128</nits></point>
+        <point><value>0.3941</value><nits>129</nits></point>
+        <point><value>0.3980</value><nits>131</nits></point>
+        <point><value>0.4020</value><nits>132</nits></point>
+        <point><value>0.4059</value><nits>133</nits></point>
+        <point><value>0.4098</value><nits>134</nits></point>
+        <point><value>0.4137</value><nits>136</nits></point>
+        <point><value>0.4176</value><nits>137</nits></point>
+        <point><value>0.4216</value><nits>139</nits></point>
+        <point><value>0.4255</value><nits>140</nits></point>
+        <point><value>0.4294</value><nits>142</nits></point>
+        <point><value>0.4333</value><nits>143</nits></point>
+        <point><value>0.4373</value><nits>144</nits></point>
+        <point><value>0.4412</value><nits>145</nits></point>
+        <point><value>0.4451</value><nits>146</nits></point>
+        <point><value>0.4490</value><nits>148</nits></point>
+        <point><value>0.4529</value><nits>149</nits></point>
+        <point><value>0.4569</value><nits>150</nits></point>
+        <point><value>0.4608</value><nits>151</nits></point>
+        <point><value>0.4647</value><nits>152</nits></point>
+        <point><value>0.4686</value><nits>153</nits></point>
+        <point><value>0.4725</value><nits>155</nits></point>
+        <point><value>0.4765</value><nits>156</nits></point>
+        <point><value>0.4804</value><nits>158</nits></point>
+        <point><value>0.4843</value><nits>159</nits></point>
+        <point><value>0.4882</value><nits>161</nits></point>
+        <point><value>0.4922</value><nits>162</nits></point>
+        <point><value>0.4961</value><nits>163</nits></point>
+        <point><value>0.5000</value><nits>165</nits></point>
+        <point><value>0.5039</value><nits>166</nits></point>
+        <point><value>0.5078</value><nits>167</nits></point>
+        <point><value>0.5118</value><nits>168</nits></point>
+        <point><value>0.5157</value><nits>170</nits></point>
+        <point><value>0.5196</value><nits>171</nits></point>
+        <point><value>0.5235</value><nits>172</nits></point>
+        <point><value>0.5275</value><nits>173</nits></point>
+        <point><value>0.5314</value><nits>174</nits></point>
+        <point><value>0.5353</value><nits>176</nits></point>
+        <point><value>0.5392</value><nits>177</nits></point>
+        <point><value>0.5431</value><nits>178</nits></point>
+        <point><value>0.5471</value><nits>179</nits></point>
+        <point><value>0.5510</value><nits>181</nits></point>
+        <point><value>0.5549</value><nits>182</nits></point>
+        <point><value>0.5588</value><nits>183</nits></point>
+        <point><value>0.5627</value><nits>185</nits></point>
+        <point><value>0.5667</value><nits>186</nits></point>
+        <point><value>0.5706</value><nits>188</nits></point>
+        <point><value>0.5745</value><nits>189</nits></point>
+        <point><value>0.5784</value><nits>191</nits></point>
+        <point><value>0.5824</value><nits>192</nits></point>
+        <point><value>0.5863</value><nits>194</nits></point>
+        <point><value>0.5902</value><nits>195</nits></point>
+        <point><value>0.5941</value><nits>196</nits></point>
+        <point><value>0.5980</value><nits>197</nits></point>
+        <point><value>0.6020</value><nits>199</nits></point>
+        <point><value>0.6059</value><nits>200</nits></point>
+        <point><value>0.6098</value><nits>201</nits></point>
+        <point><value>0.6137</value><nits>202</nits></point>
+        <point><value>0.6176</value><nits>203</nits></point>
+        <point><value>0.6216</value><nits>205</nits></point>
+        <point><value>0.6255</value><nits>206</nits></point>
+        <point><value>0.6294</value><nits>207</nits></point>
+        <point><value>0.6333</value><nits>208</nits></point>
+        <point><value>0.6373</value><nits>210</nits></point>
+        <point><value>0.6412</value><nits>211</nits></point>
+        <point><value>0.6451</value><nits>212</nits></point>
+        <point><value>0.6490</value><nits>214</nits></point>
+        <point><value>0.6529</value><nits>215</nits></point>
+        <point><value>0.6569</value><nits>216</nits></point>
+        <point><value>0.6608</value><nits>217</nits></point>
+        <point><value>0.6647</value><nits>219</nits></point>
+        <point><value>0.6686</value><nits>220</nits></point>
+        <point><value>0.6725</value><nits>221</nits></point>
+        <point><value>0.6765</value><nits>223</nits></point>
+        <point><value>0.6804</value><nits>224</nits></point>
+        <point><value>0.6843</value><nits>225</nits></point>
+        <point><value>0.6882</value><nits>226</nits></point>
+        <point><value>0.6922</value><nits>228</nits></point>
+        <point><value>0.6961</value><nits>229</nits></point>
+        <point><value>0.7000</value><nits>230</nits></point>
+        <point><value>0.7039</value><nits>231</nits></point>
+        <point><value>0.7078</value><nits>233</nits></point>
+        <point><value>0.7118</value><nits>234</nits></point>
+        <point><value>0.7157</value><nits>235</nits></point>
+        <point><value>0.7196</value><nits>237</nits></point>
+        <point><value>0.7235</value><nits>238</nits></point>
+        <point><value>0.7275</value><nits>239</nits></point>
+        <point><value>0.7314</value><nits>241</nits></point>
+        <point><value>0.7353</value><nits>242</nits></point>
+        <point><value>0.7392</value><nits>244</nits></point>
+        <point><value>0.7431</value><nits>245</nits></point>
+        <point><value>0.7471</value><nits>246</nits></point>
+        <point><value>0.7510</value><nits>248</nits></point>
+        <point><value>0.7549</value><nits>249</nits></point>
+        <point><value>0.7588</value><nits>250</nits></point>
+        <point><value>0.7627</value><nits>252</nits></point>
+        <point><value>0.7667</value><nits>253</nits></point>
+        <point><value>0.7706</value><nits>255</nits></point>
+        <point><value>0.7745</value><nits>256</nits></point>
+        <point><value>0.7784</value><nits>258</nits></point>
+        <point><value>0.7824</value><nits>259</nits></point>
+        <point><value>0.7863</value><nits>261</nits></point>
+        <point><value>0.7902</value><nits>262</nits></point>
+        <point><value>0.7941</value><nits>264</nits></point>
+        <point><value>0.7980</value><nits>265</nits></point>
+        <point><value>0.8020</value><nits>267</nits></point>
+        <point><value>0.8059</value><nits>268</nits></point>
+        <point><value>0.8098</value><nits>270</nits></point>
+        <point><value>0.8137</value><nits>271</nits></point>
+        <point><value>0.8176</value><nits>273</nits></point>
+        <point><value>0.8216</value><nits>274</nits></point>
+        <point><value>0.8255</value><nits>276</nits></point>
+        <point><value>0.8294</value><nits>277</nits></point>
+        <point><value>0.8333</value><nits>279</nits></point>
+        <point><value>0.8373</value><nits>280</nits></point>
+        <point><value>0.8412</value><nits>282</nits></point>
+        <point><value>0.8451</value><nits>284</nits></point>
+        <point><value>0.8490</value><nits>285</nits></point>
+        <point><value>0.8529</value><nits>287</nits></point>
+        <point><value>0.8569</value><nits>289</nits></point>
+        <point><value>0.8608</value><nits>290</nits></point>
+        <point><value>0.8647</value><nits>292</nits></point>
+        <point><value>0.8686</value><nits>293</nits></point>
+        <point><value>0.8725</value><nits>295</nits></point>
+        <point><value>0.8765</value><nits>297</nits></point>
+        <point><value>0.8804</value><nits>298</nits></point>
+        <point><value>0.8843</value><nits>300</nits></point>
+        <point><value>0.8882</value><nits>302</nits></point>
+        <point><value>0.8922</value><nits>303</nits></point>
+        <point><value>0.8961</value><nits>305</nits></point>
+        <point><value>0.9000</value><nits>306</nits></point>
+        <point><value>0.9039</value><nits>308</nits></point>
+        <point><value>0.9078</value><nits>310</nits></point>
+        <point><value>0.9118</value><nits>311</nits></point>
+        <point><value>0.9157</value><nits>313</nits></point>
+        <point><value>0.9196</value><nits>314</nits></point>
+        <point><value>0.9235</value><nits>316</nits></point>
+        <point><value>0.9275</value><nits>318</nits></point>
+        <point><value>0.9314</value><nits>319</nits></point>
+        <point><value>0.9353</value><nits>321</nits></point>
+        <point><value>0.9392</value><nits>323</nits></point>
+        <point><value>0.9431</value><nits>325</nits></point>
+        <point><value>0.9471</value><nits>326</nits></point>
+        <point><value>0.9510</value><nits>328</nits></point>
+        <point><value>0.9549</value><nits>330</nits></point>
+        <point><value>0.9588</value><nits>331</nits></point>
+        <point><value>0.9627</value><nits>333</nits></point>
+        <point><value>0.9667</value><nits>336</nits></point>
+        <point><value>0.9706</value><nits>338</nits></point>
+        <point><value>0.9745</value><nits>341</nits></point>
+        <point><value>0.9784</value><nits>344</nits></point>
+        <point><value>0.9824</value><nits>347</nits></point>
+        <point><value>0.9863</value><nits>349</nits></point>
+        <point><value>0.9902</value><nits>352</nits></point>
+        <point><value>0.9941</value><nits>355</nits></point>
+        <point><value>0.9980</value><nits>357</nits></point>
+        <point><value>1.0</value><nits>360</nits></point>
     </screenBrightnessMap>
-    <screenBrightnessDefault>0.4469</screenBrightnessDefault>
+    <screenBrightnessDefault>0.4922</screenBrightnessDefault>
     <thermalThrottling>
         <brightnessThrottlingMap>
-            <brightnessThrottlingPoint>
-                <thermalStatus>moderate</thermalStatus>
-                <brightness>0.7486</brightness>
-            </brightnessThrottlingPoint>
-            <brightnessThrottlingPoint>
-                <thermalStatus>severe</thermalStatus>
-                <brightness>0.5</brightness>
-            </brightnessThrottlingPoint>
+            <brightnessThrottlingPoint><thermalStatus>moderate</thermalStatus><brightness>0.8098</brightness></brightnessThrottlingPoint>
+            <brightnessThrottlingPoint><thermalStatus>severe</thermalStatus><brightness>0.5510</brightness></brightnessThrottlingPoint>
         </brightnessThrottlingMap>
     </thermalThrottling>
     <autoBrightness enabled="true">
         <luxToBrightnessMapping>
             <map>
-                <point>
-                    <first>0</first>
-                    <second>0.0223</second>
-                </point>
-                <point>
-                    <first>1</first>
-                    <second>0.0279</second>
-                </point>
-                <point>
-                    <first>2</first>
-                    <second>0.0363</second>
-                </point>
-                <point>
-                    <first>3</first>
-                    <second>0.0503</second>
-                </point>
-                <point>
-                    <first>4</first>
-                    <second>0.0559</second>
-                </point>
-                <point>
-                    <first>5</first>
-                    <second>0.0642</second>
-                </point>
-                <point>
-                    <first>10</first>
-                    <second>0.1341</second>
-                </point>
-                <point>
-                    <first>30</first>
-                    <second>0.3045</second>
-                </point>
-                <point>
-                    <first>50</first>
-                    <second>0.3045</second>
-                </point>
-                <point>
-                    <first>100</first>
-                    <second>0.3134</second>
-                </point>
-                <point>
-                    <first>200</first>
-                    <second>0.3687</second>
-                </point>
-                <point>
-                    <first>500</first>
-                    <second>0.4469</second>
-                </point>
-                <point>
-                    <first>1000</first>
-                    <second>0.6899</second>
-                </point>
-                <point>
-                    <first>2000</first>
-                    <second>1.0</second>
-                </point>
+                <point><first>0</first><second>0.0333</second></point>
+                <point><first>1</first><second>0.0412</second></point>
+                <point><first>2</first><second>0.0529</second></point>
+                <point><first>3</first><second>0.0686</second></point>
+                <point><first>4</first><second>0.0765</second></point>
+                <point><first>5</first><second>0.0843</second></point>
+                <point><first>10</first><second>0.1706</second></point>
+                <point><first>30</first><second>0.3392</second></point>
+                <point><first>50</first><second>0.3392</second></point>
+                <point><first>100</first><second>0.3471</second></point>
+                <point><first>200</first><second>0.4098</second></point>
+                <point><first>500</first><second>0.4922</second></point>
+                <point><first>1000</first><second>0.7549</second></point>
+                <point><first>2000</first><second>1.0</second></point>
             </map>
         </luxToBrightnessMapping>
     </autoBrightness>
+    <defaultDozeBrightness>0.0686</defaultDozeBrightness>
 </displayConfiguration>
