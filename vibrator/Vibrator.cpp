@@ -57,8 +57,9 @@ using std::chrono::steady_clock;
 constexpr int32_t kMinPulseMs = 35;
 
 // The effects, at full strength. X5's key taps, clicks of 42 ms (medium
-// strength), were still a little weak
-constexpr int32_t kTickMs = 40;
+// strength), were still a little weak; X6's tick, 35 ms at medium
+// strength, wasn't felt at all
+constexpr int32_t kTickMs = 55;
 constexpr int32_t kClickMs = 60;
 constexpr int32_t kHeavyClickMs = 80;
 constexpr int32_t kDoubleClickPauseMs = 100;
