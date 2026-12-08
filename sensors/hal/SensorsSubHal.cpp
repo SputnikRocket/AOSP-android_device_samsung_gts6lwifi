@@ -736,6 +736,7 @@ void SensorsSubHal::Loop() {
                         for (auto& stream : streams_) {
                             stream->client.reset();
                             stream->active = false;
+                            stream->refusals = 0;
                         }
                         polled.clear();
                         rediscover_ = true;
