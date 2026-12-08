@@ -38,8 +38,9 @@
 # The audio HAL's core service is in an APEX, labelled by its own
 # file_contexts (audio/apex_file_contexts)
 
-# The firmware partition's mount point (fstab)
-/vendor/firmware_mnt							u:object_r:gts6lwifi_apnhlos_file:s0
+# The firmware partition's mount point (fstab): the mounted partition is
+# labelled by the fstab's context=
+/vendor/firmware_mnt							u:object_r:vendor_file:s0
 
 # Upstream Mesa's libraries load into SurfaceFlinger, the zygote's apps and
 # the boot animation (sphal namespace), and with them this vendor library

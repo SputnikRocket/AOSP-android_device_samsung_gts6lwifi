@@ -1,7 +1,9 @@
 # The stock firmware partition (apnhlos): signed remote processor firmware
-# and the GPU zap shader, mounted read-only at /vendor/firmware_mnt, which
-# has the same label
-type gts6lwifi_apnhlos_file, fs_type, contextmount_type, vendor_file_type, file_type;
+# and the GPU zap shader, mounted read-only at /vendor/firmware_mnt (the
+# fstab's context=), whose empty mount point in the vendor image is a
+# vendor_file. A filesystem type only: also a file type, it broke two
+# neverallows, filesystem association and execution of fs_type files (X9)
+type gts6lwifi_apnhlos_file, fs_type, contextmount_type;
 type gts6lwifi_apnhlos_block_device, dev_type;
 
 # The panel's backlight (brightness, bl_power), set by the composer

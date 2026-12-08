@@ -1,5 +1,6 @@
-# Mount the firmware partition on /vendor/firmware_mnt
-allow init gts6lwifi_apnhlos_file:dir { r_dir_perms mounton };
+# The firmware partition, mounted on /vendor/firmware_mnt (a vendor_file,
+# which init may mount on)
+allow init gts6lwifi_apnhlos_file:dir r_dir_perms;
 # and the persist partition on /mnt/vendor/persist, read-only
 allow init mnt_vendor_file:dir { create_dir_perms mounton };
 allow init gts6lwifi_persist_file:dir r_dir_perms;
