@@ -21,6 +21,12 @@
     <!-- ath10k's access point does 802.11ac (VHT) on 5 GHz -->
     <bool translatable="false" name="config_wifi_softap_ieee80211ac_supported">true</bool>
 
+    <!-- WPA3 (SAE) for the access point, which stock doesn't offer: hostapd
+         does SAE, and the kernel sets the PMF flag on the access point's
+         peers, which the WLAN firmware needs for their protected management
+         frames (its crash with WPA3 before that is to be retested) -->
+    <bool translatable="false" name="config_wifi_softap_sae_supported">true</bool>
+
     <!-- With no telephony to take a country from, take it from the access
          points around (their 802.11d country element): an access point on
          5 GHz needs one -->
