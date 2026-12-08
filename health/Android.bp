@@ -19,7 +19,10 @@ package {
 }
 
 // The health HAL: AOSP's, with the battery's charge cycles counted (see
-// service.cpp). Also the charger mode's, as AOSP's example is.
+// service.cpp). Also the charger mode's, as AOSP's example is, with AOSP's
+// images for its screen (/vendor/etc/res/images/default/charger): without
+// them it had no battery to draw, so it cleared the screen to black and
+// switched it off (X7, X8).
 cc_binary {
     name: "android.hardware.health-service.gts6lwifi",
     relative_install_path: "hw",
@@ -37,6 +40,7 @@ cc_binary {
         "-Werror",
     ],
     overrides: ["charger"],
+    required: ["charger_res_images_vendor"],
 }
 
 cc_test {
