@@ -26,15 +26,16 @@
     <!-- The panel is natively landscape (2560x1600) -->
     <bool name="config_supportAutoRotation">true</bool>
 
-    <!-- Brightness, on the kernel's scale of Samsung's 256 levels (see
+    <!-- Brightness, on the kernel's scale of Samsung's levels (see
          display/display_port_0.xml): stock's whole range, level 0 (2 nits)
-         to 255 (360 nits), rather than AOSP's default, which starts at 3.5%;
-         stock's level 125 (162 nits) by default, and its level 17 (20 nits)
-         when dimmed before the screen goes off -->
+         to 255 (360 nits), and on to 355 (500 nits) in bright light only,
+         rather than AOSP's default, which starts at 3.5%; stock's level 125
+         (162 nits) by default, and its level 17 (20 nits) when dimmed
+         before the screen goes off -->
     <item name="config_screenBrightnessSettingMinimumFloat" format="float" type="dimen">0.0</item>
     <item name="config_screenBrightnessSettingMaximumFloat" format="float" type="dimen">1.0</item>
-    <item name="config_screenBrightnessSettingDefaultFloat" format="float" type="dimen">0.4922</item>
-    <item name="config_screenBrightnessDimFloat" format="float" type="dimen">0.0686</item>
+    <item name="config_screenBrightnessSettingDefaultFloat" format="float" type="dimen">0.3535</item>
+    <item name="config_screenBrightnessDimFloat" format="float" type="dimen">0.0493</item>
 
     <!-- Automatic brightness, from the light sensor (the sensors HAL): its
          curve is the display's (display/display_port_0.xml), and it waits
