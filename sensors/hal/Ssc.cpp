@@ -419,7 +419,7 @@ bool SscClient::Send(const Suid& suid, uint32_t msg_id, std::string_view payload
     return true;
 }
 
-bool SscClient::Receive(const EventCallback& on_event) {
+bool SscClient::Receive(const EventCallback& on_event, bool* refused) {
     for (;;) {
         sockaddr_qrtr from = {};
         socklen_t from_len = sizeof(from);
@@ -444,12 +444,18 @@ bool SscClient::Receive(const EventCallback& on_event) {
         }
         std::string_view tlvs(p + kQmiHeaderSize, len);
         if (type == kQmiResponse && msg_id == kQmiSscControl) {
-            ForEachTlv(tlvs, [](uint8_t t, std::string_view v) {
-                if (t == kTlvResult && v.size() >= 4 && Le16(v.data()) != 0)
+            bool refusal = false;
+            ForEachTlv(tlvs, [&refusal](uint8_t t, std::string_view v) {
+                if (t == kTlvResult && v.size() >= 4 && Le16(v.data()) != 0) {
                     ALOGE("The sensor core refused a request: QMI error %u", Le16(v.data() + 2));
-                if (t == kTlvResponse && v.size() >= 4 && Le32(v.data()) != 0)
+                    refusal = true;
+                }
+                if (t == kTlvResponse && v.size() >= 4 && Le32(v.data()) != 0) {
                     ALOGE("The sensor core refused a request: error %u", Le32(v.data()));
+                    refusal = true;
+                }
             });
+            if (refusal && refused) *refused = true;
         } else if (type == kQmiIndication &&
                    (msg_id == kQmiSscReportSmall || msg_id == kQmiSscReportLarge)) {
             HandleIndication(tlvs, on_event);

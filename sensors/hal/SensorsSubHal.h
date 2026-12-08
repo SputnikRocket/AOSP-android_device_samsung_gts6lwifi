@@ -62,6 +62,8 @@ struct Stream {
     std::unique_ptr<SscClient> client;
     bool active = false;
     float rate = 0;
+    // Its requests the sensor core refused since its last event
+    int refusals = 0;
     // A calibration's latest bias and accuracy
     std::array<float, 3> bias = {};
     int bias_status = -1;
@@ -120,6 +122,7 @@ class SensorsSubHal : public V2_1::implementation::ISensorsSubHal {
     void BuildSensors(const std::vector<SscSensorInfo>& found);
     Sensor* FindSensor(int32_t handle);
     void UpdateStreamLocked(Stream* stream);
+    void HandleRefusalLocked(Stream* stream);
     void Rediscover();
     void Loop();
     void Wake();
@@ -133,8 +136,9 @@ class SensorsSubHal : public V2_1::implementation::ISensorsSubHal {
     SscServiceWatcher watcher_;
     SscService service_;
     bool service_up_ = false;
-    // After the sensor core's service came back: its sensors, to look up
-    // again before streaming, until this time (MonotonicMs)
+    // After the sensor core's service came back, or refused to stream: its
+    // sensors, to look up again before streaming, until this time
+    // (MonotonicMs)
     bool rediscover_ = false;
     int64_t rediscover_until_ = 0;
     std::vector<std::unique_ptr<Stream>> streams_;

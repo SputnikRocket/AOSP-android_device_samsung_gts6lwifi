@@ -188,8 +188,9 @@ class SscClient {
     int fd() const { return fd_; }
     bool Send(const Suid& suid, uint32_t msg_id, std::string_view payload = {});
     // Reads what the socket has, if anything, calling on_event for each of
-    // the sensor core's events; false if the socket failed
-    bool Receive(const EventCallback& on_event);
+    // the sensor core's events, and setting *refused if it refused a
+    // request; false if the socket failed
+    bool Receive(const EventCallback& on_event, bool* refused = nullptr);
     // Receives until done() or the deadline
     void ReceiveUntil(const EventCallback& on_event, const std::function<bool()>& done,
                       int timeout_ms);

@@ -82,6 +82,9 @@ constexpr int kDiscoveryTimeoutMs = 1500;
 // them up again once hexagonrpcd, which init restarts too, serves it the
 // registry
 constexpr int kRediscoveryTimeoutMs = 30000;
+// How many times in a row a stream's request is sent again after the sensor
+// core refused it
+constexpr int kMaxRefusals = 3;
 
 }  // namespace
 
@@ -468,6 +471,9 @@ void SensorsSubHal::UpdateStreamLocked(Stream* stream) {
         rate = 0;
     }
     if (stream->active && rate == stream->rate) return;
+    // While its sensors are looked up again, the sensor core refuses
+    // requests (X9): Rediscover() streams what is wanted once they are back
+    if (rediscover_) return;
 
     if (!stream->client) {
         stream->client = std::make_unique<SscClient>(service_);
@@ -624,6 +630,23 @@ void SensorsSubHal::Wake() {
     if (wake_fd_ >= 0) (void)!write(wake_fd_, &one, sizeof(one));
 }
 
+// The sensor core refused a stream's request: after the SLPI restarted, it
+// does until it has its sensors again, and in X9 the accelerometer, asked
+// for as the service came back, never streamed again. Looks the sensors up
+// again and streams again, a few times in a row at most.
+void SensorsSubHal::HandleRefusalLocked(Stream* stream) {
+    stream->active = false;
+    if (++stream->refusals > kMaxRefusals) {
+        ALOGE("%s: refused %d times in a row; asked again only when next changed",
+              stream->info.data_type.c_str(), stream->refusals - 1);
+        return;
+    }
+    if (!rediscover_ && service_up_) {
+        rediscover_ = true;
+        rediscover_until_ = MonotonicMs() + kRediscoveryTimeoutMs;
+    }
+}
+
 // After the SLPI restarted: its sensors' SUIDs may have changed. Looks them
 // up by data type, a round a second, until all are there or it is time,
 // then streams again what was streaming.
@@ -725,12 +748,19 @@ void SensorsSubHal::Loop() {
             for (size_t i = 0; i < polled.size(); i++) {
                 Stream* stream = polled[i];
                 if (!fds[i + 2].revents || !stream->client) continue;
-                if (!stream->client->Receive([&](const Suid& suid, const SscEvent& event) {
-                        if (suid == stream->info.suid) HandleEventLocked(stream, event, &events);
-                    })) {
+                bool refused = false;
+                if (!stream->client->Receive(
+                            [&](const Suid& suid, const SscEvent& event) {
+                                if (suid != stream->info.suid) return;
+                                stream->refusals = 0;
+                                HandleEventLocked(stream, event, &events);
+                            },
+                            &refused)) {
                     // Opened again when next needed
                     stream->client.reset();
                     stream->active = false;
+                } else if (refused) {
+                    HandleRefusalLocked(stream);
                 }
             }
         }
