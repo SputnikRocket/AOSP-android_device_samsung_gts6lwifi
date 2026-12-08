@@ -113,7 +113,3 @@ service tqftpserv /vendor/bin/tqftpserv-gts6lwifi
     oneshot
     stdio_to_kmsg
 
-service suspend_blocker /vendor/bin/suspend_blocker
-    class early_hal
-    user root
-    group system

@@ -224,9 +224,6 @@ PRODUCT_VENDOR_PROPERTIES += \
     debug.hwui.use_hint_manager=true
 
 PRODUCT_PACKAGES += \
-    suspend_blocker
-
-PRODUCT_PACKAGES += \
     android.hardware.drm-service.clearkey
 
 # Audio: AOSP's AIDL audio HAL, with this device's primary module (audio/):
