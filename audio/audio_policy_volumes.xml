@@ -214,25 +214,26 @@ volume index from 0 to 100.
     <volume stream="AUDIO_STREAM_PATCH" deviceCategory="DEVICE_CATEGORY_HEARING_AID"
                                         ref="FULL_SCALE_VOLUME_CURVE"/>
     <!-- Media on the speakers: stock's volume steps, -43 dB at step 1 to 0 dB
-         at step 15 of 15, as LineageOS's tree for the LTE model records them
-         (ro.vendor.audio.soundbooster.volume_table). With 15 steps, step n
-         takes point 100 * n / 15 (rounded down) of the curve. -->
+         at step 15 of 15, exactly as stock's Sound Booster effect's table for
+         the speaker has them (libsamsungSoundbooster_tdm.so's spkVolume,
+         whose levels count 100 as 0 dB). With 15 steps, step n takes point
+         100 * n / 15 (rounded down) of the curve. -->
     <reference name="GTS6LWIFI_SPEAKER_MEDIA_VOLUME_CURVE">
         <point>1,-4300</point>
         <point>6,-4300</point>
-        <point>13,-3900</point>
-        <point>20,-3400</point>
-        <point>26,-3000</point>
-        <point>33,-2600</point>
+        <point>13,-3810</point>
+        <point>20,-3320</point>
+        <point>26,-2940</point>
+        <point>33,-2570</point>
         <point>40,-2200</point>
-        <point>46,-1900</point>
+        <point>46,-1880</point>
         <point>53,-1700</point>
-        <point>60,-1500</point>
-        <point>66,-1200</point>
+        <point>60,-1420</point>
+        <point>66,-1150</point>
         <point>73,-1000</point>
         <point>80,-800</point>
-        <point>86,-600</point>
-        <point>93,-300</point>
+        <point>86,-550</point>
+        <point>93,-290</point>
         <point>100,0</point>
     </reference>
 </volumes>
