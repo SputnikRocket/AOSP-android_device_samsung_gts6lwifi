@@ -25,6 +25,11 @@ genfscon sysfs   /devices/platform/soc@0/c265000.thermal-sensor/wakeup			u:objec
 genfscon sysfs   /devices/platform/soc@0/ac0000.geniqup/a8c000.i2c/i2c-2/2-0071/power_supply/sm5705-fuel-gauge/wakeup	u:object_r:sysfs_wakeup:s0
 genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0025/power_supply/sm5705-usb/wakeup	u:object_r:sysfs_wakeup:s0
 genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0049/power_supply/sm5705-charger/wakeup	u:object_r:sysfs_wakeup:s0
+# The charger's own, which wakes the tablet to check the battery's
+# temperature while plugged in (from kernel run 84), and the Wi-Fi
+# controller's, made again when its firmware restarts (X9)
+genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0049/wakeup	u:object_r:sysfs_wakeup:s0
+genfscon sysfs   /devices/platform/soc@0/18800000.wifi/wakeup				u:object_r:sysfs_wakeup:s0
 # The SM5705's charger (I2C4, from kernel run 83), which the health HAL lists
 genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0049/power_supply	u:object_r:sysfs_batteryinfo:s0
 # The kernel's firmware search path, which tqftpserv reads
