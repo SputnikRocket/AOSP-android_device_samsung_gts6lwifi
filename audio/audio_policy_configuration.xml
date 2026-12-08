@@ -25,8 +25,8 @@
 
     <modules>
         <!-- The speakers play stereo, mapped onto all four by the screen's
-             rotation. The microphones have no driver yet: the built-in
-             microphone records silence. The tablet has no headphone jack. -->
+             rotation. The two microphones record mono (the main one) or
+             stereo. The tablet has no headphone jack. -->
         <module name="primary" halVersion="3.0">
             <attachedDevices>
                 <item>Speaker</item>
@@ -40,7 +40,8 @@
                 </mixPort>
                 <mixPort name="primary input" role="sink">
                     <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
-                             samplingRates="48000" channelMasks="AUDIO_CHANNEL_IN_MONO"/>
+                             samplingRates="48000"
+                             channelMasks="AUDIO_CHANNEL_IN_MONO,AUDIO_CHANNEL_IN_STEREO"/>
                 </mixPort>
             </mixPorts>
             <devicePorts>

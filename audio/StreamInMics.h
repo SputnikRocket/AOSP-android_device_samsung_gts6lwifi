@@ -1,0 +1,75 @@
+/*
+ * Copyright (C) 2026 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+#include "core-impl/Stream.h"
+
+struct pcm;
+
+namespace aidl::android::hardware::audio::core::gts6lwifi {
+
+// The codec's input gains for a stream, as stock's mixer paths set them
+struct MicGains {
+    int analog;   // dB, 0 to 31
+    int digital;  // 0.5 dB steps from -64 dB: 128 is 0 dB
+};
+
+// The two microphones, on the CS48L33 codec, as one stream: the main
+// microphone for mono, both (sub on the left, main on the right, as stock)
+// for stereo.
+class StreamInMics final : public StreamIn, public StreamCommonImpl {
+  public:
+    friend class ndk::SharedRefBase;
+
+    StreamInMics(StreamContext&& context,
+                 const ::aidl::android::hardware::audio::common::SinkMetadata& sinkMetadata,
+                 const std::vector<::aidl::android::media::audio::common::MicrophoneInfo>&
+                         microphones);
+    ~StreamInMics();
+
+    // DriverInterface, on the stream's worker thread
+    ::android::status_t init(DriverCallbackInterface* callback) override;
+    ::android::status_t drain(StreamDescriptor::DrainMode mode) override;
+    ::android::status_t flush() override;
+    ::android::status_t pause() override;
+    ::android::status_t standby() override;
+    ::android::status_t start() override;
+    ::android::status_t transfer(void* buffer, size_t frameCount, size_t* actualFrameCount,
+                                 int32_t* latencyMs) override;
+    ::android::status_t refinePosition(StreamDescriptor::Position* position) override;
+    void shutdown() override;
+
+  private:
+    void onClose(StreamDescriptor::State) override { defaultOnClose(); }
+
+    void closePcm();
+
+    const int mSampleRate;
+    const size_t mChannels;  // 1 or 2
+    const MicGains mGains;
+
+    // Used on the worker thread only
+    struct pcm* mPcm = nullptr;
+    bool mSilence = false;  // no microphones: record silence, in real time
+    std::vector<int16_t> mBuffer;
+};
+
+}  // namespace aidl::android::hardware::audio::core::gts6lwifi

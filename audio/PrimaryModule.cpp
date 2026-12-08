@@ -20,7 +20,7 @@
 
 #include <android-base/logging.h>
 
-#include "core-impl/StreamStub.h"
+#include "StreamInMics.h"
 
 using aidl::android::hardware::audio::common::SinkMetadata;
 using aidl::android::hardware::audio::common::SourceMetadata;
@@ -42,12 +42,16 @@ ndk::ScopedAStatus PrimaryModule::updateScreenRotation(ScreenRotation rotation) 
     return ndk::ScopedAStatus::ok();
 }
 
-// The microphones (on the CS48L33 codec) have no driver yet: record silence
+// The two microphones, on the CS48L33 codec
 ndk::ScopedAStatus PrimaryModule::createInputStream(StreamContext&& context,
                                                     const SinkMetadata& sinkMetadata,
                                                     const std::vector<MicrophoneInfo>& microphones,
                                                     std::shared_ptr<StreamIn>* result) {
-    return createStreamInstance<StreamInStub>(result, std::move(context), sinkMetadata,
+    if (context.isMmap()) {
+        LOG(ERROR) << __func__ << ": MMAP streams are not supported";
+        return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
+    }
+    return createStreamInstance<StreamInMics>(result, std::move(context), sinkMetadata,
                                               microphones);
 }
 

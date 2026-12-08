@@ -24,9 +24,8 @@
 
 namespace aidl::android::hardware::audio::core::gts6lwifi {
 
-// The primary ("default") module: the speakers, and (until the microphones
-// have a driver) a silent built-in microphone. AOSP's default HAL serves the
-// other modules.
+// The primary ("default") module: the speakers and the microphones. AOSP's
+// default HAL serves the other modules.
 class PrimaryModule final : public Module {
   public:
     explicit PrimaryModule(std::unique_ptr<Configuration>&& config);
