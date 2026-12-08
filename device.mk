@@ -264,7 +264,7 @@ PRODUCT_VENDOR_PROPERTIES += \
     media.c2.hal.selection=aidl \
     debug.stagefright.c2inputsurface=-1
 
-# Media: the hardware video codecs (Venus, kernel run 85 on), as Codec2's
+# Media: the hardware video codecs (Venus, kernel run 86 on), as Codec2's
 # V4L2 components from external/v4l2_codec2, served as the AIDL component
 # store "default" (media/), with stock's codecs' limits. The V4L2 components'
 # allocators (the plugin store) have to be in Codec2's pool mask.
