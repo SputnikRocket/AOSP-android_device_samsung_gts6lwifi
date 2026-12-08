@@ -130,7 +130,6 @@ cc_binary {
         "liblog",
         "libcutils",
         "libbinder",
-        "libhidlbase",
         "libutils",
         "libjsoncpp",
     ],
