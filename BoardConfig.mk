@@ -54,6 +54,8 @@ BOARD_PREBUILT_DTBOIMAGE := $(TARGET_KERNEL_DIR)/dtbo.img
 #    regulatory database, the WLAN firmware's description and board data
 #  - Bluetooth's UART driver (hci_uart, with btqca): the controller's
 #    firmware and NVM
+#  - the video codec's driver (venus-core, with its decoder and encoder):
+#    the video firmware
 GTS6LWIFI_KERNEL_MODULES := \
     qcom_pil_info.ko \
     qcom_common.ko \
@@ -66,13 +68,16 @@ GTS6LWIFI_KERNEL_MODULES := \
     ath10k_core.ko \
     ath10k_snoc.ko \
     btqca.ko \
-    hci_uart.ko
+    hci_uart.ko \
+    venus-core.ko \
+    venus-dec.ko \
+    venus-enc.ko
 BOARD_VENDOR_KERNEL_MODULES := \
     $(wildcard $(addprefix $(TARGET_KERNEL_DIR)/modules/,$(GTS6LWIFI_KERNEL_MODULES)))
 # The kernel CI strips them already; stripping again drops their signatures
 BOARD_DO_NOT_STRIP_VENDOR_MODULES := true
 ifneq ($(words $(BOARD_VENDOR_KERNEL_MODULES)),$(words $(GTS6LWIFI_KERNEL_MODULES)))
-  $(warning Missing kernel modules in $(TARGET_KERNEL_DIR)/modules (no remote processors, Wi-Fi or Bluetooth): see device/samsung/gts6lwifi/README.md)
+  $(warning Missing kernel modules in $(TARGET_KERNEL_DIR)/modules (no remote processors, Wi-Fi, Bluetooth or video codec): see device/samsung/gts6lwifi/README.md)
 endif
 BOARD_BOOTIMAGE_PARTITION_SIZE := 67108864
 BOARD_DTBOIMG_PARTITION_SIZE := 10485760

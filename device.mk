@@ -265,6 +265,21 @@ PRODUCT_VENDOR_PROPERTIES += \
     media.c2.hal.selection=aidl \
     debug.stagefright.c2inputsurface=-1
 
+# Media: the hardware video codecs (Venus, kernel run 84 on), as Codec2's
+# V4L2 components from external/v4l2_codec2, served as the AIDL component
+# store "default" (media/), with stock's codecs' limits. The V4L2 components'
+# allocators (the plugin store) have to be in Codec2's pool mask.
+PRODUCT_SOONG_NAMESPACES += external/v4l2_codec2
+PRODUCT_PACKAGES += \
+    android.hardware.media.c2-service.gts6lwifi \
+    libc2plugin_store
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/media/media_codecs_c2.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs_c2.xml
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.vendor.v4l2_codec2.decode_concurrent_instances=16 \
+    ro.vendor.v4l2_codec2.encode_concurrent_instances=16 \
+    debug.stagefright.c2-poolmask=0xf50000
+
 #
 # Remote processors: the kernel has the protection domain mapper and the
 # QRTR name service built in; the modem (which also runs the WLAN firmware)

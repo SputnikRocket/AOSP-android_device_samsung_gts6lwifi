@@ -45,3 +45,6 @@
 # the boot animation (sphal namespace), and with them this vendor library
 # of theirs
 /vendor/lib(64)?/libaconfig_storage_read_api_cc\.so			u:object_r:same_process_hal_file:s0
+
+# The hardware video codecs' Codec2 service (media/), as AOSP's
+/vendor/bin/hw/android\.hardware\.media\.c2-service\.gts6lwifi		u:object_r:mediacodec_exec:s0

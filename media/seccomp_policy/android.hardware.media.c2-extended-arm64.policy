@@ -1,0 +1,11 @@
+# The V4L2 components' system calls beyond AOSP's default policy for a
+# Codec2 service: libchrome's message loops and threads, and the 64-bit
+# counterparts of what v4l2_codec2's README asks for
+epoll_create1: 1
+epoll_ctl: 1
+epoll_pwait: 1
+eventfd2: 1
+getcwd: 1
+pselect6: 1
+statfs: 1
+sysinfo: 1

@@ -1,0 +1,4 @@
+# The hardware video codecs' Codec2 service (media/) opens the video codec's
+# decoder and encoder (/dev/video*), as v4l2_codec2 does
+allow mediacodec video_device:dir r_dir_perms;
+allow mediacodec video_device:chr_file rw_file_perms;

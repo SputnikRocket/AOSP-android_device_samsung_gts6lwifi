@@ -26,6 +26,9 @@ subsystem usbmisc
 /dev/dri/renderD128       0666   system     graphics
 
 /dev/qcom_rmtfs_mem1      0660   system     system
+
+# The video codec's decoder and encoder (Venus), for the Codec2 service
+/dev/video*               0660   system     camera
 /dev/fastrpc-*            0660   system     system
 
 # The panel's backlight. drm_hwcomposer (user system) sets the brightness
