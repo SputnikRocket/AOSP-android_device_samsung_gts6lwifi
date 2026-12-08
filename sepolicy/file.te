@@ -42,3 +42,7 @@ type sysfs_gts6lwifi_ufs_discard, sysfs_type, fs_type;
 
 # The kernel's firmware search path (/sys/module/firmware_class/parameters/path)
 type sysfs_gts6lwifi_fw_path, sysfs_type, fs_type;
+
+# The touchscreen's power/wakeup: whether a double tap wakes the tablet,
+# which the power HAL sets (power/powerhint.json)
+type sysfs_gts6lwifi_touch_wakeup, sysfs_type, fs_type;

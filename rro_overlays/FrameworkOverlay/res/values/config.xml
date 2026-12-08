@@ -48,4 +48,12 @@
     <!-- The book cover's magnet (the hall sensor, SW_LID) puts the tablet to
          sleep and wakes it, as on stock -->
     <bool name="config_lidControlsSleep">true</bool>
+
+    <!-- Double tap to wake (Settings, Display, "Tap to wake"), on by
+         default: the power manager passes the setting to the power HAL as
+         its DOUBLE_TAP_TO_WAKE mode, which enables the touchscreen as a
+         wakeup source (power/powerhint.json). With the screen off, the
+         touchscreen's controller then watches for a double tap, and the
+         kernel reports it as KEY_WAKEUP, as stock's does -->
+    <bool name="config_supportDoubleTapWake">true</bool>
 </resources>
