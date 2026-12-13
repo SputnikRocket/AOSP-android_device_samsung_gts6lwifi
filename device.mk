@@ -101,6 +101,14 @@ PRODUCT_VENDOR_PROPERTIES += \
 PRODUCT_VENDOR_PROPERTIES += \
     ro.crypto.dm_default_key.options_format.version=2
 
+# Adopted storage (a microSD card formatted as internal storage): its files'
+# encryption, as /data's, with version 2 policies. vold's default on devices
+# that launched before Android 10 encrypts file names with AES-256-HEH, which
+# the mainline kernel doesn't have: it then can't open the adopted card. The
+# SD controller has no inline encryption, so the kernel encrypts in software.
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.crypto.volume.options=aes-256-xts:aes-256-cts:v2
+
 #
 # Graphics: Mesa freedreno (OpenGL ES 3.2) and turnip (Vulkan 1.3) on the MSM
 # DRM driver, upstream's (BoardConfig.mk), with drm_hwcomposer and minigbm,
