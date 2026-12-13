@@ -19,7 +19,8 @@
  * stream, routed to the secondary TDM interface) has a channel for each: each
  * amplifier plays one TDM slot, in the order of the device tree's sound card
  * (FL, FR, RL, RR). Android plays stereo: this maps it onto the speakers by
- * the screen's rotation (SpeakerRouting.cpp).
+ * the screen's rotation (SpeakerRouting.cpp), then applies the speakers'
+ * tuning for the volume (SpeakerDsp.cpp).
  */
 
 #define LOG_TAG "AHAL_StreamOutSpeakers"
@@ -85,7 +86,9 @@ StreamOutSpeakers::StreamOutSpeakers(StreamContext&& context, const SourceMetada
       mRotation(std::move(rotation)),
       mAmps(std::move(amps)),
       mSampleRate(getContext().getSampleRate()),
-      mRouter(currentRouting()) {}
+      mRouter(currentRouting()) {
+    updateVolumeStep(sourceMetadata);
+}
 
 StreamOutSpeakers::~StreamOutSpeakers() {
     cleanupWorker();
@@ -100,7 +103,33 @@ StreamOutSpeakers::~StreamOutSpeakers() {
         return ::android::NO_INIT;
     }
     mBuffer.resize(getContext().getBufferSizeInFrames() * kSpeakerCount);
+    mTuner = std::make_unique<SpeakerTuner>(static_cast<float>(mSampleRate));
     return ::android::OK;
+}
+
+// AudioFlinger mixes the tracks at their volumes, and gives them in the
+// metadata, with each change: the tuning follows the loudest. With no
+// tracks, it keeps the last.
+ndk::ScopedAStatus StreamOutSpeakers::updateMetadata(const SourceMetadata& sourceMetadata) {
+    ndk::ScopedAStatus status = StreamOut::updateMetadata(sourceMetadata);
+    if (status.isOk()) {
+        updateVolumeStep(sourceMetadata);
+    }
+    return status;
+}
+
+void StreamOutSpeakers::updateVolumeStep(const SourceMetadata& sourceMetadata) {
+    if (sourceMetadata.tracks.empty()) {
+        return;
+    }
+    float gain = 0;
+    for (const auto& track : sourceMetadata.tracks) {
+        gain = std::max(gain, track.gain);
+    }
+    const int step = volumeStepFor(gain);
+    if (mVolumeStep.exchange(step, std::memory_order_relaxed) != step) {
+        LOG(DEBUG) << __func__ << ": " << step;
+    }
 }
 
 ::android::status_t StreamOutSpeakers::drain(StreamDescriptor::DrainMode) {
@@ -181,6 +210,7 @@ Routing StreamOutSpeakers::currentRouting() const {
     }
     mRouter.route(static_cast<const int16_t*>(buffer), mBuffer.data(), frameCount,
                   currentRouting());
+    mTuner->process(mBuffer.data(), frameCount, mVolumeStep.load(std::memory_order_relaxed));
 
     // tinyalsa recovers from underruns itself
     if (pcm_writei(mPcm, mBuffer.data(), static_cast<unsigned int>(frameCount)) < 0) {
@@ -188,11 +218,13 @@ Routing StreamOutSpeakers::currentRouting() const {
         return ::android::INVALID_OPERATION;
     }
     *actualFrameCount = frameCount;
-    *latencyMs = static_cast<int32_t>(pcm_get_buffer_size(mPcm) * MILLIS_PER_SECOND / mSampleRate);
+    *latencyMs = static_cast<int32_t>((pcm_get_buffer_size(mPcm) + SpeakerTuner::kLatencyFrames) *
+                                      MILLIS_PER_SECOND / mSampleRate);
     return ::android::OK;
 }
 
-// The position counts the frames written: take off those not played yet.
+// The position counts the frames written: take off those not played yet,
+// in the sound card's buffer and in the tuning.
 ::android::status_t StreamOutSpeakers::refinePosition(StreamDescriptor::Position* position) {
     if (mPcm == nullptr) {
         return ::android::OK;
@@ -202,7 +234,8 @@ Routing StreamOutSpeakers::currentRouting() const {
     if (pcm_get_htimestamp(mPcm, &avail, &timestamp) != 0) {
         return ::android::OK;  // not running yet
     }
-    const int64_t queued = static_cast<int64_t>(pcm_get_buffer_size(mPcm)) - avail;
+    const int64_t queued = static_cast<int64_t>(pcm_get_buffer_size(mPcm)) - avail +
+                           static_cast<int64_t>(SpeakerTuner::kLatencyFrames);
     position->frames = std::max<int64_t>(position->frames - queued, 0);
     position->timeNs = audio_utils_ns_from_timespec(&timestamp);
     return ::android::OK;
@@ -213,6 +246,9 @@ void StreamOutSpeakers::closePcm() {
         mAmps->report();
         pcm_close(mPcm);
         mPcm = nullptr;
+    }
+    if (mTuner != nullptr) {
+        mTuner->reset();  // nothing of this playback in the next
     }
     mDiscard = false;  // try again on the next start
 }

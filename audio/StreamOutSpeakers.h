@@ -25,6 +25,7 @@
 #include <aidl/android/hardware/audio/core/IModule.h>
 
 #include "SpeakerAmps.h"
+#include "SpeakerDsp.h"
 #include "SpeakerRouting.h"
 #include "core-impl/Stream.h"
 
@@ -39,7 +40,7 @@ using ScreenRotation = IModule::ScreenRotation;
 using RotationState = std::atomic<ScreenRotation>;
 
 // The four speakers, as one stream: Android's stereo, mapped onto the
-// speakers by the screen's rotation.
+// speakers by the screen's rotation, with their tuning for the volume.
 class StreamOutSpeakers final : public StreamOut, public StreamCommonImpl {
   public:
     friend class ndk::SharedRefBase;
@@ -66,6 +67,11 @@ class StreamOutSpeakers final : public StreamOut, public StreamCommonImpl {
 
   private:
     void onClose(StreamDescriptor::State) override { defaultOnClose(); }
+    ndk::ScopedAStatus updateMetadata(
+            const ::aidl::android::hardware::audio::common::SourceMetadata& sourceMetadata)
+            override;
+    void updateVolumeStep(
+            const ::aidl::android::hardware::audio::common::SourceMetadata& sourceMetadata);
 
     void closePcm();
     Routing currentRouting() const;
@@ -73,11 +79,13 @@ class StreamOutSpeakers final : public StreamOut, public StreamCommonImpl {
     const std::shared_ptr<const RotationState> mRotation;
     const std::shared_ptr<SpeakerAmps> mAmps;
     const int mSampleRate;
+    std::atomic<int> mVolumeStep = static_cast<int>(kVolumeSteps) - 1;
 
     // Used on the worker thread only
     struct pcm* mPcm = nullptr;
     bool mDiscard = false;  // no sound card: play nothing, in real time
     SpeakerRouter mRouter;
+    std::unique_ptr<SpeakerTuner> mTuner;
     std::vector<int16_t> mBuffer;
 };
 

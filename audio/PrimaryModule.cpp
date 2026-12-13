@@ -18,6 +18,8 @@
 
 #include "PrimaryModule.h"
 
+#include <algorithm>
+
 #include <android-base/logging.h>
 
 #include "StreamInMics.h"
@@ -66,9 +68,10 @@ ndk::ScopedAStatus PrimaryModule::createOutputStream(
                                                    offloadInfo, mRotation, mAmps);
 }
 
-// Two of the speakers' four periods
-int32_t PrimaryModule::getNominalLatencyMs(const AudioPortConfig&) {
-    return 20;
+// Two of the speakers' four periods, and their tuning's delay
+int32_t PrimaryModule::getNominalLatencyMs(const AudioPortConfig& portConfig) {
+    const int32_t rate = portConfig.sampleRate.has_value() ? portConfig.sampleRate->value : 48000;
+    return 20 + static_cast<int32_t>(SpeakerTuner::kLatencyFrames) * 1000 / std::max(rate, 1);
 }
 
 }  // namespace aidl::android::hardware::audio::core::gts6lwifi
