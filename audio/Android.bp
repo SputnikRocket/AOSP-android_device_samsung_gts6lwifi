@@ -119,6 +119,22 @@ cc_test {
     ],
 }
 
+// The speakers' tuning: its filters, dynamics and volume steps
+cc_test {
+    name: "gts6lwifi_speaker_dsp_test",
+    host_supported: true,
+    srcs: [
+        "SpeakerDsp.cpp",
+        "SpeakerDspTest.cpp",
+        "SpeakerTuning.cpp",
+    ],
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+}
+
 prebuilt_etc {
     name: "gts6lwifi_audio_policy_configuration.xml",
     vendor: true,
