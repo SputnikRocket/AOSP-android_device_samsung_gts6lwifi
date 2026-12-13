@@ -25,7 +25,7 @@ Everything for this hardware is on the vendor partition (see [GSI](#gsi)).
 | Wi-Fi (WCN3998, ath10k) | Station, hotspot (2.4 and 5 GHz) and Wi-Fi Direct work, through wpa_supplicant and hostapd over nl80211, with AOSP's Wi-Fi HAL and this device's library for it ([`wifi/hal`](wifi/hal)). See [Known issues](#known-issues) |
 | Bluetooth (WCN3998, hci_qca) | Works, A2DP included: the default Bluetooth HAL over the kernel's HCI user channel, with an address set at boot. The fix for Bluetooth at boot (kernel run 67 on) still has to be tested |
 | KeyMint, Gatekeeper | Software implementations: the mainline kernel has no Qualcomm TEE (qseecom) driver |
-| Speakers (four CS35L41) | AOSP's audio HAL, with this device's primary module ([`audio`](audio)): stereo on all four, following the screen's rotation, protected by stock's speaker protection on the amplifiers' DSPs, with each speaker's factory calibration (see [Audio](#audio)). All four play, in every rotation (X6, kernel run 79: on X4 and X5 only two did, the kernel giving the amplifiers 16-bit TDM slots where the DSP sends 32-bit ones). They rattled above media step 12 of 15, stock's -8 dB (X8), where they were capped until X10; stock's full range is back, as on stock. Stock keeps the top steps clean with its Sound Booster, whose music engine compresses more as the volume rises: an open-source implementation of its tuning (stock's `SoundBoosterParam.txt`) is in progress, so the top steps may still rattle |
+| Speakers (four CS35L41) | AOSP's audio HAL, with this device's primary module ([`audio`](audio)): stereo on all four, following the screen's rotation, protected by stock's speaker protection on the amplifiers' DSPs, with each speaker's factory calibration (see [Audio](#audio)). All four play, in every rotation (X6, kernel run 79: on X4 and X5 only two did, the kernel giving the amplifiers 16-bit TDM slots where the DSP sends 32-bit ones). They rattled above media step 12 of 15, stock's -8 dB (X8), where they were capped until X10; stock's full range is back, as on stock. Stock keeps the top steps clean with its Sound Booster, whose music engine compresses more as the volume rises: the HAL now applies the same tuning (each speaker's equalizer, and dynamics for each volume step), with our own processing written from an analysis of stock's engine (see [Speaker tuning](#speaker-tuning)); to be tested |
 | Video codecs (Venus) | The hardware decoders (H.264, HEVC, VP8, VP9) and encoders (H.264, VP8): v4l2_codec2's V4L2 components, as the AIDL Codec2 component store `default` ([`media`](media)), with stock's limits. In X9 the kernel's codec never probed (its clock controller wasn't built; kernel run 86 builds it), and with no device the framework still picked the hardware decoder, which failed, so no video played: the store now lists only the components a V4L2 device can run, and with none, the software codecs play. The V4L2 components rank before AOSP's software codecs (0x80, against 0x200), so the hardware encoders record the screen and the camera's video once there; v4l2_codec2 has no HEVC encoder, and Venus on SM8150 no VP9 one, so those stay in software. The software codecs are AOSP's |
 | Microphones | New, still to be tested on the tablet: the two microphones, on the CS48L33 codec (mainline's CS48L32 driver, with this tree's next kernel), recorded by the audio HAL ([`audio/StreamInMics.cpp`](audio/StreamInMics.cpp)) with stock's routing, filter and gains: the main microphone for mono, both for stereo. With an older kernel the built-in microphone records silence |
 | Suspend | New, still to be tested on the tablet: the tablet suspends with the screen off, as on stock. Up to X9 it never did: the dragonboard's suspend blocker held a wakelock from boot. X8's and X9's tests with it stopped showed suspend and resume working; each resume crashed the SLPI's sensor process, which this tree's next kernel avoids (FastRPC no longer restarts a remote call a suspend interrupted) |
@@ -358,6 +358,46 @@ from -43 dB at step 1 to 0 dB at step 15. The low steps are 6 to 10 dB
 louder than AOSP's (-34 dB at step 3, where AOSP's is -40 dB); from step 9
 (-15 dB) up, they are within 2.5 dB of AOSP's. The other streams and
 devices have AOSP's steps, as on LineageOS.
+
+### Speaker tuning
+
+Stock tunes the speakers with Samsung's Sound Booster, an effect in front of
+them that equalizes each speaker and, for media, compresses more as the
+volume rises: what keeps the top volume steps loud and clean. The HAL applies
+the same tuning, in its own processing
+([`SpeakerDsp.cpp`](audio/SpeakerDsp.cpp)), written from a static analysis
+of stock's engine (`lib_SoundBooster_ver_Quad_1000.so`, never run): its
+structure, curves, detectors and timing, and the tuning it is given for this
+tablet, which is in [`SpeakerTuning.cpp`](audio/SpeakerTuning.cpp). Nothing
+of Samsung's is needed on the tablet for it. For each speaker, after the
+routing, in stock's order:
+
+* its equalizer: eight peaking filters, measured for each speaker;
+* a high-pass filter at 75 Hz (Butterworth, 4th order, before the bands and
+  again after them);
+* a slow boost of quiet passages (up to 3 dB, from the peak over the last
+  second);
+* twelve bands' dynamics, on 512-point spectra (10.7 ms frames, every
+  5.3 ms): a gain at low levels and a level at full scale for each band,
+  from crossovers at 175, 376, 800 Hz (stock's low filter bank), then 655,
+  900, 1250, 1750, 3000, 5000, 7000, 9000 and 11000 Hz (its spectral bands);
+* a full-band RMS compressor (at the top step: 2 dB of gain at low levels,
+  -4 dB at full scale), and a peak limiter at full scale, with a 5.3 ms
+  lookahead.
+
+The dynamics follow the volume step: AudioFlinger gives the HAL each track's
+volume in the stream's metadata, and the step is the loudest track's, by
+stock's volume table. At steps 1 and 2 the bands do nothing; from step 3
+they hold loud sounds down, more at each step, and from step 4 they also
+lift quiet ones a little: at step 15, a full-scale tone comes out of most bands 12 to 16 dB
+down, of the top three 7 dB down. The processing delays the speakers by 16 ms
+(768 frames, in the latency and the position the HAL reports), and takes
+about 3 % of a core for the four. `atest gts6lwifi_speaker_dsp_test` checks
+the filters, the curves, the bands and the limiter.
+
+Where the analysis left a choice, it is ours: the spectral bands' overlap (a
+third of an octave each side of a crossover), and stock's low bands, which
+it splits with IIR filters, done on the same spectra.
 
 ## GSI
 
