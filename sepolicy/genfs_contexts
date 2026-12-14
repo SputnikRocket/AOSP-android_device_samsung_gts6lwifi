@@ -36,6 +36,11 @@ genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c80000.i2c/i2c-3/3-0049/
 genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c80000.i2c/i2c-3/3-0049/power/wakeup	u:object_r:sysfs_gts6lwifi_touch_wakeup:s0
 # The SM5705's charger (I2C4, from kernel run 83), which the health HAL lists
 genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0049/power_supply	u:object_r:sysfs_batteryinfo:s0
+# The USB-C port's controller (the S2MM005, I2C15, bus 5 from kernel run
+# 98): its power supply, which the health HAL reads, and its wakeup sources
+genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c94000.i2c/i2c-5/5-0033/power_supply	u:object_r:sysfs_batteryinfo:s0
+genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c94000.i2c/i2c-5/5-0033/power_supply/s2mm005-typec/wakeup	u:object_r:sysfs_wakeup:s0
+genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c94000.i2c/i2c-5/5-0033/wakeup	u:object_r:sysfs_wakeup:s0
 # The kernel's firmware search path, which tqftpserv reads
 genfscon sysfs   /module/firmware_class/parameters/path				u:object_r:sysfs_gts6lwifi_fw_path:s0
 # The power key's and volume keys' wakeup source
