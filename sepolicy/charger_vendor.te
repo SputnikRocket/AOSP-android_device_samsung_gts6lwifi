@@ -1,0 +1,3 @@
+# The off-mode charger's screen: minui finds the display's DRM device in
+# /dev/dri (X10: denied in the charger log, the system being permissive)
+allow charger_vendor dri_device:dir search;
