@@ -180,6 +180,7 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/tablet_core_hardware.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/tablet_core_hardware.xml \
     frameworks/native/data/etc/android.hardware.touchscreen.multitouch.jazzhand.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.touchscreen.multitouch.jazzhand.xml \
     frameworks/native/data/etc/android.hardware.usb.accessory.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.usb.accessory.xml \
+    frameworks/native/data/etc/android.hardware.usb.host.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.usb.host.xml \
     frameworks/native/data/etc/android.software.app_widgets.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.app_widgets.xml \
     frameworks/native/data/etc/android.software.backup.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.backup.xml \
     frameworks/native/data/etc/android.software.device_admin.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.device_admin.xml \
@@ -207,6 +208,11 @@ PRODUCT_PACKAGES += \
 # The vibrator, through its force feedback input device (vibrator/)
 PRODUCT_PACKAGES += \
     android.hardware.vibrator-service.gts6lwifi
+
+# USB-C: AOSP's USB HAL, which follows the kernel's Type-C port (the
+# S2MM005's) and switches its roles. The kernel does the host mode itself.
+PRODUCT_PACKAGES += \
+    android.hardware.usb-service.example
 
 # Power and thermal: the Pixel HALs (pixel/, as AOSP last released them),
 # configured for this tablet. Power: libperfmgr's, which raises and caps the
