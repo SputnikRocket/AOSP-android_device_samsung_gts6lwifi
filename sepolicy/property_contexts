@@ -5,3 +5,5 @@ vendor.mesa.			u:object_r:vendor_mesa_prop:s0
 # The WLAN firmware's and driver's versions, set by the Wi-Fi HAL
 vendor.wlan.firmware.version	u:object_r:vendor_gts6lwifi_wlan_version_prop:s0
 vendor.wlan.driver.version	u:object_r:vendor_gts6lwifi_wlan_version_prop:s0
+# Whether the audio HAL applies the speakers' tuning (on unless false)
+vendor.audio.speaker_tuning	u:object_r:vendor_gts6lwifi_audio_prop:s0

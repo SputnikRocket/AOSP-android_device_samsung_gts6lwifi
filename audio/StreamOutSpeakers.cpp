@@ -31,6 +31,7 @@
 #include <ctime>
 
 #include <android-base/logging.h>
+#include <android-base/properties.h>
 #include <audio_utils/clock.h>
 #include <tinyalsa/pcm.h>
 #include <unistd.h>
@@ -45,6 +46,10 @@ using aidl::android::media::audio::common::PcmType;
 namespace aidl::android::hardware::audio::core::gts6lwifi {
 
 namespace {
+
+// Set to false to play without the speakers' tuning, from the next start:
+// for comparison
+constexpr char kTuningProperty[] = "vendor.audio.speaker_tuning";
 
 // The sound card's first PCM: the ADSP's MultiMedia1 stream
 constexpr unsigned int kCard = 0;
@@ -158,6 +163,12 @@ void StreamOutSpeakers::updateVolumeStep(const SourceMetadata& sourceMetadata) {
         return ::android::OK;  // resuming after a pause
     }
 
+    const bool tuning = ::android::base::GetBoolProperty(kTuningProperty, true);
+    if (tuning != mTuningEnabled) {
+        LOG(INFO) << __func__ << ": speaker tuning " << (tuning ? "on" : "off");
+        mTuningEnabled = tuning;
+    }
+
     struct pcm_config config = {};
     config.channels = kSpeakerCount;
     config.rate = mSampleRate;
@@ -210,7 +221,9 @@ Routing StreamOutSpeakers::currentRouting() const {
     }
     mRouter.route(static_cast<const int16_t*>(buffer), mBuffer.data(), frameCount,
                   currentRouting());
-    mTuner->process(mBuffer.data(), frameCount, mVolumeStep.load(std::memory_order_relaxed));
+    if (mTuningEnabled) {
+        mTuner->process(mBuffer.data(), frameCount, mVolumeStep.load(std::memory_order_relaxed));
+    }
 
     // tinyalsa recovers from underruns itself
     if (pcm_writei(mPcm, mBuffer.data(), static_cast<unsigned int>(frameCount)) < 0) {
@@ -218,7 +231,7 @@ Routing StreamOutSpeakers::currentRouting() const {
         return ::android::INVALID_OPERATION;
     }
     *actualFrameCount = frameCount;
-    *latencyMs = static_cast<int32_t>((pcm_get_buffer_size(mPcm) + SpeakerTuner::kLatencyFrames) *
+    *latencyMs = static_cast<int32_t>((pcm_get_buffer_size(mPcm) + tuningLatencyFrames()) *
                                       MILLIS_PER_SECOND / mSampleRate);
     return ::android::OK;
 }
@@ -235,7 +248,7 @@ Routing StreamOutSpeakers::currentRouting() const {
         return ::android::OK;  // not running yet
     }
     const int64_t queued = static_cast<int64_t>(pcm_get_buffer_size(mPcm)) - avail +
-                           static_cast<int64_t>(SpeakerTuner::kLatencyFrames);
+                           static_cast<int64_t>(tuningLatencyFrames());
     position->frames = std::max<int64_t>(position->frames - queued, 0);
     position->timeNs = audio_utils_ns_from_timespec(&timestamp);
     return ::android::OK;

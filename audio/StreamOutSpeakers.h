@@ -75,6 +75,9 @@ class StreamOutSpeakers final : public StreamOut, public StreamCommonImpl {
 
     void closePcm();
     Routing currentRouting() const;
+    size_t tuningLatencyFrames() const {
+        return mTuningEnabled ? SpeakerTuner::kLatencyFrames : 0;
+    }
 
     const std::shared_ptr<const RotationState> mRotation;
     const std::shared_ptr<SpeakerAmps> mAmps;
@@ -86,6 +89,7 @@ class StreamOutSpeakers final : public StreamOut, public StreamCommonImpl {
     bool mDiscard = false;  // no sound card: play nothing, in real time
     SpeakerRouter mRouter;
     std::unique_ptr<SpeakerTuner> mTuner;
+    bool mTuningEnabled = true;  // vendor.audio.speaker_tuning, read at each start
     std::vector<int16_t> mBuffer;
 };
 

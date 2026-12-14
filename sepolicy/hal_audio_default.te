@@ -2,3 +2,6 @@
 allow hal_audio_default mnt_vendor_file:dir search;
 allow hal_audio_default gts6lwifi_efs_file:dir search;
 allow hal_audio_default gts6lwifi_efs_file:file r_file_perms;
+
+# The switch for the speakers' tuning (vendor.audio.speaker_tuning)
+get_prop(hal_audio_default, vendor_gts6lwifi_audio_prop)
