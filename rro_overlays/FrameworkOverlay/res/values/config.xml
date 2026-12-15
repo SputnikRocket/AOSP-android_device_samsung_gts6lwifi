@@ -46,6 +46,13 @@
     <integer name="config_autoBrightnessBrighteningLightDebounce">2000</integer>
     <integer name="config_autoBrightnessDarkeningLightDebounce">6000</integer>
 
+    <!-- Doze, which AOSP leaves off: with the screen off and on battery, the
+         device idle controller holds apps' jobs, alarms and network access
+         to maintenance windows, and spaces those out once the tablet has
+         been still for a while (the sensors HAL's significant motion
+         sensor says when it moves) -->
+    <bool name="config_enableAutoPowerModes">true</bool>
+
     <!-- The book cover's magnet (the hall sensor, SW_LID) puts the tablet to
          sleep and wakes it, as on stock -->
     <bool name="config_lidControlsSleep">true</bool>
