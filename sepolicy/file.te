@@ -52,6 +52,6 @@ type sysfs_gts6lwifi_touch_wakeup, sysfs_type, fs_type;
 type proc_gts6lwifi_swappiness, proc_type, fs_type;
 type proc_gts6lwifi_printk, proc_type, fs_type;
 
-# The charger's charge_behaviour, which the health HAL sets for the charge
-# limit
-type sysfs_gts6lwifi_charge_behaviour, sysfs_type, fs_type;
+# The charger's controls the health HAL sets: whether it may charge (the
+# charge limit), and its float voltage (the ageing compensation)
+type sysfs_gts6lwifi_charger_control, sysfs_type, fs_type;

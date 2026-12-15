@@ -1,7 +1,13 @@
-# The battery's charge cycles, which the health HAL counts, and the charge
-# limit's setting, both kept in /data/vendor/health (health/)
+# What the health HAL keeps in /data/vendor/health (health/): the battery's
+# charge cycles, its measured full charge, and the charge limit's setting
 allow hal_health_default gts6lwifi_health_data_file:dir rw_dir_perms;
 allow hal_health_default gts6lwifi_health_data_file:file create_file_perms;
 
-# The charger's charge_behaviour, for the charge limit
-allow hal_health_default sysfs_gts6lwifi_charge_behaviour:file rw_file_perms;
+# The charger's controls: whether it may charge (the charge limit), and its
+# float voltage (the ageing compensation)
+allow hal_health_default sysfs_gts6lwifi_charger_control:file rw_file_perms;
+
+# Stock's charge cycles, on Samsung's /efs, mounted read-only
+allow hal_health_default mnt_vendor_file:dir search;
+allow hal_health_default gts6lwifi_efs_file:dir search;
+allow hal_health_default gts6lwifi_efs_file:file r_file_perms;

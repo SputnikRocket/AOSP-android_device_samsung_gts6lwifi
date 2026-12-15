@@ -36,6 +36,8 @@ subsystem usbmisc
 /sys/class/backlight/*    brightness    0664   system   system
 /sys/class/backlight/*    bl_power      0664   system   system
 
-# The charger's charge_behaviour, which the health HAL sets to keep the
-# battery below its charge limit (health/ChargeLimit.h)
-/sys/class/power_supply/sm5705-charger    charge_behaviour    0664   system   system
+# The charger's controls, which the health HAL sets: whether it may charge,
+# to keep the battery below its charge limit (health/ChargeLimit.h), and
+# its float voltage, for the battery's age (health/BatteryAge.h)
+/sys/class/power_supply/sm5705-charger    charge_behaviour           0664   system   system
+/sys/class/power_supply/sm5705-charger    constant_charge_voltage    0664   system   system
