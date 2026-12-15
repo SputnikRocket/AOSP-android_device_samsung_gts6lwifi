@@ -4,7 +4,7 @@ allow hal_power_default sysfs_devices_system_cpu:file rw_file_perms;
 allow hal_power_default latency_device:chr_file rw_file_perms;
 allow hal_power_default cgroup:file r_file_perms;
 
-# The GPU's frequency limits
+# The GPU's and the UFS host's frequency limits
 allow hal_power_default sysfs_devfreq_dir:dir r_dir_perms;
 allow hal_power_default sysfs_devfreq_dir:file rw_file_perms;
 

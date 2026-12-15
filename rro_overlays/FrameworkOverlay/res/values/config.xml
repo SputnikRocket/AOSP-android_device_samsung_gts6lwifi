@@ -53,6 +53,11 @@
          sensor says when it moves) -->
     <bool name="config_enableAutoPowerModes">true</bool>
 
+    <!-- Sustained performance mode, for apps that ask for steady rather than
+         peak performance: the power HAL caps the CPUs and the GPU while it
+         is on (power/powerhint.json) -->
+    <bool name="config_sustainedPerformanceModeSupported">true</bool>
+
     <!-- The book cover's magnet (the hall sensor, SW_LID) puts the tablet to
          sleep and wakes it, as on stock -->
     <bool name="config_lidControlsSleep">true</bool>
