@@ -124,7 +124,8 @@ TEST(SpeakerDspTest, StepTuning) {
         EXPECT_TRUE(tuning.bandsEnabled);
         EXPECT_TRUE(tuning.compressorEnabled);
         EXPECT_EQ(tuning.outputGainDb, 0);
-        EXPECT_EQ(tuning.limiterDb, 0);
+        // Stock's 0 dB, but -3 dB at the two top steps (X11's rattle)
+        EXPECT_EQ(tuning.limiterDb, step >= 14 ? -3 : 0);
         for (size_t band = 0; band < kTuningBands; band++) {
             EXPECT_LE(tuning.bandFullScaleDb[band], 0);
             EXPECT_LE(tuning.bandFullScaleDb[band],
