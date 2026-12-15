@@ -57,4 +57,14 @@
          touchscreen's controller then watches for a double tap, and the
          kernel reports it as KEY_WAKEUP, as stock's does -->
     <bool name="config_supportDoubleTapWake">true</bool>
+
+    <!-- Desktop windowing on a display over USB-C (DisplayPort alt mode):
+         with desktop mode supported, the display manager stops forcing the
+         external display to mirror this one, and Settings, Connected
+         devices, External display offers it as a desktop of its own, with
+         a taskbar and freeform windows (device.mk declares the freeform
+         window feature that this needs). The tablet's own display stays a
+         tablet: it does not host desktops -->
+    <bool name="config_isDesktopModeSupported">true</bool>
+    <bool name="config_canInternalDisplayHostDesktops">false</bool>
 </resources>
