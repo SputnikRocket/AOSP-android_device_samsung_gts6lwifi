@@ -52,31 +52,87 @@ float peak(const float* samples, size_t count) {
 TEST(SpeakerDspTest, FftRoundTrip) {
     constexpr size_t kSize = 512;
     Fft fft(kSize);
-    std::vector<std::complex<float>> data(kSize);
+    std::vector<float> re(kSize), im(kSize);
     std::mt19937 random(1);
     std::uniform_real_distribution<float> uniform(-1, 1);
-    for (auto& x : data) x = {uniform(random), uniform(random)};
-    const std::vector<std::complex<float>> original = data;
-    fft.forward(data.data());
-    fft.inverse(data.data());
     for (size_t i = 0; i < kSize; i++) {
-        EXPECT_NEAR(data[i].real(), original[i].real(), 1e-5);
-        EXPECT_NEAR(data[i].imag(), original[i].imag(), 1e-5);
+        re[i] = uniform(random);
+        im[i] = uniform(random);
+    }
+    const std::vector<float> re0 = re, im0 = im;
+    fft.forward(re.data(), im.data());
+    fft.inverse(re.data(), im.data());
+    for (size_t i = 0; i < kSize; i++) {
+        EXPECT_NEAR(re[i], re0[i], 1e-5);
+        EXPECT_NEAR(im[i], im0[i], 1e-5);
+    }
+}
+
+// Against a direct DFT, in double precision
+TEST(SpeakerDspTest, FftMatchesDft) {
+    for (size_t size : {4, 8, 64, 256}) {
+        Fft fft(size);
+        std::vector<float> re(size), im(size);
+        std::mt19937 random(static_cast<unsigned>(size));
+        std::uniform_real_distribution<float> uniform(-1, 1);
+        for (size_t i = 0; i < size; i++) {
+            re[i] = uniform(random);
+            im[i] = uniform(random);
+        }
+        std::vector<std::complex<double>> expected(size);
+        for (size_t k = 0; k < size; k++) {
+            for (size_t n = 0; n < size; n++) {
+                expected[k] += std::complex<double>(re[n], im[n]) *
+                               std::polar(1.0, -2 * std::numbers::pi * static_cast<double>(k * n) /
+                                                       static_cast<double>(size));
+            }
+        }
+        fft.forward(re.data(), im.data());
+        for (size_t k = 0; k < size; k++) {
+            EXPECT_NEAR(re[k], expected[k].real(), 1e-4) << size << " " << k;
+            EXPECT_NEAR(im[k], expected[k].imag(), 1e-4) << size << " " << k;
+        }
+    }
+}
+
+// The real FFT's bins, against a direct DFT, and back
+TEST(SpeakerDspTest, RealFft) {
+    constexpr size_t kSize = 512;
+    RealFft fft(kSize);
+    ASSERT_EQ(fft.bins(), kSize / 2 + 1);
+    std::vector<float> samples(kSize), re(fft.bins()), im(fft.bins()), back(kSize);
+    std::mt19937 random(5);
+    std::uniform_real_distribution<float> uniform(-1, 1);
+    for (float& x : samples) x = uniform(random);
+    fft.forward(samples.data(), re.data(), im.data());
+    for (size_t k = 0; k < fft.bins(); k++) {
+        std::complex<double> expected;
+        for (size_t n = 0; n < kSize; n++) {
+            expected += static_cast<double>(samples[n]) *
+                        std::polar(1.0, -2 * std::numbers::pi * static_cast<double>(k * n) /
+                                                static_cast<double>(kSize));
+        }
+        EXPECT_NEAR(re[k], expected.real(), 2e-4) << k;
+        EXPECT_NEAR(im[k], expected.imag(), 2e-4) << k;
+    }
+    fft.inverse(re.data(), im.data(), back.data());
+    for (size_t n = 0; n < kSize; n++) {
+        EXPECT_NEAR(back[n], samples[n], 1e-5) << n;
     }
 }
 
 TEST(SpeakerDspTest, FftOfCosine) {
     constexpr size_t kSize = 64;
     Fft fft(kSize);
-    std::vector<std::complex<float>> data(kSize);
+    std::vector<float> re(kSize), im(kSize);
     for (size_t n = 0; n < kSize; n++) {
-        data[n] = static_cast<float>(
+        re[n] = static_cast<float>(
                 std::cos(2 * std::numbers::pi * 5 * static_cast<double>(n) / kSize));
     }
-    fft.forward(data.data());
+    fft.forward(re.data(), im.data());
     for (size_t k = 0; k < kSize; k++) {
         const float expected = k == 5 || k == kSize - 5 ? kSize / 2.0f : 0;
-        EXPECT_NEAR(std::abs(data[k]), expected, 1e-3) << k;
+        EXPECT_NEAR(std::hypot(re[k], im[k]), expected, 1e-3) << k;
     }
 }
 

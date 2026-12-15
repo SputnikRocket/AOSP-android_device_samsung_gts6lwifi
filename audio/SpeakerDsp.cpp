@@ -130,29 +130,38 @@ void Biquad::process(float* samples, size_t count) {
 template <size_t N>
 void Biquad::processLanes(const std::array<Biquad*, N>& filters,
                           const std::array<float*, N>& samples, size_t count) {
-    // In locals, so that the lanes' recursions stay in registers, side by side
-    std::array<double, N> b0, b1, b2, a1, a2, z1, z2;
-    for (size_t c = 0; c < N; c++) {
-        b0[c] = filters[c]->mB0;
-        b1[c] = filters[c]->mB1;
-        b2[c] = filters[c]->mB2;
-        a1[c] = filters[c]->mA1;
-        a2[c] = filters[c]->mA2;
-        z1[c] = filters[c]->mZ1;
-        z2[c] = filters[c]->mZ2;
+    // Two lanes to a vector (NEON's float64x2): in double precision, as the
+    // filters' recursions need near DC
+    static_assert(N % 2 == 0);
+    using Double2 = double __attribute__((vector_size(16)));
+    constexpr size_t kPairs = N / 2;
+    std::array<Double2, kPairs> b0, b1, b2, a1, a2, z1, z2;
+    for (size_t v = 0; v < kPairs; v++) {
+        const Biquad& f = *filters[2 * v];
+        const Biquad& g = *filters[2 * v + 1];
+        b0[v] = Double2{f.mB0, g.mB0};
+        b1[v] = Double2{f.mB1, g.mB1};
+        b2[v] = Double2{f.mB2, g.mB2};
+        a1[v] = Double2{f.mA1, g.mA1};
+        a2[v] = Double2{f.mA2, g.mA2};
+        z1[v] = Double2{f.mZ1, g.mZ1};
+        z2[v] = Double2{f.mZ2, g.mZ2};
     }
     for (size_t i = 0; i < count; i++) {
-        for (size_t c = 0; c < N; c++) {
-            const double x = samples[c][i];
-            const double y = b0[c] * x + z1[c];
-            z1[c] = b1[c] * x - a1[c] * y + z2[c];
-            z2[c] = b2[c] * x - a2[c] * y;
-            samples[c][i] = static_cast<float>(y);
+        for (size_t v = 0; v < kPairs; v++) {
+            const Double2 x = {samples[2 * v][i], samples[2 * v + 1][i]};
+            const Double2 y = b0[v] * x + z1[v];
+            z1[v] = b1[v] * x - a1[v] * y + z2[v];
+            z2[v] = b2[v] * x - a2[v] * y;
+            samples[2 * v][i] = static_cast<float>(y[0]);
+            samples[2 * v + 1][i] = static_cast<float>(y[1]);
         }
     }
-    for (size_t c = 0; c < N; c++) {
-        filters[c]->mZ1 = z1[c];
-        filters[c]->mZ2 = z2[c];
+    for (size_t v = 0; v < kPairs; v++) {
+        filters[2 * v]->mZ1 = z1[v][0];
+        filters[2 * v + 1]->mZ1 = z1[v][1];
+        filters[2 * v]->mZ2 = z2[v][0];
+        filters[2 * v + 1]->mZ2 = z2[v][1];
     }
 }
 
@@ -269,11 +278,7 @@ void Dynamics::process(float* block) {
     mGain = gain;
 }
 
-Fft::Fft(size_t size) : mSize(size), mTwiddles(size / 2), mBitReversed(size) {
-    for (size_t k = 0; k < size / 2; k++) {
-        mTwiddles[k] = std::polar(1.0f, static_cast<float>(-2 * kPi * static_cast<double>(k) /
-                                                           static_cast<double>(size)));
-    }
+Fft::Fft(size_t size) : mSize(size) {
     size_t bits = 0;
     while ((size_t{1} << bits) < size) {
         bits++;
@@ -283,40 +288,157 @@ Fft::Fft(size_t size) : mSize(size), mTwiddles(size / 2), mBitReversed(size) {
         for (size_t b = 0; b < bits; b++) {
             reversed |= ((i >> b) & 1) << (bits - 1 - b);
         }
-        mBitReversed[i] = reversed;
-    }
-}
-
-void Fft::transform(std::complex<float>* data, bool inverse) const {
-    for (size_t i = 0; i < mSize; i++) {
-        if (i < mBitReversed[i]) {
-            std::swap(data[i], data[mBitReversed[i]]);
+        if (i < reversed) {
+            mSwaps.emplace_back(static_cast<uint32_t>(i), reversed);
         }
     }
-    for (size_t length = 2; length <= mSize; length *= 2) {
-        const size_t half = length / 2;
-        const size_t stride = mSize / length;
-        for (size_t start = 0; start < mSize; start += length) {
-            for (size_t j = 0; j < half; j++) {
-                const std::complex<float> w = mTwiddles[j * stride];
-                const float wi = inverse ? -w.imag() : w.imag();
-                const std::complex<float> u = data[start + j];
-                const std::complex<float> x = data[start + j + half];
-                // Written out: std::complex's product checks for infinities
-                const std::complex<float> v(x.real() * w.real() - x.imag() * wi,
-                                            x.real() * wi + x.imag() * w.real());
-                data[start + j] = u + v;
-                data[start + j + half] = u - v;
-            }
+    // The stages of 8 points and more: half of a stage's length, its twiddles
+    for (size_t half = 4; half < size; half *= 2) {
+        for (size_t j = 0; j < half; j++) {
+            const double angle = -kPi * static_cast<double>(j) / static_cast<double>(half);
+            mTwiddleRe.push_back(static_cast<float>(std::cos(angle)));
+            mTwiddleIm.push_back(static_cast<float>(std::sin(angle)));
+            mTwiddleImInverse.push_back(-mTwiddleIm.back());
         }
     }
 }
 
-void Fft::inverse(std::complex<float>* data) const {
-    transform(data, true);
+void Fft::forward(float* re, float* im) const {
+    transform(re, im, mTwiddleIm.data(), 1);
+}
+
+void Fft::inverse(float* re, float* im) const {
+    transform(re, im, mTwiddleImInverse.data(), -1);
     const float scale = 1.0f / static_cast<float>(mSize);
     for (size_t i = 0; i < mSize; i++) {
-        data[i] *= scale;
+        re[i] *= scale;
+        im[i] *= scale;
+    }
+}
+
+// Radix 2, decimation in time. The first two stages' twiddles are 1 and -i
+// (i for the inverse), so they take no multiplications; the others' are in
+// one table, stage after stage, read in order
+void Fft::transform(float* re, float* im, const float* twiddleIm, float sign) const {
+    for (const auto& [i, j] : mSwaps) {
+        std::swap(re[i], re[j]);
+        std::swap(im[i], im[j]);
+    }
+    for (size_t i = 0; i < mSize; i += 2) {
+        const float ur = re[i], ui = im[i];
+        re[i] = ur + re[i + 1];
+        im[i] = ui + im[i + 1];
+        re[i + 1] = ur - re[i + 1];
+        im[i + 1] = ui - im[i + 1];
+    }
+    for (size_t i = 0; i < mSize; i += 4) {
+        float ur = re[i], ui = im[i];
+        re[i] = ur + re[i + 2];
+        im[i] = ui + im[i + 2];
+        re[i + 2] = ur - re[i + 2];
+        im[i + 2] = ui - im[i + 2];
+        // Times -i forward, i inverse
+        const float vr = sign * im[i + 3];
+        const float vi = -sign * re[i + 3];
+        ur = re[i + 1];
+        ui = im[i + 1];
+        re[i + 1] = ur + vr;
+        im[i + 1] = ui + vi;
+        re[i + 3] = ur - vr;
+        im[i + 3] = ui - vi;
+    }
+    const float* twiddleRe = mTwiddleRe.data();
+    for (size_t half = 4; half < mSize; half *= 2) {
+        for (size_t start = 0; start < mSize; start += 2 * half) {
+            float* __restrict ar = re + start;
+            float* __restrict ai = im + start;
+            float* __restrict br = ar + half;
+            float* __restrict bi = ai + half;
+            for (size_t j = 0; j < half; j++) {
+                const float vr = br[j] * twiddleRe[j] - bi[j] * twiddleIm[j];
+                const float vi = br[j] * twiddleIm[j] + bi[j] * twiddleRe[j];
+                br[j] = ar[j] - vr;
+                bi[j] = ai[j] - vi;
+                ar[j] += vr;
+                ai[j] += vi;
+            }
+        }
+        twiddleRe += half;
+        twiddleIm += half;
+    }
+}
+
+RealFft::RealFft(size_t size) : mHalf(size / 2) {
+    for (size_t k = 0; k <= size / 4; k++) {
+        const double angle = -2 * kPi * static_cast<double>(k) / static_cast<double>(size);
+        mWRe.push_back(static_cast<float>(std::cos(angle)));
+        mWIm.push_back(static_cast<float>(std::sin(angle)));
+    }
+}
+
+// The even samples as the real parts, the odd ones as the imaginary parts;
+// then each bin k and its mirror m - k from their even and odd halves:
+// X[k] = E[k] + W^k O[k], X[m - k] = conj(E[k] - W^k O[k])
+void RealFft::forward(const float* samples, float* re, float* im) const {
+    const size_t m = mHalf.size();
+    for (size_t n = 0; n < m; n++) {
+        re[n] = samples[2 * n];
+        im[n] = samples[2 * n + 1];
+    }
+    mHalf.forward(re, im);
+
+    const float r0 = re[0], i0 = im[0];
+    re[0] = r0 + i0;
+    im[0] = 0;
+    re[m] = r0 - i0;
+    im[m] = 0;
+    for (size_t k = 1; k < m / 2; k++) {
+        const size_t j = m - k;
+        const float er = 0.5f * (re[k] + re[j]);
+        const float ei = 0.5f * (im[k] - im[j]);
+        const float orr = 0.5f * (im[k] + im[j]);
+        const float oi = 0.5f * (re[j] - re[k]);
+        const float tr = mWRe[k] * orr - mWIm[k] * oi;
+        const float ti = mWRe[k] * oi + mWIm[k] * orr;
+        re[k] = er + tr;
+        im[k] = ei + ti;
+        re[j] = er - tr;
+        im[j] = ti - ei;
+    }
+    im[m / 2] = -im[m / 2];
+}
+
+// The reverse: Z[k] = E[k] + i O[k], with E[k] = (X[k] + conj(X[m - k])) / 2
+// and O[k] = (X[k] - conj(X[m - k])) W^-k / 2, then the inverse of the half
+// size FFT
+void RealFft::inverse(float* re, float* im, float* samples) const {
+    const size_t m = mHalf.size();
+    {
+        const float er = 0.5f * (re[0] + re[m]);
+        const float ei = 0.5f * (im[0] - im[m]);
+        const float orr = 0.5f * (re[0] - re[m]);
+        const float oi = 0.5f * (im[0] + im[m]);
+        re[0] = er - oi;
+        im[0] = ei + orr;
+    }
+    for (size_t k = 1; k < m / 2; k++) {
+        const size_t j = m - k;
+        const float er = 0.5f * (re[k] + re[j]);
+        const float ei = 0.5f * (im[k] - im[j]);
+        const float dr = 0.5f * (re[k] - re[j]);
+        const float di = 0.5f * (im[k] + im[j]);
+        const float orr = dr * mWRe[k] + di * mWIm[k];
+        const float oi = di * mWRe[k] - dr * mWIm[k];
+        re[k] = er - oi;
+        im[k] = ei + orr;
+        re[j] = er + oi;
+        im[j] = orr - ei;
+    }
+    im[m / 2] = -im[m / 2];
+    mHalf.inverse(re, im);
+    for (size_t n = 0; n < m; n++) {
+        samples[2 * n] = re[n];
+        samples[2 * n + 1] = im[n];
     }
 }
 
@@ -410,7 +532,8 @@ void MultibandCompressor::apply(Bank& bank) {
     constexpr float kScale = 8.0f / (static_cast<float>(kFftSize) * kFftSize);
     mBinGain.fill(0);
     for (Band& band : bank) {
-        const std::complex<float>* spectrum = &mSpectrum[band.first];
+        const float* re = &mRe[band.first];
+        const float* im = &mIm[band.first];
         float* binGain = &mBinGain[band.first];
         const size_t count = band.weights.size();
         if (band.parameter != kPass) {
@@ -418,7 +541,7 @@ void MultibandCompressor::apply(Bank& bank) {
             if (band.enabled) {
                 float power = 0;
                 for (size_t i = 0; i < count; i++) {
-                    power += band.measure[i] * std::norm(spectrum[i]);
+                    power += band.measure[i] * (re[i] * re[i] + im[i] * im[i]);
                 }
                 const float levelDb = gainToDb(std::sqrt(power * kScale));
                 target = dbToGain(band.curve.gainDb(levelDb));
@@ -431,7 +554,8 @@ void MultibandCompressor::apply(Bank& bank) {
         }
     }
     for (size_t k = 0; k < kBins; k++) {
-        mSpectrum[k] *= mBinGain[k];
+        mRe[k] *= mBinGain[k];
+        mIm[k] *= mBinGain[k];
     }
 }
 
@@ -439,20 +563,16 @@ void MultibandCompressor::process(float* block) {
     std::copy(mInput.begin() + kHop, mInput.end(), mInput.begin());
     std::copy(block, block + kHop, mInput.end() - kHop);
     for (size_t n = 0; n < kFftSize; n++) {
-        mSpectrum[n] = mInput[n] * mWindow[n];
+        mFrame[n] = mInput[n] * mWindow[n];
     }
-    mFft.forward(mSpectrum.data());
+    mFft.forward(mFrame.data(), mRe.data(), mIm.data());
 
     apply(mLow);
     apply(mHigh);
-    // A real signal's spectrum: the negative frequencies mirror the positive
-    for (size_t k = 1; k < kFftSize / 2; k++) {
-        mSpectrum[kFftSize - k] = std::conj(mSpectrum[k]);
-    }
 
-    mFft.inverse(mSpectrum.data());
+    mFft.inverse(mRe.data(), mIm.data(), mFrame.data());
     for (size_t n = 0; n < kFftSize; n++) {
-        mOverlap[n] += mSpectrum[n].real() * mWindow[n];
+        mOverlap[n] += mFrame[n] * mWindow[n];
     }
     std::copy(mOverlap.begin(), mOverlap.begin() + kHop, block);
     std::copy(mOverlap.begin() + kHop, mOverlap.end(), mOverlap.begin());

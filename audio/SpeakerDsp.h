@@ -38,8 +38,8 @@ class Biquad {
     static Biquad highPass(float sampleRate, float cornerHz, double q);
 
     void process(float* samples, size_t count);
-    // Several filters, each on its own samples, in lockstep: the same
-    // results as each filter's process(), with their recursions overlapping
+    // An even number of filters, each on its own samples, in lockstep: the
+    // same results as each filter's process(), two filters to a vector
     template <size_t N>
     static void processLanes(const std::array<Biquad*, N>& filters,
                              const std::array<float*, N>& samples, size_t count);
@@ -110,21 +110,45 @@ class Dynamics {
     float mHeldPeak = 0;  // the largest of mPeaks
 };
 
-// An in-place FFT, of a power of two
+// An in-place complex FFT of a power of two (4 or more), on separate real and
+// imaginary parts
 class Fft {
   public:
     explicit Fft(size_t size);
 
-    void forward(std::complex<float>* data) const { transform(data, false); }
+    size_t size() const { return mSize; }
+    void forward(float* re, float* im) const;
     // Scaled: the inverse of forward()
-    void inverse(std::complex<float>* data) const;
+    void inverse(float* re, float* im) const;
 
   private:
-    void transform(std::complex<float>* data, bool inverse) const;
+    void transform(float* re, float* im, const float* twiddleIm, float sign) const;
 
     const size_t mSize;
-    std::vector<std::complex<float>> mTwiddles;
-    std::vector<uint32_t> mBitReversed;
+    std::vector<std::pair<uint32_t, uint32_t>> mSwaps;  // the bit reversal
+    // The twiddles of each stage from the third on, one stage after the other
+    std::vector<float> mTwiddleRe;
+    std::vector<float> mTwiddleIm;
+    std::vector<float> mTwiddleImInverse;
+};
+
+// The FFT of a real signal of a power of two (8 or more), from a complex FFT
+// of half its size: the bins from 0 to size / 2
+class RealFft {
+  public:
+    explicit RealFft(size_t size);
+
+    size_t bins() const { return mHalf.size() + 1; }
+    // From size samples to bins() bins
+    void forward(const float* samples, float* re, float* im) const;
+    // The inverse of forward(); the bins are overwritten
+    void inverse(float* re, float* im, float* samples) const;
+
+  private:
+    const Fft mHalf;
+    // e^(-2 pi i k / size), for k up to size / 4
+    std::vector<float> mWRe;
+    std::vector<float> mWIm;
 };
 
 // The bands' dynamics, on short-time spectra: blocks of a hop, in frames of
@@ -171,14 +195,16 @@ class MultibandCompressor {
     void apply(Bank& bank);
 
     const float mSampleRate;
-    const Fft mFft;
+    const RealFft mFft;
     std::array<float, kFftSize> mWindow;
     Bank mLow;
     Bank mHigh;
 
     std::array<float, kFftSize> mInput = {};
     std::array<float, kFftSize> mOverlap = {};
-    std::array<std::complex<float>, kFftSize> mSpectrum = {};
+    std::array<float, kFftSize> mFrame = {};
+    std::array<float, kBins> mRe = {};
+    std::array<float, kBins> mIm = {};
     std::array<float, kBins> mBinGain = {};
 };
 
