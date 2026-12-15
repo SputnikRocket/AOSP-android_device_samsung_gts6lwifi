@@ -1,0 +1,121 @@
+# Build and CI
+
+The product and board configuration, the local manifest of extra projects, and
+the scripts to extract the stock files.
+
+See also: the kernel tree's bringup-notes/build-and-ci.md, for the other tree's side, where it has one.
+
+## Changelog
+
+Every commit in this tree that adds or fixes it, oldest first, with what its message says it does.
+
+- 2026-11-25 `851f4f0` **Add the Android 17 device configuration**
+  AOSP (android17-release) for the Galaxy Tab S6 Wi-Fi on the android-mainline
+  kernel port, with mainline graphics, the way AOSP's db845c board runs
+  android-mainline: Mesa freedreno and turnip from the Linaro vendor package
+  (defined here: its own makefile only does so for db845c and sm8x50),
+  drm_hwcomposer and minigbm, from device/linaro/dragonboard; Adreno 640
+  firmware: the SQE microcode from the Linaro package, the GMU firmware from
+  linux-firmware (with its license), and the device-signed zap shader and
+  remote processor firmware from the stock firmware partition, linked into
+  /vendor/firmware; The stock, non-dynamic partition layout: erofs system
+  (with system_ext and product) and vendor, ...
+
+- 2026-11-25 `d7030e9` **Build with the cp2a release configuration**
+  On android17-release, trunk_staging builds a development platform
+  (PLATFORM_VERSION_CODENAME Baklava); cp2a, the configuration the branch's
+  build ID names, is Android 17 itself (REL). Use it in the lunch choices and
+  the README, and note the memory Soong needs: on WSL2 the default limit gets
+  its analysis killed.
+
+- 2026-11-25 `255406e` **Leave out the HIDL MediaCas service**
+  The VINTF check at the end of the build fails:
+  android.hardware.cas@1.2::IMediaCasService/default is deprecated at FCM
+  202504, the device manifest's target level, but base_vendor.mk adds its
+  service for every product with a shipping API level up to 33. The AIDL
+  service (com.android.hardware.cas) is in the build already, so opt out of
+  the HIDL one, before base_vendor.mk is inherited, where the condition is
+  read.
+
+- 2026-11-26 `1f1d641` **Add extract-files.sh for Samsung's WCN3998 firmware**
+  The WCN3998 needs Samsung's firmware, which can't be in this repository: the
+  WLAN firmware, signed for this device's modem DSP, the WLAN board data for
+  its antennas and calibration, and the Bluetooth firmware and its NVM. They
+  are on the stock vendor partition. extract-files.sh copies them from an
+  image of it (read with debugfs, nothing mounted or written) or from a
+  directory with its contents, into vendor/samsung/gts6lwifi with an
+  Android.bp that installs them where the kernel and the modem look for them.
+  proprietary-files.txt lists them.
+
+- 2026-11-26 `dde84fe` **Install the modem's firmware next to the WLAN firmware**
+  The modem, which runs the WCN3998's WLAN firmware, never started: its
+  firmware isn't on the firmware partition (apnhlos) the other remote
+  processors load from, but on its own modem partition. It fetches the WLAN
+  firmware, wlanmdsp.mbn, over QRTR from tqftpserv, which looks for it next to
+  the modem's own firmware only, and Samsung's is on neither partition but on
+  the stock vendor one: the two have to share a directory.
+
+- 2026-12-01 `1aeef35` **Sensors: Serve the SLPI's sensor core its files with hexagonrpcd**
+  The sensors are on the SLPI's own buses, driven by Qualcomm's sensor core in
+  its sensor protection domain, which reads its configuration from the
+  application processor over FastRPC: stock's sscrpcd. Use hexagonrpcd (linux-
+  msm/hexagonrpc, added to the local manifest) instead, attached to the sensor
+  domain on the SLPI's channel, as its own init script does.
+
+- 2026-12-01 `f7fad68` **device: AOSP's heap sizes for 6 GiB of RAM**
+  The heap sizes were AOSP's for a 10" tablet with 2 GiB of RAM (a growth
+  limit of 192 MiB). The Tab S6 has 6 GiB (8 in the 256 GB model): take AOSP's
+  sizes for that. Stock (by LineageOS's tree) lets an app's heap grow to 512
+  MiB; AOSP's 256 MiB keeps more apps cached.
+
+- 2026-12-01 `9d6dd4f` **device: Name the SoC**
+  Set ro.soc.manufacturer and ro.soc.model, which apps read as
+  Build.SOC_MANUFACTURER and Build.SOC_MODEL and which were unset: QTI and
+  SM8150, as Qualcomm's own vendor trees and LineageOS's tree for the LTE
+  model have them.
+
+- 2026-12-01 `634e620` **device: Declare IPsec tunnel support**
+  Android's own IKEv2/IPsec VPN and VPN apps using the IPsec tunnel API need
+  android.software.ipsec_tunnels, and that needs the kernel's XFRM interfaces
+  (CONFIG_XFRM_INTERFACE), which GKI has. LineageOS's tree for the LTE model
+  declares it too.
+
+- 2026-12-01 `af0b68c` **Extract the speaker protection's firmware**
+  Stock's firmware for the CS35L41 amplifiers' DSPs, Cirrus's speaker
+  protection, and its tuning for these speakers, under the name the kernel
+  looks for with the amplifiers' subsystem ID (kernel run 75 on):
+  cirrus/cs35l41-dsp1-spk-prot-samsung-gts6lwifi.wmfw and .bin.
+
+- 2026-12-02 `efe2ec6` **Use the device's hexagonrpcd, and don't start it at boot**
+  Build hexagonrpcd from hexagonrpc/ and drop the checkout of upstream from
+  the local manifest: a tree synced with it has to remove external/hexagonrpc.
+
+- 2026-12-07 `531a2f7` **graphics: Build upstream Mesa: OpenGL ES 3.2 and Vulkan 1.3**
+  Mesa came from the Linaro vendor package's prebuilts. Build upstream's main
+  branch instead, with Mesa's own meson build for Android
+  (BOARD_MESA3D_USES_MESON_BUILD): freedreno for OpenGL ES, turnip for Vulkan.
+  AOSP's external/mesa3d is Mesa 20.3, so the local manifest puts upstream's
+  in its place, pinned to a commit of main. The build machine needs meson 1.7
+  or later, mako, flex, bison and glslangValidator. TARGET_BUILD_MESA=false
+  takes the prebuilts, as before.
+
+- 2026-12-07 `676f08b` **graphics: Take upstream Mesa from vendor/mesa3d**
+  X8's build stopped at Mesa: the build refuses Android.mk files under
+  external/ (only an allowlist of AOSP's own may be there), and Mesa's Android
+  build is its Android.mk. Replacing AOSP's external/mesa3d also took away the
+  Soong modules gfxstream and goldfish build from it.
+
+- 2026-12-08 `5d9b6e6` **Make /vendor/firmware_mnt as Google's boards make their mount points**
+  The mount point was made as a side effect of a FAKE module's timestamp,
+  which an installclean could leave in place without the directory. List the
+  directory itself among the vendor image's installed files, with a rule that
+  makes it, as Google's SM8150 and SDM845 boards do (device/google/coral and
+  crosshatch, AndroidBoard.mk).
+
+- 2026-12-08 `50cec09` **sepolicy: Make the firmware partition's type a filesystem type only**
+  The X9 build failed at the neverallow check: gts6lwifi_apnhlos_file was both
+  a filesystem type and a vendor file type, which broke the rules that a file
+  type is never associated with a filesystem, and that no fs_type file is
+  executed by the domains vendor files are executable by.
+
+- 2026-12-08 `a3822cf` **README: Double tap to wake, and the hardware encoders**

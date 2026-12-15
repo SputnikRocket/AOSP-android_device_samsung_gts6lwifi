@@ -1,0 +1,52 @@
+# GPU
+
+Mesa (freedreno and turnip) built from upstream, with the GPU's firmware;
+graphics through minigbm.
+
+See also: the kernel tree's bringup-notes/gpu.md, for the other tree's side, where it has one.
+
+## Changelog
+
+Every commit in this tree that adds or fixes it, oldest first, with what its message says it does.
+
+- 2026-11-25 `e277cd4` **Carry the reused sepolicy, without Treble labeling violations**
+  The build now stops at the SELinux Treble labeling check, enforced from
+  board API level 202604: dragonboard's policy makes tinymix a coredomain and
+  labels /system/bin/tinymix, and minigbm_msm's labels the system libdrm.so,
+  none of which vendor policy may do. Copy both directories here without those
+  (tinymix is db845c's audio mixer setup, which this device does not use;
+  dragonboard's policy labels the vendor libdrm.so already) and build with the
+  copies.
+
+- 2026-11-26 `637034e` **Install the libraries the Mesa prebuilts link against**
+  SurfaceFlinger aborted at every start: libEGL_mesa needs libhardware.so and
+  libui.so on the vendor partition, and nothing else on this device's vendor
+  partition pulled those in, so the sphal namespace could not load it: dlopen
+  failed: library "libhardware.so" not found: needed by
+  /vendor/lib64/egl/libEGL_mesa.so in namespace sphal
+
+- 2026-12-07 `531a2f7` **graphics: Build upstream Mesa: OpenGL ES 3.2 and Vulkan 1.3**
+  Mesa came from the Linaro vendor package's prebuilts. Build upstream's main
+  branch instead, with Mesa's own meson build for Android
+  (BOARD_MESA3D_USES_MESON_BUILD): freedreno for OpenGL ES, turnip for Vulkan.
+  AOSP's external/mesa3d is Mesa 20.3, so the local manifest puts upstream's
+  in its place, pinned to a commit of main. The build machine needs meson 1.7
+  or later, mako, flex, bison and glslangValidator. TARGET_BUILD_MESA=false
+  takes the prebuilts, as before.
+
+- 2026-12-07 `676f08b` **graphics: Take upstream Mesa from vendor/mesa3d**
+  X8's build stopped at Mesa: the build refuses Android.mk files under
+  external/ (only an allowlist of AOSP's own may be there), and Mesa's Android
+  build is its Android.mk. Replacing AOSP's external/mesa3d also took away the
+  Soong modules gfxstream and goldfish build from it.
+
+- 2026-12-07 `0014ed5` **sepolicy: X8's denials**
+  * Upstream Mesa's drivers load libaconfig_storage_read_api_cc from the
+  vendor partition into SurfaceFlinger, apps and the boot animation: label it
+  a same-process HAL library, as the drivers are. * The media codecs map
+  graphics buffers through minigbm, which reads its option
+  (vendor.minigbm.debug): let mediaswcodec and mediaserver read it, as
+  minigbm's policy lets the other graphics clients. * The composer finds the
+  panel's backlight through /sys/class/backlight, whose entries are links:
+  label the class directory and let it read them. * system_suspend reads the
+  keys' wakeup source.

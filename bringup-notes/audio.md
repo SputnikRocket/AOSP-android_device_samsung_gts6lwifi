@@ -1,0 +1,230 @@
+# Audio
+
+The AIDL audio HAL with this device's primary module: the four speakers with
+stereo that follows the rotation, stock's Sound Booster tuning (reimplemented
+from its decoded values), the amplifiers' calibration and protection settings,
+and the two microphones.
+
+See also: the kernel tree's bringup-notes/audio.md, for the other tree's side, where it has one.
+
+## Changelog
+
+Every commit in this tree that adds or fixes it, oldest first, with what its message says it does.
+
+- 2026-11-25 `c0b6300` **Use the device's partition sizes, audio config and a safe data wipe**
+  On the tablet, the zap shader is in the firmware partition next to the
+  remote processor firmware (a640_zap.mdt, .b00 to .b02), as assumed, and dtbo
+  is 10 MiB, not 8. Note the stock partition sizes: the erofs images fit with
+  room to spare.
+
+- 2026-11-25 `e277cd4` **Carry the reused sepolicy, without Treble labeling violations**
+  The build now stops at the SELinux Treble labeling check, enforced from
+  board API level 202604: dragonboard's policy makes tinymix a coredomain and
+  labels /system/bin/tinymix, and minigbm_msm's labels the system libdrm.so,
+  none of which vendor policy may do. Copy both directories here without those
+  (tinymix is db845c's audio mixer setup, which this device does not use;
+  dragonboard's policy labels the vendor libdrm.so already) and build with the
+  copies.
+
+- 2026-12-01 `1cc0369` **Add the speakers' audio HAL: stereo on four speakers, by rotation**
+  The tablet has four speakers, at the corners of its short edges, and the
+  kernel's sound card has a channel for each (FL, FR, RL, RR). Stock maps
+  stereo onto them by the screen's rotation, in Samsung's post-processing
+  module on the ADSP, which mainline's audio drivers can't load.
+
+- 2026-12-01 `758f981` **Wi-Fi and modem: Wait longer for the WLAN firmware, log rmtfs's requests**
+  In X2, the modem restarted once at boot, 40 s after it started, and wlan0
+  appeared 3.8 s after the Wi-Fi HAL had given up waiting (three times 10 s);
+  Wi-Fi then stayed off until turned off and on. Wait 20 s each time: about a
+  minute in all.
+
+- 2026-12-01 `663020d` **Fix the build, and replace the made-up HALs: health, thermal, power stats**
+  X2's build failed twice: The audio APEX couldn't list AOSP's effect
+  libraries, which are only visible to AOSP's own audio APEX. Keep AOSP's APEX
+  whole (its effects, their service, Bluetooth audio, the VINTF declarations),
+  and install this device's core service in /vendor instead, under the same
+  init service name: init reads /vendor/etc/init before the APEXes' scripts
+  and ignores their later definition, so it runs in place of the APEX's.;
+  tqftpserv's decompression stubs (built without liblzma and libzstd) leave a
+  parameter unused.
+
+- 2026-12-01 `2761a8b` **audio: Place the speakers by Samsung's portrait names**
+  Samsung names the four speakers front and rear, left and right in the stock
+  firmware's natural orientation, which is portrait (the panel turned a
+  quarter clockwise, ORIENTATION_270). The routing took the names in this
+  build's natural orientation, landscape as the panel is scanned out, a
+  quarter turn away: it put the front pair along the bottom edge, so each end
+  of the tablet had one speaker of each channel.
+
+- 2026-12-01 `b398c78` **Mount Samsung's /efs read-only, for the speakers' calibration**
+  Samsung's factory measured each speaker for Cirrus's speaker protection and
+  left the measurements on sec_efs (stock's /efs), in cirrus/. Mount it at
+  /mnt/vendor/efs as persist is: read-only, without replaying its journal,
+  never written; and nofail, as nothing needs it to boot. Its owners and modes
+  are stock's: cirrus/ is audioserver's, the rest isn't, so the audio HAL,
+  which reads the calibration, can't read the rest.
+
+- 2026-12-01 `3914e4b` **audio: Load and calibrate the speaker protection**
+  As stock does, run Cirrus's speaker protection on the four amplifiers' DSPs
+  (SpeakerAmps.h). When the HAL starts, a thread preloads it on them, which
+  returns once the firmware is loaded, and reads each speaker's calibration
+  from /efs: the resistance and temperature Samsung's factory measured, or
+  stock's defaults. From the next stream on, the amplifiers play through their
+  DSPs (PCM Source: DSP, both DSP inputs on the amplifier's slot), and the
+  calibration is written to the firmware's coefficients each time the stream's
+  PCM is prepared, as stock writes it each time the DSPs start: they are
+  volatile, so the DSP has to run.
+
+- 2026-12-01 `0516f2d` **audio: Wait for the speaker protection's controls**
+  Preloading a DSP returns once its firmware is loaded, but wm_adsp adds the
+  firmware's controls afterwards, from a work queue: looking for them at once
+  could find none, and turn the protection off. Look for them for up to 5
+  seconds.
+
+- 2026-12-02 `200e852` **audio: Install the core service in an APEX of its own**
+  check_vintf rejected the build (X3): AOSP's Bluetooth audio provider, which
+  the service links (android.hardware.bluetooth.audio-impl), installs a VINTF
+  declaration of IBluetoothAudioProviderFactory/default with itself on
+  /vendor, and AOSP's audio APEX declares it too.
+
+- 2026-12-02 `d99337b` **Mount Samsung's /efs at /mnt/vendor/sec_efs**
+  Stock, and LineageOS, mount sec_efs at /efs and another partition, efs, at
+  /mnt/vendor/efs: name the mount point after the partition, so that the path
+  doesn't mean another one here.
+
+- 2026-12-02 `b323524` **audio: Put the speakers where the tablet says they are**
+  X4's rotation test, with FL and FR playing: in the natural orientation the
+  left channel was silent and the right came from both bottom speakers; a
+  quarter turn counter-clockwise, left came from the bottom right and right
+  from the top right, as held, which are the natural bottom edge's left and
+  right ends. So FL and FR are the bottom edge's, FL on the right and FR on
+  the left, and RL and RR the top edge's. The calibration suffixes agree: "b"
+  for the bottom edge (FL, FR), "r" for the left end (FR, RR).
+
+- 2026-12-02 `eb859f4` **audio: Play at stock's gain, and log how the protection is doing**
+  X4: the speakers were very quiet, and two of them went silent after a volume
+  change, with no error from the amplifiers. Stock's speaker path sets each
+  amplifier's gain to 17 (17.5 dB; "Analog PCM Volume" on mainline), which its
+  tuning of the protection goes with; ours kept the default, 0.5 dB. Set
+  stock's once the speakers play through the DSPs, and leave the default when
+  they play unprotected.
+
+- 2026-12-06 `e1044f5` **audio: Put the speakers back where Samsung's names put them**
+  This reverts commit b323524022f6f3290df1ab3cf7efd3288eff227b.
+
+- 2026-12-07 `992ed83` **audio: Stock's media volume steps and amplifier settings**
+  Media on the speakers gets stock's volume steps, from Samsung's volume table
+  for them (ro.vendor.audio.soundbooster.volume_table): -43 dB at step 1 to 0
+  dB at step 15, 6 to 10 dB louder than AOSP's at the low steps and within 2.5
+  dB of them from step 9 up. Stock's policy has no volume curves of its own
+  for this: Samsung's audio policy applies the table. The other streams and
+  devices keep AOSP's curves, as on LineageOS.
+
+- 2026-12-07 `67e210b` **audio: Report the speaker protection per stream**
+  The protection's log (the highest temperature and excursion, and how often
+  they went over their limits) covered every stream since the DSPs started, so
+  X6's and X7's 151 degrees and over-temperature counts can't be placed. As
+  stock's cirrus-bd.c does, clear it after each report, and log the status
+  right after the calibration too, before audio flows: if the counts come from
+  the moment before the calibration is in, it shows. If the firmware doesn't
+  let the log be cleared, the HAL says so once.
+
+- 2026-12-07 `f2a8573` **fstab, sepolicy: Firmware owned by root, an adoptable microSD, X7's denials**
+  * The firmware partition was mounted for system (uid 1000), so the kernel's
+  firmware loader, which reads as root, needed a permission override, which
+  SELinux forbids the kernel: mount it as stock does, owned by root with group
+  system, and let the kernel load firmware from it. * Android only shows a
+  public volume to apps if its disk is adoptable: X7's microSD card was
+  mounted for the system only. Make it adoptable. * Label the wakeup sources
+  whose names system_suspend reads (the thermal sensors' and the power
+  supplies'), the new charger's power supply, and the kernel's firmware search
+  path, which tqftpserv reads. * The Wi-Fi HAL sets the WLAN versions'
+  properties.
+
+- 2026-12-07 `5a5faea` **audio: Cap the speakers at stock's media step 12**
+  In X8 the speakers rattled above media step 12 of 15, stock's -8 dB. Spread
+  stock's media steps up to there over the slider's 15 steps (each point at
+  1.25 times its index), so that its top is step 12's level, and cut AOSP's
+  other speaker curves (calls, ringtones, alarms, notifications, system
+  sounds, accessibility) off where they reach -8 dB, spread over their whole
+  range the same way. Text to speech's full-scale beacon is -8 dB too.
+  Rerouted and patched audio keep full scale, as their sources' volumes apply.
+
+- 2026-12-08 `5384396` **audio: Record the microphones**
+  The tablet's two microphones are on the CS48L33 codec, which the kernel now
+  drives (mainline's CS48L32 driver), with the ADSP's MultiMedia2 stream
+  recording them from Quinary MI2S. Record them in the primary module, in
+  place of the silent stub: route them as stock's mixer paths do (ASP1's first
+  channel the sub microphone, its second the main one, as stock's stereo
+  paths), with stock's 40 Hz high-pass filter, input ramp and gains (15 dB, 11
+  dB for stereo, and 16 dB more for voice recognition). Mono is the main
+  microphone, as on stock. Offer stereo as well as mono.
+
+- 2026-12-08 `268b6eb` **audio: Restore stock's speaker volume range**
+  This reverts commit 5a5faeaf18cb2fce3b43133a6f114a0f459e52b4.
+
+- 2026-12-08 `acbbdb4` **audio: Stock's exact media volume steps on the speakers**
+  Stock's Sound Booster effect for the speakers carries its table of volume
+  steps (spkVolume in libsamsungSoundbooster_tdm.so): for media, -43, -38.1,
+  -33.2, -29.4, -25.7, -22, -18.8, -17, -14.2, -11.5, -10, -8, -5.5, -2.9 and
+  0 dB. LineageOS's tree records them rounded to whole decibels; take them
+  exactly.
+
+- 2026-12-13 `9560f7b` **audio: The speakers' tuning, from stock's Sound Booster**
+  Stock tunes the speakers with Samsung's Sound Booster effect: for media, an
+  equalizer for each speaker, then dynamics that depend on the volume,
+  compressing more as it rises. Write that processing, from a static analysis
+  of stock's engine (lib_SoundBooster_ver_Quad_1000.so, its "Music" mode) and
+  of the tuning it is given for this tablet: each speaker's equalizer: eight
+  peaking filters (Zolzer's, Q the centre over the bandwidth), different for
+  each speaker;; a Butterworth high-pass filter at 75 Hz, 4th order, before
+  the bands and again after them;; a slow boost of quiet passages: the peak
+  over the last second, smoothed, on a curve that lifts levels under -15 dB by
+  up to 3 dB;; twelve bands' ...
+
+- 2026-12-13 `b40eaf4` **audio: Tune the speakers for the volume**
+  Apply the speakers' tuning to their stream, after the routing, so that each
+  speaker gets its own equalizer, with the dynamics of the volume step.
+  AudioFlinger mixes the tracks at their volumes and gives each track's volume
+  in the stream's metadata with every change: the step is the loudest track's.
+  With no tracks, the last step stays.
+
+- 2026-12-13 `935bb0a` **audio: Separate the microphones' channel masks with a space**
+  The AIDL HAL reads the audio policy configuration with its own schema, where
+  channelMasks is a list separated by white space: the comma made one invalid
+  mask, and the HAL aborted at start, so Android never finished booting (X10).
+
+- 2026-12-13 `e15e311` **audio: Give the microphones' device port a profile**
+  With the AIDL HAL, a device port's configurations must match one of its
+  profiles: the microphones' port had none, so the HAL rejected every
+  configuration Android asked of it, no input stream was opened, and
+  recordings came out empty (X10). Give it the microphones' format: 16-bit, 48
+  kHz, mono or stereo.
+
+- 2026-12-14 `2234d1a` **audio: A switch for the speakers' tuning**
+  Read vendor.audio.speaker_tuning at each start of the speakers' stream: set
+  to false, the stream plays without the tuning (and without its delay), to
+  compare by ear. On unless set.
+
+- 2026-12-15 `bd5d97b` **audio: Limit the top two volume steps 3 dB lower**
+  With stock's speaker tuning, the speakers rattled at step 14 in X11: its
+  equalizer lifts the bass around 155 Hz by 5 dB, and the compressor and the
+  quiet passages' boost add to it. Without the tuning they played clean to
+  step 15. Hold peaks to -3 dB rather than 0 dB at steps 14 and 15, and keep
+  the rest of stock's tuning, which sounded better at steps 8 and 12.
+
+- 2026-12-15 `6d43f8c` **audio: Cap the bass lower at the top three volume steps**
+  With the -3 dB limiter at steps 14 and 15, X12 still found step 14 the first
+  bad step. Step 13 was already strained: the speakers did not rattle, but
+  they seemed to clip or peak with bass-heavy music. They play clean up to
+  step 15 with the tuning off.
+
+- 2026-12-15 `d90b5b1` **Drop test-round and kernel-run references from comments**
+  Comments in the build files, the HALs, sepolicy, the fstab and the media
+  configuration now give the reason for each choice. They no longer cite the
+  test rounds or kernel CI runs that found it.
+
+- 2026-12-15 `15f5509` **Format the C++ sources in AOSP's clang-format style**
+  Ran clang-format with the style of AOSP's hardware/interfaces (Google,
+  4-space indent, 100 columns, left-aligned pointers), with include order left
+  alone. It rewrapped lines in the HALs and tests.

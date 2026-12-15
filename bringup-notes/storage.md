@@ -1,0 +1,108 @@
+# Storage
+
+The fstab: UFS partitions, the stock firmware, persist and sec_efs partitions
+read-only, and the microSD card as adoptable storage.
+
+See also: the kernel tree's bringup-notes/storage.md, for the other tree's side, where it has one.
+
+## Changelog
+
+Every commit in this tree that adds or fixes it, oldest first, with what its message says it does.
+
+- 2026-11-25 `851f4f0` **Add the Android 17 device configuration**
+  AOSP (android17-release) for the Galaxy Tab S6 Wi-Fi on the android-mainline
+  kernel port, with mainline graphics, the way AOSP's db845c board runs
+  android-mainline: Mesa freedreno and turnip from the Linaro vendor package
+  (defined here: its own makefile only does so for db845c and sm8x50),
+  drm_hwcomposer and minigbm, from device/linaro/dragonboard; Adreno 640
+  firmware: the SQE microcode from the Linaro package, the GMU firmware from
+  linux-firmware (with its license), and the device-signed zap shader and
+  remote processor firmware from the stock firmware partition, linked into
+  /vendor/firmware; The stock, non-dynamic partition layout: erofs system
+  (with system_ext and product) and vendor, ...
+
+- 2026-11-26 `3e22511` **Add misc to the fstab, for restarts into recovery**
+  "adb reboot recovery" did nothing: for a restart into recovery, init first
+  writes "boot-recovery" to the bootloader message on misc, and it gives up
+  the restart when it cannot find misc in the fstab: init: Failed to set
+  bootloader message: failed to find /misc partition
+
+- 2026-11-30 `1cb8d45` **Follow the kernel back to the mainline SoC bus name, soc@0**
+  The kernel named the SoC bus "soc", as Qualcomm's kernels do, for Samsung's
+  stock vendor partition; it is back to mainline's "soc@0".
+
+- 2026-11-30 `d509d32` **Tidy set_bdaddr.sh and a few comments**
+  Use $(...) in set_bdaddr.sh, as shellcheck suggests; the fstab says the data
+  partitions have to be blank, not formatted in TWRP (README.md explains why),
+  and the command line's limit no longer mentions a kernel CI boot image.
+
+- 2026-12-01 `1aeef35` **Sensors: Serve the SLPI's sensor core its files with hexagonrpcd**
+  The sensors are on the SLPI's own buses, driven by Qualcomm's sensor core in
+  its sensor protection domain, which reads its configuration from the
+  application processor over FastRPC: stock's sscrpcd. Use hexagonrpcd (linux-
+  msm/hexagonrpc, added to the local manifest) instead, attached to the sensor
+  domain on the SLPI's channel, as its own init script does.
+
+- 2026-12-01 `8686b77` **fstab: Mount as Google's SM8150 device does**
+  Take the mount options of the Pixel 4's fstab, the same SoC and UFS:
+  /metadata journalled and committed at once (data=journal,commit=1), so that
+  a key just written survives a power cut; on /data, online discard, the
+  reserved space open to the reserved_disk group (resgid=1065) and 128 MiB of
+  it, and fsync without a cache flush of its own. Stock mounts /data the same
+  way, with a group of Samsung's.
+
+- 2026-12-01 `b398c78` **Mount Samsung's /efs read-only, for the speakers' calibration**
+  Samsung's factory measured each speaker for Cirrus's speaker protection and
+  left the measurements on sec_efs (stock's /efs), in cirrus/. Mount it at
+  /mnt/vendor/efs as persist is: read-only, without replaying its journal,
+  never written; and nofail, as nothing needs it to boot. Its owners and modes
+  are stock's: cirrus/ is audioserver's, the rest isn't, so the audio HAL,
+  which reads the calibration, can't read the rest.
+
+- 2026-12-02 `d99337b` **Mount Samsung's /efs at /mnt/vendor/sec_efs**
+  Stock, and LineageOS, mount sec_efs at /efs and another partition, efs, at
+  /mnt/vendor/efs: name the mount point after the partition, so that the path
+  doesn't mean another one here.
+
+- 2026-12-07 `f2a8573` **fstab, sepolicy: Firmware owned by root, an adoptable microSD, X7's denials**
+  * The firmware partition was mounted for system (uid 1000), so the kernel's
+  firmware loader, which reads as root, needed a permission override, which
+  SELinux forbids the kernel: mount it as stock does, owned by root with group
+  system, and let the kernel load firmware from it. * Android only shows a
+  public volume to apps if its disk is adoptable: X7's microSD card was
+  mounted for the system only. Make it adoptable. * Label the wakeup sources
+  whose names system_suspend reads (the thermal sensors' and the power
+  supplies'), the new charger's power supply, and the kernel's firmware search
+  path, which tqftpserv reads. * The Wi-Fi HAL sets the WLAN versions'
+  properties.
+
+- 2026-12-07 `0281b08` **fstab, sepolicy: Mount the firmware partition at /vendor/firmware_mnt**
+  X8's build stopped at the kernel's policy: the platform's processes, the
+  kernel included, may not look into /mnt/vendor (a neverallow on
+  mnt_vendor_file), and the firmware loader reached the firmware partition
+  through /mnt/vendor/apnhlos.
+
+- 2026-12-07 `0014ed5` **sepolicy: X8's denials**
+  * Upstream Mesa's drivers load libaconfig_storage_read_api_cc from the
+  vendor partition into SurfaceFlinger, apps and the boot animation: label it
+  a same-process HAL library, as the drivers are. * The media codecs map
+  graphics buffers through minigbm, which reads its option
+  (vendor.minigbm.debug): let mediaswcodec and mediaserver read it, as
+  minigbm's policy lets the other graphics clients. * The composer finds the
+  panel's backlight through /sys/class/backlight, whose entries are links:
+  label the class directory and let it read them. * system_suspend reads the
+  keys' wakeup source.
+
+- 2026-12-13 `b786045` **Encrypt adopted storage as /data is, with v2 policies**
+  Formatting a microSD card as internal storage left it unreadable: with no
+  ro.crypto.volume.options, vold falls back to its default for devices that
+  launched before Android 10, AES-256-HEH for file names, which the mainline
+  kernel lacks; the adopted card's filesystem mounts, but fscrypt refuses
+  every directory ("Unsupported encryption modes (contents 1, filenames
+  126)"), and vold leaves it unmounted (X10). Take /data's modes, AES-256-XTS
+  and AES-256-CTS, with version 2 policies.
+
+- 2026-12-15 `d90b5b1` **Drop test-round and kernel-run references from comments**
+  Comments in the build files, the HALs, sepolicy, the fstab and the media
+  configuration now give the reason for each choice. They no longer cite the
+  test rounds or kernel CI runs that found it.

@@ -1,0 +1,63 @@
+# Bluetooth
+
+The default AIDL Bluetooth HAL over the kernel's HCI user channel, with the
+device's address set at boot.
+
+See also: the kernel tree's bringup-notes/bluetooth.md, for the other tree's side, where it has one.
+
+## Changelog
+
+Every commit in this tree that adds or fixes it, oldest first, with what its message says it does.
+
+- 2026-11-26 `ff6c24e` **Add Wi-Fi, hotspot, Wi-Fi Direct and Bluetooth for the WCN3998**
+  The WCN3998's WLAN is on the upstream ath10k_snoc driver, so, as on db845c,
+  wpa_supplicant (with its own AIDL init service) and hostapd drive it over
+  nl80211, with their stub libraries and no vendor Wi-Fi HAL. android17 no
+  longer defines wpa_supplicant.conf for an upstream driver: generate it as
+  the SoC vendors' trees do. Wi-Fi Direct goes through wpa_supplicant's P2P
+  device (p2p-dev-wlan0); P2P stays enabled, unlike db845c's overlay.
+
+- 2026-11-26 `52adaa9` **Stop exporting the Linaro linux-firmware namespace**
+  The build failed in kati with two rules for vendor/firmware/qca/crbtfw21.tlv
+  (and qca/crnv21.bin): Soong makes install rules for every module of an
+  exported namespace, not only for those in PRODUCT_PACKAGES, and the Linaro
+  package's linux-firmware has its own Bluetooth files at the paths Samsung's
+  go to.
+
+- 2026-11-27 `8527e48` **Label the remote processors' wakeup sources, let set_bdaddr stat cmdline**
+  system_suspend reads the names of all wakeup sources, and those of the
+  remote processors were labeled sysfs_remoteproc with the rest of their
+  devices; label them sysfs_wakeup as db845c does. set_bdaddr.sh greps the
+  serial number from /proc/cmdline, and grep stats the file before reading it,
+  which db845c's policy doesn't allow.
+
+- 2026-11-30 `859e2d0` **Enable the Bluetooth profiles**
+  The Bluetooth stack only enables the profiles it's told to, and none were:
+  pairing worked, but A2DP never connected and audio stayed on the speaker.
+  Enable db845c's set, less the ones that need a SIM or telephony (SIM access,
+  the message server), keep LE Audio off as db845c does, and give the tablet a
+  computer/tablet class of device.
+
+- 2026-11-30 `5c12b53` **Load Bluetooth's UART driver from /vendor with the Wi-Fi stack**
+  The kernel builds hci_uart (with btqca) as a module from run 67 on: install
+  it with the Wi-Fi stack's modules and modprobe it in post-fs, so that
+  hci_qca's first setup, which was at 0.6 s, finds the controller's firmware
+  in /vendor/firmware/qca and a UART that has settled since its probe.
+
+- 2026-11-30 `0fb7fb3` **Keep the framework and Bluetooth settings on /vendor**
+  The framework settings were a static overlay (DEVICE_PACKAGE_OVERLAYS),
+  compiled into the system's framework-res, and the Bluetooth profiles product
+  properties: a generic system image (GSI) has neither. Put the framework
+  settings in a runtime resource overlay on /vendor, as the Wi-Fi ones already
+  are, and the Bluetooth profiles and class of device in vendor properties
+  (bluetooth_config_prop, which vendor init sets).
+
+- 2026-11-30 `d509d32` **Tidy set_bdaddr.sh and a few comments**
+  Use $(...) in set_bdaddr.sh, as shellcheck suggests; the fstab says the data
+  partitions have to be blank, not formatted in TWRP (README.md explains why),
+  and the command line's limit no longer mentions a kernel CI boot image.
+
+- 2026-12-01 `b8b9ad8` **device: Turn on the Bluetooth battery service client**
+  It shows the battery level of Bluetooth LE devices (keyboards, mice,
+  earbuds), and isn't LE Audio, which stays off: it was off only as part of
+  db845c's set. LineageOS's tree for the LTE model turns it on too.

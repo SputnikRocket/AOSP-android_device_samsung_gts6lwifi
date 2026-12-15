@@ -1,0 +1,46 @@
+# USB-C and DisplayPort
+
+AOSP's AIDL USB HAL, with the USB host feature and the sysfs ownership and
+labels it needs. Data role swaps need a USB PD partner, so with a PC they
+can't happen, as on stock.
+
+See also: the kernel tree's bringup-notes/usb-c-and-displayport.md, for the other tree's side, where it has one.
+
+## Changelog
+
+Every commit in this tree that adds or fixes it, oldest first, with what its message says it does.
+
+- 2026-11-25 `851f4f0` **Add the Android 17 device configuration**
+  AOSP (android17-release) for the Galaxy Tab S6 Wi-Fi on the android-mainline
+  kernel port, with mainline graphics, the way AOSP's db845c board runs
+  android-mainline: Mesa freedreno and turnip from the Linaro vendor package
+  (defined here: its own makefile only does so for db845c and sm8x50),
+  drm_hwcomposer and minigbm, from device/linaro/dragonboard; Adreno 640
+  firmware: the SQE microcode from the Linaro package, the GMU firmware from
+  linux-firmware (with its license), and the device-signed zap shader and
+  remote processor firmware from the stock firmware partition, linked into
+  /vendor/firmware; The stock, non-dynamic partition layout: erofs system
+  (with system_ext and product) and vendor, ...
+
+- 2026-11-25 `1ca05a0` **Trust build-time adb keys, and note Samsung's boot image trailer**
+  A userdebug build asks on the screen whether to trust a computer for adb,
+  and the screen does not work yet, which would leave adb locked. Trust the
+  keys in device/samsung/gts6lwifi-local/adb_keys, when that file exists
+  (PRODUCT_ADB_KEYS); keys stay out of the repository.
+
+- 2026-12-14 `a17daf7` **usb: The USB HAL and the USB host feature**
+  With the kernel's S2MM005 driver, the USB-C port has a Type-C class port and
+  a host mode. Declare the USB host feature, for apps, and add AOSP's AIDL USB
+  HAL, which follows the Type-C port in sysfs, for Settings' USB preferences
+  and role switching. AOSP's sepolicy covers it.
+
+- 2026-12-14 `30a1575` **sepolicy: The USB-C controller's power supply, and its roles for the USB HAL**
+  Label the S2MM005's power supply for the health HAL, and its wakeup sources
+  for system_suspend, on the I2C bus the kernel now numbers 5. Hand the Type-C
+  port's role files to the USB HAL, which runs as system.
+
+- 2026-12-14 `e9ee115` **README: USB-C is in kernel run 100**
+
+- 2026-12-15 `2d286e1` **sepolicy: Let the USB HAL search the Type-C power supply's directory**
+  X12 logged 60 denials of hal_usb_default searching sysfs_batteryinfo: the
+  Type-C controller's power supply, under the port's sysfs directory.

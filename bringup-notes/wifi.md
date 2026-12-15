@@ -1,0 +1,107 @@
+# Wi-Fi
+
+wpa_supplicant and hostapd over nl80211, with a Wi-Fi HAL and overlays for
+station, hotspot and Wi-Fi Direct.
+
+See also: the kernel tree's bringup-notes/wifi.md, for the other tree's side, where it has one.
+
+## Changelog
+
+Every commit in this tree that adds or fixes it, oldest first, with what its message says it does.
+
+- 2026-11-26 `ff6c24e` **Add Wi-Fi, hotspot, Wi-Fi Direct and Bluetooth for the WCN3998**
+  The WCN3998's WLAN is on the upstream ath10k_snoc driver, so, as on db845c,
+  wpa_supplicant (with its own AIDL init service) and hostapd drive it over
+  nl80211, with their stub libraries and no vendor Wi-Fi HAL. android17 no
+  longer defines wpa_supplicant.conf for an upstream driver: generate it as
+  the SoC vendors' trees do. Wi-Fi Direct goes through wpa_supplicant's P2P
+  device (p2p-dev-wlan0); P2P stays enabled, unlike db845c's overlay.
+
+- 2026-11-26 `dde84fe` **Install the modem's firmware next to the WLAN firmware**
+  The modem, which runs the WCN3998's WLAN firmware, never started: its
+  firmware isn't on the firmware partition (apnhlos) the other remote
+  processors load from, but on its own modem partition. It fetches the WLAN
+  firmware, wlanmdsp.mbn, over QRTR from tqftpserv, which looks for it next to
+  the modem's own firmware only, and Samsung's is on neither partition but on
+  the stock vendor one: the two have to share a directory.
+
+- 2026-11-26 `d7de272` **Take the stock supplicant settings that apply to an upstream driver**
+  Allow protected management frames (pmf=1), which WPA3 transition networks
+  use, and keep Samsung's Wi-Fi Direct channels: listen on 2.4 GHz channel 1,
+  operate on 5 GHz channel 149, and let clients join on any channel.
+
+- 2026-11-30 `63fbfc8` **Load the Wi-Fi stack's kernel modules from /vendor**
+  The kernel now builds cfg80211, mac80211 and ath10k as modules, so that
+  cfg80211 reads its regulatory database from /vendor/firmware as it loads:
+  built in, it asked at 0.4 s, before /vendor was mounted, and no country's
+  rules (and no 5 GHz access point channel) ever applied. Take the modules
+  from the kernel CI run's modules artifact, in $(TARGET_KERNEL_DIR)/modules,
+  install them in /vendor/lib/modules, and modprobe them in post-fs.
+
+- 2026-11-30 `e6316e9` **Tell the Wi-Fi service the chip does 5 GHz**
+  The kernel now opens the 5 GHz access point channels (36-48, 149-165), but
+  Settings still offered no 5 GHz hotspot ("Can not start softAp with band
+  5Ghz not supported"): the Wi-Fi service's config_wifi5ghzSupport defaults to
+  false. Overlay the Wi-Fi service's resources: dual band, 802.11ac for the
+  access point, and, with no telephony to take a country from, the country
+  from the access points around, which a 5 GHz access point needs.
+
+- 2026-11-30 `4ffbccc` **Keep the kernel modules' signatures**
+  The vendor build stripped the Wi-Fi stack's modules again, which drops the
+  signature the kernel CI appends ("module verification failed: signature
+  and/or required key missing - tainting kernel"). They come stripped from the
+  CI already.
+
+- 2026-11-30 `5c12b53` **Load Bluetooth's UART driver from /vendor with the Wi-Fi stack**
+  The kernel builds hci_uart (with btqca) as a module from run 67 on: install
+  it with the Wi-Fi stack's modules and modprobe it in post-fs, so that
+  hci_qca's first setup, which was at 0.6 s, finds the controller's firmware
+  in /vendor/firmware/qca and a UART that has settled since its probe.
+
+- 2026-11-30 `8813338` **Add AOSP's Wi-Fi HAL, with a vendor library over nl80211**
+  Android sets the country code through the Wi-Fi HAL's access point interface
+  before it starts an access point, and refuses to start one on 5 GHz if it
+  can't: without a Wi-Fi HAL the hotspot only ran on 2.4 GHz.
+
+- 2026-12-01 `1a726cc` **Wi-Fi: Report the usable channels, and keep the hotspot off channel 165**
+  With the station stopped, Android may have no country to give the access
+  point, and the regulatory domain is the world's, where no 5 GHz channel
+  allows an access point. A hotspot on "2.4 and 5 GHz" then failed: with no
+  list of usable channels from the HAL, hostapd was set up on channel 165, 40
+  MHz wide, which isn't allowed.
+
+- 2026-12-01 `758f981` **Wi-Fi and modem: Wait longer for the WLAN firmware, log rmtfs's requests**
+  In X2, the modem restarted once at boot, 40 s after it started, and wlan0
+  appeared 3.8 s after the Wi-Fi HAL had given up waiting (three times 10 s);
+  Wi-Fi then stayed off until turned off and on. Wait 20 s each time: about a
+  minute in all.
+
+- 2026-12-02 `c4b197d` **wifi: Set the country code from wpa_supplicant**
+  Android sets the country code through wpa_supplicant too
+  (ISupplicantStaIface.setCountryCode), which sends the driver command
+  "COUNTRY <alpha2>". Without a vendor library, wpa_supplicant has no driver
+  commands, and that failed each time (X3): "Failed to set country code
+  (ConcreteClientModeManager)".
+
+- 2026-12-02 `540e5df` **wifi: Build the driver commands with wpa_supplicant's driver flags**
+  X4's build failed: wpa_driver_nl80211_ops is declared only with
+  CONFIG_DRIVER_NL80211, which the library didn't have. Take wpa_supplicant's
+  own driver flags (wpa_supplicant_driver_cflags_default), so that its headers
+  declare it and lay out its driver's data as in wpa_supplicant itself.
+
+- 2026-12-08 `dd4a4f0` **sepolicy: Label the charger's and Wi-Fi's wakeup sources**
+  system_suspend was denied reading the names of two wakeup sources in X9: the
+  charger's own (1-0049), which from kernel run 84 wakes the tablet every 30 s
+  while plugged in to check the battery's temperature, and the Wi-Fi
+  controller's, which its driver made again when the firmware restarted. Label
+  both sysfs_wakeup, as the others are.
+
+- 2026-12-08 `52f1376` **WifiOverlay: Offer WPA3 for the access point**
+  Stock offers WPA2 only. hostapd does SAE, and with the kernel's PMF peer
+  flag for WCN3990 the WLAN firmware handles WPA3 peers' protected management
+  frames: declare SAE support for the access point.
+
+- 2026-12-15 `15f5509` **Format the C++ sources in AOSP's clang-format style**
+  Ran clang-format with the style of AOSP's hardware/interfaces (Google,
+  4-space indent, 100 columns, left-aligned pointers), with include order left
+  alone. It rewrapped lines in the HALs and tests.
