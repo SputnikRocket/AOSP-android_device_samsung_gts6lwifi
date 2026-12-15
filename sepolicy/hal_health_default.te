@@ -1,4 +1,7 @@
-# The battery's charge cycles, which the health HAL counts and keeps in
-# /data/vendor/health (health/)
+# The battery's charge cycles, which the health HAL counts, and the charge
+# limit's setting, both kept in /data/vendor/health (health/)
 allow hal_health_default gts6lwifi_health_data_file:dir rw_dir_perms;
 allow hal_health_default gts6lwifi_health_data_file:file create_file_perms;
+
+# The charger's charge_behaviour, for the charge limit
+allow hal_health_default sysfs_gts6lwifi_charge_behaviour:file rw_file_perms;

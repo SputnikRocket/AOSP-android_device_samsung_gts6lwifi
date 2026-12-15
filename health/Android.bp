@@ -18,8 +18,8 @@ package {
     default_applicable_licenses: ["device_samsung_gts6lwifi_license"],
 }
 
-// The health HAL: AOSP's, with the battery's charge cycles counted (see
-// service.cpp). Also the charger mode's, as AOSP's example is, with AOSP's
+// The health HAL: AOSP's, with the battery's charge cycles counted and
+// stock's charge limit (see service.cpp). Also the charger mode's, as AOSP's example is, with AOSP's
 // images for its screen (/vendor/etc/res/images/default/charger): without
 // them it has no battery to draw, so it clears the screen to black and
 // switches it off.
@@ -32,6 +32,7 @@ cc_binary {
     defaults: ["libhealth_aidl_impl_user"],
     static_libs: ["libhealth_aidl_impl"],
     srcs: [
+        "ChargeLimit.cpp",
         "CycleCounter.cpp",
         "service.cpp",
     ],
@@ -44,9 +45,11 @@ cc_binary {
 }
 
 cc_test {
-    name: "gts6lwifi_health_cycle_counter_test",
+    name: "gts6lwifi_health_test",
     host_supported: true,
     srcs: [
+        "ChargeLimit.cpp",
+        "ChargeLimitTest.cpp",
         "CycleCounter.cpp",
         "CycleCounterTest.cpp",
     ],
