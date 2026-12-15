@@ -133,12 +133,12 @@ Every commit in this tree that adds or fixes it, oldest first, with what its mes
   * The firmware partition was mounted for system (uid 1000), so the kernel's
   firmware loader, which reads as root, needed a permission override, which
   SELinux forbids the kernel: mount it as stock does, owned by root with group
-  system, and let the kernel load firmware from it. * Android only shows a
+  system, and let the kernel load firmware from it; Android only shows a
   public volume to apps if its disk is adoptable: X7's microSD card was
-  mounted for the system only. Make it adoptable. * Label the wakeup sources
+  mounted for the system only. Make it adoptable; Label the wakeup sources
   whose names system_suspend reads (the thermal sensors' and the power
   supplies'), the new charger's power supply, and the kernel's firmware search
-  path, which tqftpserv reads. * The Wi-Fi HAL sets the WLAN versions'
+  path, which tqftpserv reads; The Wi-Fi HAL sets the WLAN versions'
   properties.
 
 - 2026-12-07 `5a5faea` **audio: Cap the speakers at stock's media step 12**
@@ -228,3 +228,33 @@ Every commit in this tree that adds or fixes it, oldest first, with what its mes
   Ran clang-format with the style of AOSP's hardware/interfaces (Google,
   4-space indent, 100 columns, left-aligned pointers), with include order left
   alone. It rewrapped lines in the HALs and tests.
+
+- 2026-12-15 `a47177e` **audio: Run the speakers' filters in lockstep, and skip what can't count**
+  Speed-ups that leave the speakers' output exactly as it was: The four
+  speakers' biquads (eight equalizer filters and the two high-pass filters,
+  before and after the bands) run in lockstep. Each speaker's recursion is
+  still the same arithmetic, but the four now overlap, where each used to wait
+  on its own previous sample.; Each band keeps only the bins its weights
+  cover. Its level and the bins' gains no longer loop over all 257 bins for
+  every band. The terms skipped were exact zeros.; The quiet boost's one-
+  second peak hold keeps its maximum as peaks come and go, rather than
+  searching 200 blocks every block.; Each detector computes only the level it
+  uses: peak or RMS, not both.
+
+- 2026-12-15 `8837b39` **audio: A real FFT for the bands, and the biquads two to a vector**
+  The bands' short-time spectra came from a 512-point complex FFT of a real
+  frame, and back through another. They now come from a real FFT built on a
+  256-point complex FFT, about half the work each way: the even samples go in
+  as the real parts and the odd ones as the imaginary parts, and each bin is
+  separated from its mirror; the complex FFT keeps its real and imaginary
+  parts apart, so its butterflies vectorize (NEON, four floats); its first two
+  stages take no multiplications, and the later stages read their twiddles in
+  order. The bands work on the 257 bins directly, with no mirrored half to
+  fill in before the inverse.
+
+- 2026-12-15 `516b7f5` **audio: A sound card period for each of AudioFlinger's bursts**
+  AudioFlinger sizes its buffer from the HAL's nominal latency, which AOSP's
+  default rounds up to a power of two: 36 ms made 2048 frames, more than the
+  speakers' whole buffer (four 10 ms periods, 1920 frames). Each write then
+  waited out every period, so the stream woke at each of the ADSP's 100
+  interrupts a second; the microphones' likewise.

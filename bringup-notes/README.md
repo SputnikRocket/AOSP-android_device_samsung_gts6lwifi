@@ -12,16 +12,16 @@ each. Commits that only edit the README are left out.
 | [GPU](gpu.md) | 5 |
 | [Video codecs](video-codecs.md) | 7 |
 | [Cameras](cameras.md) | 3 |
-| [Audio](audio.md) | 30 |
+| [Audio](audio.md) | 33 |
 | [USB-C and DisplayPort](usb-c-and-displayport.md) | 6 |
 | [Battery and charging](battery-and-charging.md) | 14 |
 | [Wi-Fi](wifi.md) | 15 |
 | [Bluetooth](bluetooth.md) | 8 |
 | [Remote processors](remote-processors.md) | 7 |
-| [Sensors](sensors.md) | 18 |
+| [Sensors](sensors.md) | 19 |
 | [Vibrator](vibrator.md) | 10 |
 | [Keys and cover](keys-and-cover.md) | 6 |
 | [Storage](storage.md) | 13 |
-| [Power and thermal](power-and-thermal.md) | 15 |
-| [Boot and diagnostics](boot-and-diagnostics.md) | 7 |
+| [Power and thermal](power-and-thermal.md) | 17 |
+| [Boot and diagnostics](boot-and-diagnostics.md) | 8 |
 | [Build and CI](build-and-ci.md) | 16 |

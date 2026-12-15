@@ -83,20 +83,21 @@ Every commit in this tree that adds or fixes it, oldest first, with what its mes
   - The power HAL turned energy-aware scheduling off while an app launched,
   but its sysctl needs CAP_SYS_ADMIN, too much to grant it, and each switch
   rebuilds the scheduling domains: drop it, the launch boost keeps the CPUs'
-  minimum frequencies. - The thermal HAL lists /sys/class/powercap at its
-  start: label it. - init limits the UFS disk's discards to 128 MB (AOSP's
-  init.rc), which needs a vendor label for the disk's queue.
+  minimum frequencies; The thermal HAL lists /sys/class/powercap at its start:
+  label it; init limits the UFS disk's discards to 128 MB (AOSP's init.rc),
+  which needs a vendor label for the disk's queue.
 
 - 2026-12-07 `0014ed5` **sepolicy: X8's denials**
   * Upstream Mesa's drivers load libaconfig_storage_read_api_cc from the
   vendor partition into SurfaceFlinger, apps and the boot animation: label it
-  a same-process HAL library, as the drivers are. * The media codecs map
+  a same-process HAL library, as the drivers are; The media codecs map
   graphics buffers through minigbm, which reads its option
   (vendor.minigbm.debug): let mediaswcodec and mediaserver read it, as
-  minigbm's policy lets the other graphics clients. * The composer finds the
+  minigbm's policy lets the other graphics clients; The composer finds the
   panel's backlight through /sys/class/backlight, whose entries are links:
-  label the class directory and let it read them. * system_suspend reads the
-  keys' wakeup source.
+  label the class directory and let it read them; system_suspend reads the
+  keys' wakeup source; installd asks every mounted filesystem for its quotas:
+  not the read-only firmware, persist and EFS partitions, which ...
 
 - 2026-12-08 `dd4a4f0` **sepolicy: Label the charger's and Wi-Fi's wakeup sources**
   system_suspend was denied reading the names of two wakeup sources in X9: the
@@ -125,3 +126,21 @@ Every commit in this tree that adds or fixes it, oldest first, with what its mes
   The power HAL talks to the thermal HAL over AIDL only, and the virtual
   temperature estimator's test uses no HIDL: drop android.hardware.thermal@2.0
   and libhidlbase, which they linked for nothing.
+
+- 2026-12-15 `0557495` **overlay: Turn Doze on**
+  AOSP leaves the device idle controller off unless a device turns it on, so
+  with the screen off, apps' jobs, alarms and network access ran as they
+  asked. With it on, they wait for maintenance windows, which are spaced
+  further apart once the tablet has been still for a while: the sensors HAL's
+  significant motion sensor says when it moves.
+
+- 2026-12-15 `9920be6` **power: Stock's restricted cpuset and swappiness, and a quiet console**
+  Three of stock's settings that were missing: The restricted cpuset, where
+  Android puts the system tasks it throttles while the screen is off, was left
+  on all eight cores. It is on the small ones now, with system-background, as
+  stock has it.; Stock's swappiness, 130: unused apps' memory goes to zram
+  sooner, rather than code and data that would have to be read back from
+  storage.; Once boot completes, the kernel's console prints errors only. It
+  sits behind Android's display from then on, but kept drawing every message,
+  init's and the kernel's, a whole screen for each line it scrolled. An oops
+  or a panic still prints in full, and dmesg keeps everything.

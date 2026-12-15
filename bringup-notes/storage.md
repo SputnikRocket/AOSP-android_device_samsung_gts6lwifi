@@ -68,12 +68,12 @@ Every commit in this tree that adds or fixes it, oldest first, with what its mes
   * The firmware partition was mounted for system (uid 1000), so the kernel's
   firmware loader, which reads as root, needed a permission override, which
   SELinux forbids the kernel: mount it as stock does, owned by root with group
-  system, and let the kernel load firmware from it. * Android only shows a
+  system, and let the kernel load firmware from it; Android only shows a
   public volume to apps if its disk is adoptable: X7's microSD card was
-  mounted for the system only. Make it adoptable. * Label the wakeup sources
+  mounted for the system only. Make it adoptable; Label the wakeup sources
   whose names system_suspend reads (the thermal sensors' and the power
   supplies'), the new charger's power supply, and the kernel's firmware search
-  path, which tqftpserv reads. * The Wi-Fi HAL sets the WLAN versions'
+  path, which tqftpserv reads; The Wi-Fi HAL sets the WLAN versions'
   properties.
 
 - 2026-12-07 `0281b08` **fstab, sepolicy: Mount the firmware partition at /vendor/firmware_mnt**
@@ -85,13 +85,14 @@ Every commit in this tree that adds or fixes it, oldest first, with what its mes
 - 2026-12-07 `0014ed5` **sepolicy: X8's denials**
   * Upstream Mesa's drivers load libaconfig_storage_read_api_cc from the
   vendor partition into SurfaceFlinger, apps and the boot animation: label it
-  a same-process HAL library, as the drivers are. * The media codecs map
+  a same-process HAL library, as the drivers are; The media codecs map
   graphics buffers through minigbm, which reads its option
   (vendor.minigbm.debug): let mediaswcodec and mediaserver read it, as
-  minigbm's policy lets the other graphics clients. * The composer finds the
+  minigbm's policy lets the other graphics clients; The composer finds the
   panel's backlight through /sys/class/backlight, whose entries are links:
-  label the class directory and let it read them. * system_suspend reads the
-  keys' wakeup source.
+  label the class directory and let it read them; system_suspend reads the
+  keys' wakeup source; installd asks every mounted filesystem for its quotas:
+  not the read-only firmware, persist and EFS partitions, which ...
 
 - 2026-12-13 `b786045` **Encrypt adopted storage as /data is, with v2 policies**
   Formatting a microSD card as internal storage left it unreadable: with no

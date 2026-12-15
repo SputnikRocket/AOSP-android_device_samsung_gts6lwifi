@@ -51,13 +51,14 @@ Every commit in this tree that adds or fixes it, oldest first, with what its mes
 - 2026-12-07 `0014ed5` **sepolicy: X8's denials**
   * Upstream Mesa's drivers load libaconfig_storage_read_api_cc from the
   vendor partition into SurfaceFlinger, apps and the boot animation: label it
-  a same-process HAL library, as the drivers are. * The media codecs map
+  a same-process HAL library, as the drivers are; The media codecs map
   graphics buffers through minigbm, which reads its option
   (vendor.minigbm.debug): let mediaswcodec and mediaserver read it, as
-  minigbm's policy lets the other graphics clients. * The composer finds the
+  minigbm's policy lets the other graphics clients; The composer finds the
   panel's backlight through /sys/class/backlight, whose entries are links:
-  label the class directory and let it read them. * system_suspend reads the
-  keys' wakeup source.
+  label the class directory and let it read them; system_suspend reads the
+  keys' wakeup source; installd asks every mounted filesystem for its quotas:
+  not the read-only firmware, persist and EFS partitions, which ...
 
 - 2026-12-08 `dfa88fc` **README: The white bars' cause and the charging screen's fix**
   The video codecs need kernel run 85, which resets Venus's bridge as stock

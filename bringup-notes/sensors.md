@@ -126,3 +126,9 @@ Every commit in this tree that adds or fixes it, oldest first, with what its mes
   Ran clang-format with the style of AOSP's hardware/interfaces (Google,
   4-space indent, 100 columns, left-aligned pointers), with include order left
   alone. It rewrapped lines in the HALs and tests.
+
+- 2026-12-15 `1885969` **sensors: Decode events into kept buffers, and find their sensors directly**
+  Each event from the sensor core allocated its sample anew (about six
+  vectors: one per field, the fields' list and all the values), and was
+  matched against every Android sensor twice, to find whether its stream is a
+  calibration and which sensors it makes events for.
