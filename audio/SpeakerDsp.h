@@ -20,6 +20,7 @@
 #include <complex>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 #include "SpeakerRouting.h"
@@ -37,6 +38,11 @@ class Biquad {
     static Biquad highPass(float sampleRate, float cornerHz, double q);
 
     void process(float* samples, size_t count);
+    // Several filters, each on its own samples, in lockstep: the same
+    // results as each filter's process(), with their recursions overlapping
+    template <size_t N>
+    static void processLanes(const std::array<Biquad*, N>& filters,
+                             const std::array<float*, N>& samples, size_t count);
     void reset() { mZ1 = mZ2 = 0; }
     // The gain of its response at a frequency, as a factor
     double response(float sampleRate, float frequencyHz) const;
@@ -101,6 +107,7 @@ class Dynamics {
     std::vector<float> mPeaks;
     size_t mPeakIndex = 0;
     float mHeldLevel = 0;
+    float mHeldPeak = 0;  // the largest of mPeaks
 };
 
 // An in-place FFT, of a power of two
@@ -151,12 +158,14 @@ class MultibandCompressor {
         float attack = 0;
         float release = 0;
         float gain = 1;
+        // The bins it covers, from first on: its weights there, and the
+        // weights of its level's measurement
+        size_t first = 0;
+        std::vector<float> weights;
+        std::vector<float> measure;
     };
 
-    struct Bank {
-        std::vector<Band> bands;
-        std::vector<std::array<float, kBins>> weights;
-    };
+    using Bank = std::vector<Band>;
 
     Bank makeBank(const std::vector<float>& crossoversHz, const std::vector<int>& parameters) const;
     void apply(Bank& bank);
@@ -185,9 +194,19 @@ class SpeakerChannel {
 
     void set(const VolumeStepTuning& step);
     void process(float* block);
+    // The four speakers' channels, each on its own block: the same as each
+    // one's process(), with their filters run in lockstep
+    static void processLanes(const std::array<SpeakerChannel*, kSpeakerCount>& channels,
+                             const std::array<float*, kSpeakerCount>& blocks);
     void reset();
 
   private:
+    // Between the input filters and the output filter: the quiet boost and
+    // the bands
+    void processMiddle(float* block);
+    // After the output filter: the compressor, the limiter and the gain
+    void processEnd(float* block);
+
     std::array<Biquad, kEqFilters> mEq;
     std::array<Biquad, 2> mHighPassIn;
     std::array<Biquad, 2> mHighPassOut;

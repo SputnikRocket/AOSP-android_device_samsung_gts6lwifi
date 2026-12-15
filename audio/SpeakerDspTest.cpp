@@ -230,6 +230,36 @@ TEST(SpeakerDspTest, ChannelLatency) {
     EXPECT_LE(delay, SpeakerChannel::kLatencyFrames + 16);
 }
 
+// The four speakers run in lockstep exactly as each would on its own
+TEST(SpeakerDspTest, LanesMatchChannels) {
+    std::vector<SpeakerChannel> lanes, alone;
+    for (size_t c = 0; c < kSpeakerCount; c++) {
+        lanes.emplace_back(kRate, kSpeakerEq[c]);
+        alone.emplace_back(kRate, kSpeakerEq[c]);
+    }
+    std::mt19937 random(4);
+    std::uniform_real_distribution<float> uniform(-1, 1);
+    for (size_t i = 0; i < 64; i++) {
+        const VolumeStepTuning& step = kVolumeStepTuning[(i / 8) % kVolumeSteps];
+        std::array<std::array<float, kBlock>, kSpeakerCount> a, b;
+        std::array<SpeakerChannel*, kSpeakerCount> channels;
+        std::array<float*, kSpeakerCount> blocks;
+        for (size_t c = 0; c < kSpeakerCount; c++) {
+            for (float& x : a[c]) x = uniform(random) * (i % 3 ? 0.2f : 1.5f);
+            b[c] = a[c];
+            lanes[c].set(step);
+            alone[c].set(step);
+            channels[c] = &lanes[c];
+            blocks[c] = a[c].data();
+            alone[c].process(b[c].data());
+        }
+        SpeakerChannel::processLanes(channels, blocks);
+        for (size_t c = 0; c < kSpeakerCount; c++) {
+            ASSERT_EQ(a[c], b[c]) << "block " << i << ", speaker " << c;
+        }
+    }
+}
+
 TEST(SpeakerDspTest, TunerSilenceAndFullScale) {
     SpeakerTuner tuner(kRate);
     std::vector<int16_t> frames(kSpeakerCount * 4800, 0);
