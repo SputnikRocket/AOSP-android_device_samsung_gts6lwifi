@@ -33,7 +33,7 @@ and the kernel tree has its own.
 | Cameras | Not yet: stock's ISP tuning is decoded for libcamera's software ISP; no camera HAL yet | [cameras](bringup-notes/cameras.md) |
 | Sensors | Accelerometer, gyroscope, magnetometer, light, and the sensor core's virtual sensors, through this device's sensors sub-HAL and hexagonrpcd | [sensors](bringup-notes/sensors.md) |
 | Battery | Level, temperature, health, charge left and charge cycles, through AOSP's health HAL with a cycle counter; stock's charge currents and temperature limits in the kernel | [battery and charging](bringup-notes/battery-and-charging.md) |
-| Suspend | Works: the tablet suspends with the screen off, and wakes on the power key, a double tap, or the charger's checks | [power and thermal](bringup-notes/power-and-thermal.md) |
+| Suspend, Doze | Works: the tablet suspends with the screen off, and wakes on the power key, a double tap, or the charger's checks. Doze holds apps' background work to maintenance windows, as on stock | [power and thermal](bringup-notes/power-and-thermal.md) |
 | Temperatures, performance | Google's Pixel thermal HAL and power HAL (libperfmgr), configured for this tablet | [power and thermal](bringup-notes/power-and-thermal.md) |
 | Vibrator | This device's HAL, over the kernel's regulator-haptic: effects as pulses the coin motor can play | [vibrator](bringup-notes/vibrator.md) |
 | Keys and cover | Work; the cover puts the tablet to sleep and wakes it | [keys and cover](bringup-notes/keys-and-cover.md) |
@@ -263,6 +263,15 @@ for its modules: build again with the files from the new run.
 * At boot, `set_bdaddr.sh` gives the Bluetooth controller, which has no
   address of its own, a random static address derived from the serial
   number: the same at every boot.
+* **`on boot`** sets stock's swappiness, 130: unused apps' memory goes to
+  zram sooner, rather than what would have to be read back from storage.
+* **Once boot completes**, the cpusets narrow (the Kryo 485's cores 0-3
+  are small, 4-6 big, 7 the prime core): background tasks on two small
+  cores; the system's background tasks, and those Android throttles with
+  the screen off, on the small cores, as on stock; foreground apps off the
+  prime core. zram (half the RAM, lz4) is turned on, and the
+  kernel's console prints errors only: it is behind Android's display from
+  then on, and drawing each message would only cost power.
 * The kernel command line has `reboot=warm`: the bootloader acts on a
   restart reason (recovery, bootloader) only after a warm reset.
 
@@ -313,6 +322,11 @@ The HAL is AOSP's service (`hardware/interfaces/audio/aidl/default`) with
 that module in place of AOSP's primary one, installed in `/vendor`: it runs
 in place of the core service of AOSP's audio APEX, which provides the
 effects. The Bluetooth and remote submix modules are AOSP's.
+
+The sound card plays and records in periods of 20 ms, two of them, and
+AudioFlinger mixes (and reads) a period at a time
+([`SoundCard.h`](audio/SoundCard.h)): one wakeup per period, 50 a second,
+while a stream runs.
 
 Samsung names the amplifiers for the portrait tablet, front (bottom) and
 rear, left and right; turned to the landscape screen, FL is at the bottom
@@ -384,7 +398,10 @@ speakers strain with bass at the top steps where stock's protection holds
 them back: the limiter is at -3 dB at steps 14 and 15, and the bass bands'
 caps go on falling from step 13, where stock's stop at step 11. The
 processing delays the speakers by 16 ms (768 frames, in the latency and the
-position the HAL reports), and takes about 3 % of a core for the four.
+position the HAL reports). For the four speakers it takes about 90 million
+instructions per second of sound, counted on a PC: the four speakers'
+filters run side by side, two to a vector register, and the bands' spectra
+come from a real FFT, half the size of a complex one.
 `atest gts6lwifi_speaker_dsp_test` checks the filters, the curves, the
 bands and the limiter. `setprop vendor.audio.speaker_tuning 0` turns the
 tuning off, to compare.
