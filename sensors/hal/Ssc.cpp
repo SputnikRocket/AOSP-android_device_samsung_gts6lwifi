@@ -470,7 +470,7 @@ void SscClient::HandleIndication(std::string_view tlvs, const EventCallback& on_
         ProtoReader reader(QmiBytes(value));
         ProtoField field;
         Suid suid;
-        std::vector<SscEvent> events;
+        events_.clear();
         while (reader.Next(&field)) {
             if (field.type != WireType::kLength) continue;
             if (field.number == 1) {
@@ -487,11 +487,11 @@ void SscClient::HandleIndication(std::string_view tlvs, const EventCallback& on_
                     else if (f.number == 3 && f.type == WireType::kLength)
                         event.payload = f.bytes;
                 }
-                events.push_back(event);
+                events_.push_back(event);
             }
         }
         if (reader.error()) ALOGW("Malformed event from the sensor core");
-        for (const SscEvent& event : events) on_event(suid, event);
+        for (const SscEvent& event : events_) on_event(suid, event);
     });
 }
 
@@ -577,31 +577,36 @@ std::vector<SscSensorInfo> DiscoverSensors(const SscService& service,
 }
 
 const std::vector<float>* SscSample::Field(uint32_t number) const {
-    for (const auto& [n, values] : fields)
-        if (n == number) return &values;
+    for (size_t i = 0; i < field_count_; i++)
+        if (fields_[i].first == number) return &fields_[i].second;
     return nullptr;
 }
 
-SscSample DecodeSample(std::string_view payload) {
-    SscSample sample;
+void SscSample::Decode(std::string_view payload) {
+    all_.clear();
+    field_count_ = 0;
     ProtoReader reader(payload);
     ProtoField field;
     while (reader.Next(&field)) {
-        std::vector<float> values;
+        // The field's values so far, or a new field's, in a buffer an
+        // earlier event left
+        size_t i = 0;
+        while (i < field_count_ && fields_[i].first != field.number) i++;
+        if (i == field_count_) {
+            if (i == fields_.size()) fields_.emplace_back();
+            fields_[i].first = field.number;
+            fields_[i].second.clear();
+        }
+        std::vector<float>& values = fields_[i].second;
+        const size_t before = values.size();
         if (field.type == WireType::kLength)
             AppendFloats(field, &values);  // packed floats; other messages are left out
         else
             values.push_back(field.AsNumber());
-        if (values.empty()) continue;
-        sample.all.insert(sample.all.end(), values.begin(), values.end());
-        auto it = std::find_if(sample.fields.begin(), sample.fields.end(),
-                               [&](const auto& f) { return f.first == field.number; });
-        if (it == sample.fields.end())
-            sample.fields.emplace_back(field.number, std::move(values));
-        else
-            it->second.insert(it->second.end(), values.begin(), values.end());
+        if (values.size() == before) continue;
+        if (i == field_count_) field_count_++;
+        all_.insert(all_.end(), values.begin() + static_cast<ptrdiff_t>(before), values.end());
     }
-    return sample;
 }
 
 int64_t BoottimeNs() {

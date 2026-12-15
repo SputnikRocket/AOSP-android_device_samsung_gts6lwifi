@@ -55,10 +55,15 @@ enum class Kind {
 };
 
 struct Mapping;
+struct Sensor;
 
 // A sensor of the sensor core, and its stream (a QMI client of its own)
 struct Stream {
     SscSensorInfo info;
+    // The Android sensors made from its events, in handle order, and
+    // whether it is another's calibration
+    std::vector<Sensor*> sensors;
+    bool is_calibration = false;
     std::unique_ptr<SscClient> client;
     bool active = false;
     float rate = 0;
@@ -143,6 +148,7 @@ class SensorsSubHal : public V2_1::implementation::ISensorsSubHal {
     int64_t rediscover_until_ = 0;
     std::vector<std::unique_ptr<Stream>> streams_;
     std::vector<std::unique_ptr<Sensor>> sensors_;
+    SscSample sample_;  // each event's, on the loop's thread
     int wake_fd_ = -1;
     bool stopping_ = false;
     std::thread thread_;

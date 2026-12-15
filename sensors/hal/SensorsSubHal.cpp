@@ -468,6 +468,8 @@ void SensorsSubHal::BuildSensors(const std::vector<SscSensorInfo>& found) {
 
         ALOGI("Sensor %d: %s, type %d (%s)%s", si.sensorHandle, si.name.c_str(),
               static_cast<int>(si.type), m.data_type, cal ? ", calibrated" : "");
+        sensor->stream->sensors.push_back(sensor.get());
+        if (sensor->calibration) sensor->calibration->is_calibration = true;
         sensors_.push_back(std::move(sensor));
     }
     ALOGI("%zu Android sensors from %zu of the sensor core's", sensors_.size(), found.size());
@@ -714,11 +716,15 @@ void SensorsSubHal::Rediscover() {
 }
 
 void SensorsSubHal::Loop() {
+    // Kept from one wakeup to the next, for their buffers
+    std::vector<pollfd> fds;
+    std::vector<Stream*> polled;
+    Events events;
     for (;;) {
         Rediscover();
 
-        std::vector<pollfd> fds = {{wake_fd_, POLLIN, 0}, {watcher_.fd(), POLLIN, 0}};
-        std::vector<Stream*> polled;
+        fds = {{wake_fd_, POLLIN, 0}, {watcher_.fd(), POLLIN, 0}};
+        polled.clear();
         int timeout_ms = -1;
         {
             std::lock_guard<std::mutex> lock(mutex_);
@@ -742,7 +748,8 @@ void SensorsSubHal::Loop() {
             (void)!read(wake_fd_, &count, sizeof(count));
         }
 
-        Events events;
+        events.normal.clear();
+        events.wakeup.clear();
         {
             std::lock_guard<std::mutex> lock(mutex_);
             if (stopping_) return;
@@ -819,23 +826,19 @@ void SensorsSubHal::HandleEventLocked(Stream* stream, const SscEvent& event, Eve
     }
     if (IsConfigEvent(event)) return;
 
-    SscSample sample = DecodeSample(event.payload);
+    sample_.Decode(event.payload);
 
     // A calibration: its bias, { 1 (repeated) bias, ..., 4 accuracy }, or
     // a standard event's values
-    bool is_calibration = false;
-    for (const auto& sensor : sensors_)
-        if (sensor->calibration == stream) is_calibration = true;
-    if (is_calibration) {
-        const std::vector<float>* bias = sample.Field(1);
+    if (stream->is_calibration) {
+        const std::vector<float>* bias = sample_.Field(1);
         if (bias && bias->size() >= 3) std::copy_n(bias->begin(), 3, stream->bias.begin());
-        const std::vector<float>* status = sample.Field(event.msg_id == kMsgSensorEvent ? 2 : 4);
+        const std::vector<float>* status = sample_.Field(event.msg_id == kMsgSensorEvent ? 2 : 4);
         stream->bias_status = status && !status->empty() ? static_cast<int>((*status)[0]) : 3;
     }
 
-    for (const auto& sensor : sensors_)
-        if (sensor->enabled && sensor->stream == stream)
-            MakeEventLocked(sensor.get(), event, sample, out);
+    for (Sensor* sensor : stream->sensors)
+        if (sensor->enabled) MakeEventLocked(sensor, event, sample_, out);
 }
 
 namespace {
@@ -880,7 +883,7 @@ void SensorsSubHal::MakeEventLocked(Sensor* sensor, const SscEvent& event, const
     // others' all in order
     const std::vector<float>* field = sample.Field(1);
     const std::vector<float>& values =
-            event.msg_id == kMsgSensorEvent && field ? *field : sample.all;
+            event.msg_id == kMsgSensorEvent && field ? *field : sample.all();
     const std::vector<float>* status_field =
             event.msg_id == kMsgSensorEvent ? sample.Field(2) : nullptr;
     int status = status_field && !status_field->empty() ? static_cast<int>((*status_field)[0]) : 3;
