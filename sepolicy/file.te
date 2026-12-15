@@ -47,6 +47,10 @@ type sysfs_gts6lwifi_fw_path, sysfs_type, fs_type;
 # which the power HAL sets (power/powerhint.json)
 type sysfs_gts6lwifi_touch_wakeup, sysfs_type, fs_type;
 
+# The touchscreen's game mode, which the power HAL sets while a game is in
+# front (power/powerhint.json)
+type sysfs_gts6lwifi_touch_game_mode, sysfs_type, fs_type;
+
 # The kernel's swappiness and console log level, which init sets
 # (init.gts6lwifi.rc)
 type proc_gts6lwifi_swappiness, proc_type, fs_type;

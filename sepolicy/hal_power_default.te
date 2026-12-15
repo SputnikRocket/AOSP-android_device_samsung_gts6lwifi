@@ -1,3 +1,6 @@
 # Double tap to wake: the power HAL enables and disables the touchscreen as
 # a wakeup source (its DOUBLE_TAP_TO_WAKE mode, power/powerhint.json)
 allow hal_power_default sysfs_gts6lwifi_touch_wakeup:file rw_file_perms;
+
+# The touchscreen's game mode, while a game is in front
+allow hal_power_default sysfs_gts6lwifi_touch_game_mode:file rw_file_perms;

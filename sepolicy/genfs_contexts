@@ -34,6 +34,8 @@ genfscon sysfs   /devices/platform/soc@0/18800000.wifi/wakeup				u:object_r:sysf
 # may, which the power HAL sets
 genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c80000.i2c/i2c-3/3-0049/wakeup	u:object_r:sysfs_wakeup:s0
 genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c80000.i2c/i2c-3/3-0049/power/wakeup	u:object_r:sysfs_gts6lwifi_touch_wakeup:s0
+# Its game mode, which the power HAL sets while a game is in front
+genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c80000.i2c/i2c-3/3-0049/game_mode	u:object_r:sysfs_gts6lwifi_touch_game_mode:s0
 # The SM5705's charger (I2C4), which the health HAL lists
 genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0049/power_supply	u:object_r:sysfs_batteryinfo:s0
 # Its controls, which the health HAL sets: whether it may charge, and its
