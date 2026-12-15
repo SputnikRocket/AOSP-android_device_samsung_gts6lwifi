@@ -125,12 +125,13 @@ and 64 GB of RAM.
    ```bash
    mkdir -p device/samsung/gts6lwifi-kernel/modules /tmp/gts6lwifi-modules
    tar -xzf modules-*.tar.gz -C /tmp/gts6lwifi-modules
-   for m in qcom_pil_info qcom_common qcom_q6v5 qcom_q6v5_pas libarc4 cfg80211 mac80211 ath ath10k_core ath10k_snoc btqca hci_uart; do
+   for m in qcom_pil_info qcom_common qcom_q6v5 qcom_q6v5_pas libarc4 cfg80211 mac80211 ath ath10k_core ath10k_snoc btqca hci_uart venus-core venus-dec venus-enc qcom-camss; do
      find /tmp/gts6lwifi-modules -name "$m.ko" -exec cp {} device/samsung/gts6lwifi-kernel/modules/ \;
    done
    ```
 
-   They are the drivers that load firmware from `/vendor` (see
+   They are the drivers that load firmware from `/vendor`, and the camera
+   subsystem, which loads after the video codec (see
    [How it starts](#how-it-starts)); `BoardConfig.mk` lists them, and the
    build warns if one is missing. To use another directory, set
    `TARGET_KERNEL_DIR`.
@@ -255,7 +256,14 @@ for its modules: build again with the files from the new run.
     CDSP and SLPI at once;
   * the Wi-Fi stack: cfg80211 reads `regulatory.db` as it loads, ath10k
     its firmware description and board data;
-  * `hci_uart`: hci_qca loads the Bluetooth firmware on its first setup.
+  * `hci_uart`: hci_qca loads the Bluetooth firmware on its first setup;
+  * `venus-dec` and `venus-enc`, the video codec, which loads its firmware
+    as it probes;
+  * then `qcom-camss`, the camera subsystem, which loads no firmware but
+    comes after Venus so that Venus gets `/dev/video0` and `1`: Android's
+    V4L2 codecs (v4l2_codec2) only look for theirs among `/dev/video0`
+    to `9`, and built in, the camera subsystem took `/dev/video0` to `15`
+    (X12).
 * **`on post-fs-data`** starts rmtfs, which serves the modem its file
   system (read-only) and starts it, and tqftpserv, which serves the modem
   its configuration and the WLAN firmware. The modem then starts the WLAN

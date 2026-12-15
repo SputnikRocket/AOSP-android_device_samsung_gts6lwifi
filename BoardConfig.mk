@@ -56,6 +56,9 @@ BOARD_PREBUILT_DTBOIMAGE := $(TARGET_KERNEL_DIR)/dtbo.img
 #    firmware and NVM
 #  - the video codec's driver (venus-core, with its decoder and encoder):
 #    the video firmware
+#  - the camera subsystem (qcom-camss), loaded after the video codec, so
+#    that Venus gets /dev/video0 and 1: v4l2_codec2 only looks for its
+#    devices among /dev/video0 to 9
 GTS6LWIFI_KERNEL_MODULES := \
     qcom_pil_info.ko \
     qcom_common.ko \
@@ -71,13 +74,14 @@ GTS6LWIFI_KERNEL_MODULES := \
     hci_uart.ko \
     venus-core.ko \
     venus-dec.ko \
-    venus-enc.ko
+    venus-enc.ko \
+    qcom-camss.ko
 BOARD_VENDOR_KERNEL_MODULES := \
     $(wildcard $(addprefix $(TARGET_KERNEL_DIR)/modules/,$(GTS6LWIFI_KERNEL_MODULES)))
 # The kernel CI strips them already; stripping again drops their signatures
 BOARD_DO_NOT_STRIP_VENDOR_MODULES := true
 ifneq ($(words $(BOARD_VENDOR_KERNEL_MODULES)),$(words $(GTS6LWIFI_KERNEL_MODULES)))
-  $(warning Missing kernel modules in $(TARGET_KERNEL_DIR)/modules (no remote processors, Wi-Fi, Bluetooth or video codec): see device/samsung/gts6lwifi/README.md)
+  $(warning Missing kernel modules in $(TARGET_KERNEL_DIR)/modules (no remote processors, Wi-Fi, Bluetooth, video codec or cameras): see device/samsung/gts6lwifi/README.md)
 endif
 BOARD_BOOTIMAGE_PARTITION_SIZE := 67108864
 BOARD_DTBOIMG_PARTITION_SIZE := 10485760
