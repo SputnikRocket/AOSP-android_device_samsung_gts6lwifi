@@ -39,6 +39,8 @@
 #include <tinyalsa/pcm.h>
 #include <unistd.h>
 
+#include "SoundCard.h"
+
 using aidl::android::hardware::audio::common::SinkMetadata;
 using aidl::android::media::audio::common::AudioChannelLayout;
 using aidl::android::media::audio::common::AudioFormatDescription;
@@ -57,8 +59,6 @@ constexpr unsigned int kDevice = 1;
 
 constexpr unsigned int kPcmChannels = 2;  // sub, main
 constexpr unsigned int kMainChannel = 1;
-constexpr unsigned int kPeriodFrames = 480;  // 10 ms at 48 kHz
-constexpr unsigned int kPeriodCount = 4;
 
 // Stock's gains: 15 dB, but 11 dB for stereo recording, and 16 dB more,
 // digitally, for voice recognition

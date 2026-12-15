@@ -36,6 +36,8 @@
 #include <tinyalsa/pcm.h>
 #include <unistd.h>
 
+#include "SoundCard.h"
+
 using aidl::android::hardware::audio::common::SourceMetadata;
 using aidl::android::media::audio::common::AudioChannelLayout;
 using aidl::android::media::audio::common::AudioFormatDescription;
@@ -54,9 +56,6 @@ constexpr char kTuningProperty[] = "vendor.audio.speaker_tuning";
 // The sound card's first PCM: the ADSP's MultiMedia1 stream
 constexpr unsigned int kCard = 0;
 constexpr unsigned int kDevice = 0;
-
-constexpr unsigned int kPeriodFrames = 480;  // 10 ms at 48 kHz
-constexpr unsigned int kPeriodCount = 4;
 
 Rotation toRotation(ScreenRotation rotation) {
     switch (rotation) {

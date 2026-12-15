@@ -22,10 +22,14 @@
 
 #include <android-base/logging.h>
 
+#include "SoundCard.h"
 #include "StreamInMics.h"
 
 using aidl::android::hardware::audio::common::SinkMetadata;
 using aidl::android::hardware::audio::common::SourceMetadata;
+using aidl::android::media::audio::common::AudioFormatDescription;
+using aidl::android::media::audio::common::AudioFormatType;
+using aidl::android::media::audio::common::AudioIoFlags;
 using aidl::android::media::audio::common::AudioOffloadInfo;
 using aidl::android::media::audio::common::AudioPortConfig;
 using aidl::android::media::audio::common::MicrophoneInfo;
@@ -67,10 +71,28 @@ ndk::ScopedAStatus PrimaryModule::createOutputStream(
                                                    offloadInfo, mRotation, mAmps);
 }
 
-// Two of the speakers' four periods, and their tuning's delay
+// The sound card's buffer, and the speakers' tuning's delay
 int32_t PrimaryModule::getNominalLatencyMs(const AudioPortConfig& portConfig) {
     const int32_t rate = portConfig.sampleRate.has_value() ? portConfig.sampleRate->value : 48000;
-    return 20 + static_cast<int32_t>(SpeakerTuner::kLatencyFrames) * 1000 / std::max(rate, 1);
+    int32_t frames = static_cast<int32_t>(kPeriodFrames * kPeriodCount);
+    if (portConfig.flags.has_value() && portConfig.flags->getTag() == AudioIoFlags::Tag::output) {
+        frames += static_cast<int32_t>(SpeakerTuner::kLatencyFrames);
+    }
+    return frames * 1000 / std::max(rate, 1);
+}
+
+// AudioFlinger's buffer: a period of the sound card's, so that its mixer
+// writes, and its record thread reads, a period at a time. AOSP's default
+// rounds the nominal latency up to a power of two: here more than the sound
+// card's whole buffer, so that each write would wait out every period.
+ndk::ScopedAStatus PrimaryModule::calculateBufferSizeFrames(const AudioFormatDescription& format,
+                                                            int32_t latencyMs, int32_t sampleRateHz,
+                                                            int32_t* bufferSizeFrames) {
+    if (format.type != AudioFormatType::PCM) {
+        return Module::calculateBufferSizeFrames(format, latencyMs, sampleRateHz, bufferSizeFrames);
+    }
+    *bufferSizeFrames = kPeriodFrames;
+    return ndk::ScopedAStatus::ok();
 }
 
 }  // namespace aidl::android::hardware::audio::core::gts6lwifi
