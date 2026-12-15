@@ -53,8 +53,7 @@ ndk::ScopedAStatus PrimaryModule::createInputStream(StreamContext&& context,
         LOG(ERROR) << __func__ << ": MMAP streams are not supported";
         return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
     }
-    return createStreamInstance<StreamInMics>(result, std::move(context), sinkMetadata,
-                                              microphones);
+    return createStreamInstance<StreamInMics>(result, std::move(context), sinkMetadata, microphones);
 }
 
 ndk::ScopedAStatus PrimaryModule::createOutputStream(

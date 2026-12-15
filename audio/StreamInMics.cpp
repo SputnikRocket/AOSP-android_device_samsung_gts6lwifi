@@ -74,8 +74,8 @@ size_t channelCount(const StreamContext& context) {
 }
 
 bool isPcm16(const StreamContext& context) {
-    return context.getFormat() == AudioFormatDescription{.type = AudioFormatType::PCM,
-                                                         .pcm = PcmType::INT_16_BIT};
+    return context.getFormat() ==
+           AudioFormatDescription{.type = AudioFormatType::PCM, .pcm = PcmType::INT_16_BIT};
 }
 
 bool isMonoOrStereo(const StreamContext& context) {
@@ -87,10 +87,9 @@ bool isMonoOrStereo(const StreamContext& context) {
 }
 
 MicGains gainsFor(const SinkMetadata& metadata, size_t channels) {
-    const bool voiceRecognition =
-            std::any_of(metadata.tracks.begin(), metadata.tracks.end(), [](const auto& track) {
-                return track.source == AudioSource::VOICE_RECOGNITION;
-            });
+    const bool voiceRecognition = std::any_of(
+            metadata.tracks.begin(), metadata.tracks.end(),
+            [](const auto& track) { return track.source == AudioSource::VOICE_RECOGNITION; });
     if (voiceRecognition) {
         return kVoiceRecognitionGains;
     }
@@ -166,8 +165,8 @@ StreamInMics::~StreamInMics() {
 ::android::status_t StreamInMics::init(DriverCallbackInterface* /*callback*/) {
     // The audio policy configuration's formats for the microphones
     if (!isPcm16(getContext()) || !isMonoOrStereo(getContext()) || mSampleRate <= 0) {
-        LOG(ERROR) << __func__ << ": unsupported configuration: "
-                   << getContext().getFormat().toString() << ", "
+        LOG(ERROR) << __func__
+                   << ": unsupported configuration: " << getContext().getFormat().toString() << ", "
                    << getContext().getChannelLayout().toString() << ", " << mSampleRate << " Hz";
         return ::android::NO_INIT;
     }
@@ -208,8 +207,8 @@ StreamInMics::~StreamInMics() {
     mPcm = pcm_open(kCard, kDevice, PCM_IN | PCM_MONOTONIC, &config);
     if (!pcm_is_ready(mPcm)) {
         // Keep Android's recording going, and say why it is silent
-        LOG(ERROR) << __func__ << ": cannot open the microphones (card " << kCard
-                   << ", device " << kDevice << "): " << pcm_get_error(mPcm);
+        LOG(ERROR) << __func__ << ": cannot open the microphones (card " << kCard << ", device "
+                   << kDevice << "): " << pcm_get_error(mPcm);
         pcm_close(mPcm);
         mPcm = nullptr;
         mSilence = true;

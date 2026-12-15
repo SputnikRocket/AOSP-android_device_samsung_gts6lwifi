@@ -106,8 +106,8 @@ namespace {
 const Mapping kStandard[] = {
         {"accel", SensorType::ACCELEROMETER, "Accelerometer", Kind::kVec3, nullptr, kContinuous,
          false},
-        {"gyro", SensorType::GYROSCOPE, "Gyroscope", Kind::kVec3Calibrated, "gyro_cal",
-         kContinuous, false},
+        {"gyro", SensorType::GYROSCOPE, "Gyroscope", Kind::kVec3Calibrated, "gyro_cal", kContinuous,
+         false},
         {"gyro", SensorType::GYROSCOPE_UNCALIBRATED, "Gyroscope (uncalibrated)",
          Kind::kVec3Uncalibrated, "gyro_cal", kContinuous, false},
         {"mag", SensorType::MAGNETIC_FIELD, "Magnetometer", Kind::kVec3Calibrated, "mag_cal",
@@ -124,8 +124,8 @@ const Mapping kStandard[] = {
         {"ambient_temperature", SensorType::AMBIENT_TEMPERATURE, "Ambient temperature",
          Kind::kScalar, nullptr, kOnChange, false},
         {"gravity", SensorType::GRAVITY, "Gravity", Kind::kVec3, nullptr, kContinuous, false},
-        {"linear_acceleration", SensorType::LINEAR_ACCELERATION, "Linear acceleration",
-         Kind::kVec3, nullptr, kContinuous, false},
+        {"linear_acceleration", SensorType::LINEAR_ACCELERATION, "Linear acceleration", Kind::kVec3,
+         nullptr, kContinuous, false},
         {"rotv", SensorType::ROTATION_VECTOR, "Rotation vector", Kind::kRotation, nullptr,
          kContinuous, false},
         {"game_rv", SensorType::GAME_ROTATION_VECTOR, "Game rotation vector", Kind::kRotation,
@@ -158,15 +158,51 @@ const Mapping kStandard[] = {
 // its values' meaning isn't known.
 const char* const kVendor[] = {
         // Qualcomm's
-        "accel_cal", "sensor_temperature", "rgb", "ultra_violet", "hall", "sar", "ppg",
-        "heart_rate", "thermopile", "amd", "rmd", "device_orient", "facing", "basic_gestures",
-        "multishake", "bring_to_ear", "fmv", "dpc", "cmc", "distance_bound", "tilt_to_wake",
-        "offbody_detect", "pedometer_wrist", "psmd", "motion_detect",
+        "accel_cal",
+        "sensor_temperature",
+        "rgb",
+        "ultra_violet",
+        "hall",
+        "sar",
+        "ppg",
+        "heart_rate",
+        "thermopile",
+        "amd",
+        "rmd",
+        "device_orient",
+        "facing",
+        "basic_gestures",
+        "multishake",
+        "bring_to_ear",
+        "fmv",
+        "dpc",
+        "cmc",
+        "distance_bound",
+        "tilt_to_wake",
+        "offbody_detect",
+        "pedometer_wrist",
+        "psmd",
+        "motion_detect",
         // Stock's
-        "auto_rotation", "light_cct", "flicker", "device_position", "pickup", "putdown", "flat",
-        "movement", "free_fall", "call_gesture", "pocket_mode", "led_cover_event",
-        "wireless_charging_detection", "sar_backoff_motion", "step_count_alert",
-        "any_motion_detector", "interrupt_gyro", "activity_tracker", "change_location_trigger",
+        "auto_rotation",
+        "light_cct",
+        "flicker",
+        "device_position",
+        "pickup",
+        "putdown",
+        "flat",
+        "movement",
+        "free_fall",
+        "call_gesture",
+        "pocket_mode",
+        "led_cover_event",
+        "wireless_charging_detection",
+        "sar_backoff_motion",
+        "step_count_alert",
+        "any_motion_detector",
+        "interrupt_gyro",
+        "activity_tracker",
+        "change_location_trigger",
 };
 
 std::vector<Mapping> AllMappings() {
@@ -290,10 +326,10 @@ void SensorsSubHal::Discover() {
         std::vector<SscSensorInfo> now = DiscoverSensors(service_, types, kDiscoveryTimeoutMs);
         stable = !now.empty() && now.size() == found.size() ? stable + 1 : 0;
         found = std::move(now);
-        if (FindInfo(found, "accel") || stable >= kStableRounds || MonotonicMs() > deadline)
-            break;
+        if (FindInfo(found, "accel") || stable >= kStableRounds || MonotonicMs() > deadline) break;
         ALOGI("No accelerometer yet (%zu of the sensor core's sensors); waiting for the SLPI "
-              "to read its registry", found.size());
+              "to read its registry",
+              found.size());
         sleep(1);
     }
     if (FindInfo(found, "accel")) {
@@ -377,13 +413,13 @@ void SensorsSubHal::BuildSensors(const std::vector<SscSensorInfo>& found) {
                     max_range = 1;
             }
         }
-        float resolution = info->selected_resolution > 0  ? info->selected_resolution
-                           : !info->resolutions.empty() ? info->resolutions.front()
+        float resolution = info->selected_resolution > 0 ? info->selected_resolution
+                           : !info->resolutions.empty()  ? info->resolutions.front()
                                                          : 0;
         if (resolution <= 0) {
             resolution = m.kind == Kind::kRotation ? 1e-6f
                          : m.kind == Kind::kTrigger || m.kind == Kind::kStepCounter ||
-                                           m.kind == Kind::kProximity
+                                         m.kind == Kind::kProximity
                                  ? 1.0f
                                  : 0.01f;
         }
@@ -410,10 +446,10 @@ void SensorsSubHal::BuildSensors(const std::vector<SscSensorInfo>& found) {
                 si.maxDelay = static_cast<int32_t>(1e6f / sensor->min_rate);
                 break;
             case kOnChange:
-                si.minDelay = sensor->max_rate > 0 ? static_cast<int32_t>(1e6f / sensor->max_rate)
-                                                   : 0;
-                si.maxDelay = sensor->min_rate > 0 ? static_cast<int32_t>(1e6f / sensor->min_rate)
-                                                   : 0;
+                si.minDelay =
+                        sensor->max_rate > 0 ? static_cast<int32_t>(1e6f / sensor->max_rate) : 0;
+                si.maxDelay =
+                        sensor->min_rate > 0 ? static_cast<int32_t>(1e6f / sensor->min_rate) : 0;
                 break;
             case kOneShot:
                 si.minDelay = -1;
@@ -560,12 +596,11 @@ Return<Result> SensorsSubHal::flush(int32_t sensorHandle) {
 Return<Result> SensorsSubHal::injectSensorData_2_1(const V2_1::Event& event) {
     // The framework's additional information (the screen's state...) is of
     // no use to the sensor core
-    return event.sensorType == SensorType::ADDITIONAL_INFO ? Result::OK
-                                                           : Result::INVALID_OPERATION;
+    return event.sensorType == SensorType::ADDITIONAL_INFO ? Result::OK : Result::INVALID_OPERATION;
 }
 
-Return<void> SensorsSubHal::registerDirectChannel(
-        const V1_0::SharedMemInfo& /* mem */, V2_0::ISensors::registerDirectChannel_cb _hidl_cb) {
+Return<void> SensorsSubHal::registerDirectChannel(const V1_0::SharedMemInfo& /* mem */,
+                                                  V2_0::ISensors::registerDirectChannel_cb _hidl_cb) {
     _hidl_cb(Result::INVALID_OPERATION, -1);
     return Void();
 }
@@ -602,9 +637,8 @@ Return<void> SensorsSubHal::debug(const hidl_handle& fd, const hidl_vec<hidl_str
         dprintf(out, "  %s\n", stream->info.ToString().c_str());
         if (stream->active)
             dprintf(out, "    streaming%s\n",
-                    stream->rate > 0
-                            ? android::base::StringPrintf(" at %g Hz", stream->rate).c_str()
-                            : " its changes");
+                    stream->rate > 0 ? android::base::StringPrintf(" at %g Hz", stream->rate).c_str()
+                                     : " its changes");
         if (stream->bias_status >= 0)
             dprintf(out, "    bias %g %g %g, accuracy %d\n", stream->bias[0], stream->bias[1],
                     stream->bias[2], stream->bias_status);
@@ -795,8 +829,7 @@ void SensorsSubHal::HandleEventLocked(Stream* stream, const SscEvent& event, Eve
     if (is_calibration) {
         const std::vector<float>* bias = sample.Field(1);
         if (bias && bias->size() >= 3) std::copy_n(bias->begin(), 3, stream->bias.begin());
-        const std::vector<float>* status =
-                sample.Field(event.msg_id == kMsgSensorEvent ? 2 : 4);
+        const std::vector<float>* status = sample.Field(event.msg_id == kMsgSensorEvent ? 2 : 4);
         stream->bias_status = status && !status->empty() ? static_cast<int>((*status)[0]) : 3;
     }
 
@@ -850,8 +883,7 @@ void SensorsSubHal::MakeEventLocked(Sensor* sensor, const SscEvent& event, const
             event.msg_id == kMsgSensorEvent && field ? *field : sample.all;
     const std::vector<float>* status_field =
             event.msg_id == kMsgSensorEvent ? sample.Field(2) : nullptr;
-    int status = status_field && !status_field->empty() ? static_cast<int>((*status_field)[0])
-                                                        : 3;
+    int status = status_field && !status_field->empty() ? static_cast<int>((*status_field)[0]) : 3;
     auto value = [&](size_t i) { return i < values.size() ? values[i] : 0.0f; };
 
     const Stream* cal = sensor->calibration;

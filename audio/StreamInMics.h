@@ -39,10 +39,10 @@ class StreamInMics final : public StreamIn, public StreamCommonImpl {
   public:
     friend class ndk::SharedRefBase;
 
-    StreamInMics(StreamContext&& context,
-                 const ::aidl::android::hardware::audio::common::SinkMetadata& sinkMetadata,
-                 const std::vector<::aidl::android::media::audio::common::MicrophoneInfo>&
-                         microphones);
+    StreamInMics(
+            StreamContext&& context,
+            const ::aidl::android::hardware::audio::common::SinkMetadata& sinkMetadata,
+            const std::vector<::aidl::android::media::audio::common::MicrophoneInfo>& microphones);
     ~StreamInMics();
 
     // DriverInterface, on the stream's worker thread

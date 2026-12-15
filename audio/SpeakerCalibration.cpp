@@ -40,8 +40,7 @@ std::optional<uint32_t> parseCalibrationValue(std::string_view content, uint32_t
     return static_cast<uint32_t>(value);
 }
 
-std::array<CalibrationCoefficient, 4> calibrationCoefficients(
-        const SpeakerCalibration& calibration) {
+std::array<CalibrationCoefficient, 4> calibrationCoefficients(const SpeakerCalibration& calibration) {
     constexpr uint32_t kCalibrated = 1;
     return {{
             {"CAL_R", calibration.rdc},

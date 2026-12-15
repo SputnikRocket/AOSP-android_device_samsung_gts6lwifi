@@ -77,8 +77,8 @@ constexpr int32_t kScaledMaxMs = 150;
 constexpr uint16_t kMagnitude = 0xffff;
 
 bool hasRumble(int fd) {
-    unsigned long ffBits[(FF_MAX + 1 + 8 * sizeof(unsigned long) - 1) /
-                         (8 * sizeof(unsigned long))] = {};
+    unsigned long
+            ffBits[(FF_MAX + 1 + 8 * sizeof(unsigned long) - 1) / (8 * sizeof(unsigned long))] = {};
 
     if (ioctl(fd, EVIOCGBIT(EV_FF, sizeof(ffBits)), ffBits) < 0) return false;
     return ffBits[FF_RUMBLE / (8 * sizeof(unsigned long))] &
@@ -203,8 +203,8 @@ bool Vibrator::playScaled(std::unique_lock<std::mutex>& lock, uint64_t generatio
         amplitude = mAmplitude;
 
         const float remainingMs = std::max(fms(end - now).count(), 0.0f);
-        const float lengthMs = std::max(playedMs + amplitude * remainingMs,
-                                        static_cast<float>(kMinPulseMs));
+        const float lengthMs =
+                std::max(playedMs + amplitude * remainingMs, static_cast<float>(kMinPulseMs));
         const auto stopAt = std::min(
                 start + std::chrono::duration_cast<steady_clock::duration>(fms(lengthMs)), end);
         if (now >= stopAt) break;

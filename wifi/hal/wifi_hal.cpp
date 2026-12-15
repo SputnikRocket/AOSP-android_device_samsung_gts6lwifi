@@ -313,8 +313,7 @@ uint32_t bandMask(int band) {
 wifi_channel_width maxWidth(const Channel& channel) {
     const bool ht40 = !channel.no_ht40_minus || !channel.no_ht40_plus;
 
-    if (channel.band != NL80211_BAND_2GHZ && ht40 && !channel.no_80mhz)
-        return WIFI_CHAN_WIDTH_80;
+    if (channel.band != NL80211_BAND_2GHZ && ht40 && !channel.no_80mhz) return WIFI_CHAN_WIDTH_80;
     return ht40 ? WIFI_CHAN_WIDTH_40 : WIFI_CHAN_WIDTH_20;
 }
 

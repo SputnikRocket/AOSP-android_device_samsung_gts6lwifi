@@ -73,9 +73,8 @@ Rotation toRotation(ScreenRotation rotation) {
 }
 
 bool isStereoPcm16(const StreamContext& context) {
-    return context.getFormat() ==
-                   AudioFormatDescription{.type = AudioFormatType::PCM,
-                                          .pcm = PcmType::INT_16_BIT} &&
+    return context.getFormat() == AudioFormatDescription{.type = AudioFormatType::PCM,
+                                                         .pcm = PcmType::INT_16_BIT} &&
            context.getChannelLayout() == AudioChannelLayout::make<AudioChannelLayout::layoutMask>(
                                                  AudioChannelLayout::LAYOUT_STEREO);
 }
@@ -102,8 +101,8 @@ StreamOutSpeakers::~StreamOutSpeakers() {
 ::android::status_t StreamOutSpeakers::init(DriverCallbackInterface* /*callback*/) {
     // The audio policy configuration's only format for the speakers
     if (!isStereoPcm16(getContext()) || mSampleRate <= 0) {
-        LOG(ERROR) << __func__ << ": unsupported configuration: "
-                   << getContext().getFormat().toString() << ", "
+        LOG(ERROR) << __func__
+                   << ": unsupported configuration: " << getContext().getFormat().toString() << ", "
                    << getContext().getChannelLayout().toString() << ", " << mSampleRate << " Hz";
         return ::android::NO_INIT;
     }
@@ -139,8 +138,7 @@ void StreamOutSpeakers::updateVolumeStep(const SourceMetadata& sourceMetadata) {
 
 ::android::status_t StreamOutSpeakers::drain(StreamDescriptor::DrainMode) {
     if (mPcm != nullptr) {
-        usleep(static_cast<useconds_t>(pcm_get_buffer_size(mPcm) * MICROS_PER_SECOND /
-                                       mSampleRate));
+        usleep(static_cast<useconds_t>(pcm_get_buffer_size(mPcm) * MICROS_PER_SECOND / mSampleRate));
     }
     return ::android::OK;
 }
@@ -219,8 +217,7 @@ Routing StreamOutSpeakers::currentRouting() const {
     if (mBuffer.size() < frameCount * kSpeakerCount) {
         mBuffer.resize(frameCount * kSpeakerCount);
     }
-    mRouter.route(static_cast<const int16_t*>(buffer), mBuffer.data(), frameCount,
-                  currentRouting());
+    mRouter.route(static_cast<const int16_t*>(buffer), mBuffer.data(), frameCount, currentRouting());
     if (mTuningEnabled) {
         mTuner->process(mBuffer.data(), frameCount, mVolumeStep.load(std::memory_order_relaxed));
     }

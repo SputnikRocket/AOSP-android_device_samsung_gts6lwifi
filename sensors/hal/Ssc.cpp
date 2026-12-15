@@ -275,12 +275,13 @@ std::string Suid::ToString() const {
 }
 
 std::string SscSensorInfo::ToString() const {
-    std::string s = StringPrintf("%s: \"%s\" by \"%s\", v%" PRId64 ", SUID %s, %s%s", data_type.c_str(),
-                                 name.c_str(), vendor.c_str(), version, suid.ToString().c_str(),
-                                 stream_type == kStreamContinuous  ? "continuous"
-                                 : stream_type == kStreamOnChange ? "on-change"
-                                                                  : "single output",
-                                 physical ? ", physical" : "");
+    std::string s =
+            StringPrintf("%s: \"%s\" by \"%s\", v%" PRId64 ", SUID %s, %s%s", data_type.c_str(),
+                         name.c_str(), vendor.c_str(), version, suid.ToString().c_str(),
+                         stream_type == kStreamContinuous ? "continuous"
+                         : stream_type == kStreamOnChange ? "on-change"
+                                                          : "single output",
+                         physical ? ", physical" : "");
     if (!rates.empty()) {
         s += ", rates";
         for (float r : rates) s += StringPrintf(" %g", r);
@@ -380,15 +381,14 @@ bool SscClient::Open() {
 }
 
 bool SscClient::Send(const Suid& suid, uint32_t msg_id, std::string_view payload) {
-    std::string request = ProtoWriter()
-                                  .Bytes(1, EncodeSuid(suid))
-                                  .Fixed32(2, msg_id)
-                                  .Bytes(3, ProtoWriter()
-                                                    .Varint(1, kProcessorApps)
-                                                    .Varint(2, kDeliveryWakeup)
-                                                    .data())
-                                  .Bytes(4, ProtoWriter().Bytes(2, payload).data())
-                                  .data();
+    std::string request =
+            ProtoWriter()
+                    .Bytes(1, EncodeSuid(suid))
+                    .Fixed32(2, msg_id)
+                    .Bytes(3,
+                           ProtoWriter().Varint(1, kProcessorApps).Varint(2, kDeliveryWakeup).data())
+                    .Bytes(4, ProtoWriter().Bytes(2, payload).data())
+                    .data();
     if (request.size() > UINT16_MAX - 16) return false;
 
     std::string tlvs;

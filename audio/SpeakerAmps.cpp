@@ -172,9 +172,8 @@ bool set(struct mixer* mixer, const Amp& amp, const Setting& setting) {
         ret = mixer_ctl_set_enum_by_string(ctl, setting.value);
     } else {
         int value;
-        ret = ::android::base::ParseInt(setting.value, &value)
-                      ? mixer_ctl_set_value(ctl, 0, value)
-                      : -1;
+        ret = ::android::base::ParseInt(setting.value, &value) ? mixer_ctl_set_value(ctl, 0, value)
+                                                               : -1;
     }
     if (ret != 0) {
         PLOG(ERROR) << "cannot set " << name << " to " << setting.value;

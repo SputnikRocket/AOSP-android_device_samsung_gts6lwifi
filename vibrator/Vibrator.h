@@ -44,8 +44,7 @@ class Vibrator : public BnVibrator {
                                const std::shared_ptr<IVibratorCallback>& callback,
                                int32_t* _aidl_return) override;
     ndk::ScopedAStatus performVendorEffect(
-            const VendorEffect& effect,
-            const std::shared_ptr<IVibratorCallback>& callback) override;
+            const VendorEffect& effect, const std::shared_ptr<IVibratorCallback>& callback) override;
     ndk::ScopedAStatus getSupportedEffects(std::vector<Effect>* _aidl_return) override;
     ndk::ScopedAStatus setAmplitude(float amplitude) override;
     ndk::ScopedAStatus setExternalControl(bool enabled) override;

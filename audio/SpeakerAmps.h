@@ -79,7 +79,7 @@ class SpeakerAmps {
     bool mClearsLog = true;    // report() clears the protection's log
 
     std::array<SpeakerCalibration, kAmpCount> mCalibration;  // set before mLoaded
-    std::atomic<bool> mLoaded = false;  // the DSPs run the protection
+    std::atomic<bool> mLoaded = false;                       // the DSPs run the protection
     std::thread mLoader;
 };
 

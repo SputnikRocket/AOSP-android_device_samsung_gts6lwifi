@@ -48,8 +48,7 @@ class StreamOutSpeakers final : public StreamOut, public StreamCommonImpl {
     StreamOutSpeakers(
             StreamContext&& context,
             const ::aidl::android::hardware::audio::common::SourceMetadata& sourceMetadata,
-            const std::optional<::aidl::android::media::audio::common::AudioOffloadInfo>&
-                    offloadInfo,
+            const std::optional<::aidl::android::media::audio::common::AudioOffloadInfo>& offloadInfo,
             std::shared_ptr<const RotationState> rotation, std::shared_ptr<SpeakerAmps> amps);
     ~StreamOutSpeakers();
 
@@ -68,16 +67,13 @@ class StreamOutSpeakers final : public StreamOut, public StreamCommonImpl {
   private:
     void onClose(StreamDescriptor::State) override { defaultOnClose(); }
     ndk::ScopedAStatus updateMetadata(
-            const ::aidl::android::hardware::audio::common::SourceMetadata& sourceMetadata)
-            override;
+            const ::aidl::android::hardware::audio::common::SourceMetadata& sourceMetadata) override;
     void updateVolumeStep(
             const ::aidl::android::hardware::audio::common::SourceMetadata& sourceMetadata);
 
     void closePcm();
     Routing currentRouting() const;
-    size_t tuningLatencyFrames() const {
-        return mTuningEnabled ? SpeakerTuner::kLatencyFrames : 0;
-    }
+    size_t tuningLatencyFrames() const { return mTuningEnabled ? SpeakerTuner::kLatencyFrames : 0; }
 
     const std::shared_ptr<const RotationState> mRotation;
     const std::shared_ptr<SpeakerAmps> mAmps;

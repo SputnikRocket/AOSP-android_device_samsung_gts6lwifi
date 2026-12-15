@@ -79,7 +79,7 @@ TEST_F(CycleCounterTest, KeepsTheCountAcrossRestarts) {
 TEST_F(CycleCounterTest, IgnoresRoundingWhileDischarging) {
     CycleCounter counter(path());
     for (int i = 0; i < 200; i++) counter.update(51 - i % 2, false);  // ends at 50
-    EXPECT_EQ(sweep(counter, 50, 100, true), 0);                       // 50
+    EXPECT_EQ(sweep(counter, 50, 100, true), 0);                      // 50
     EXPECT_EQ(counter.update(1, false), 0);
     EXPECT_EQ(sweep(counter, 1, 51, true), 1);  // 100
 }

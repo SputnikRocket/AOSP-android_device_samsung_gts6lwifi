@@ -67,11 +67,11 @@ TEST(SpeakerCalibrationTest, DspWordsRoundTrip) {
 TEST(SpeakerCalibrationTest, DescribesTheStatus) {
     ProtectionStatus status;
     status.fill(0);
-    status[1] = 1;                 // CSPL_STATE
-    status[3] = std::nullopt;      // CSPL_OVERSIGHT_GAIN
-    status[5] = 31 * 16384 + 4096; // BDLOG_MAX_TEMP: 31.25
-    status[7] = 1 << 18;           // BDLOG_MAX_EXC: 0.5
-    status[9] = 3;                 // BDLOG_ABNORMAL_MUTE
+    status[1] = 1;                  // CSPL_STATE
+    status[3] = std::nullopt;       // CSPL_OVERSIGHT_GAIN
+    status[5] = 31 * 16384 + 4096;  // BDLOG_MAX_TEMP: 31.25
+    status[7] = 1 << 18;            // BDLOG_MAX_EXC: 0.5
+    status[9] = 3;                  // BDLOG_ABNORMAL_MUTE
     EXPECT_EQ(describeStatus(status),
               "CSPL_ENABLE 0, CSPL_STATE 1, CAL_SET_STATUS 0, CSPL_OVERSIGHT_GAIN ?, "
               "CSPL_TEMPERATURE 0, BDLOG_MAX_TEMP 31.25, BDLOG_OVER_TEMP_COUNT 0, "
