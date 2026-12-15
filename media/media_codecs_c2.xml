@@ -89,7 +89,7 @@
     <!-- The encoders after the software ones (rank 0x200): they convert RGB
          input, as SurfaceFlinger gives screen recordings, on the CPU, but
          ask for input buffers without CPU access, which minigbm then won't
-         lock (X10: screenrecord's file came out empty). Apps can still ask
+         lock, and screen recordings come out empty. Apps can still ask
          for them by name. -->
     <Encoders>
         <MediaCodec name="c2.v4l2.avc.encoder" type="video/avc" rank="768">

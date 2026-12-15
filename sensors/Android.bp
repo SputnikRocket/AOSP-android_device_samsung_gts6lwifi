@@ -47,7 +47,7 @@ install_symlink {
 }
 
 // Without it the SLPI takes the registry for missing and generates it again,
-// which it can't write (X6)
+// which it can't write
 install_symlink {
     name: "gts6lwifi_hexagonrpcd_sns_reg_version",
     vendor: true,
@@ -59,12 +59,11 @@ install_symlink {
 // (hw_platform), which comes from Qualcomm's shared memory downstream.
 // Stock's registry is the one for "MTP" (its lsm6dso slave_config is the
 // MTP configuration's 107, not the QRD's 106). Without it, the SLPI
-// generates the registry again, which it can't write, and in X7 came up
-// without its accelerometer and gyroscope.
+// generates the registry again, which it can't write, and comes up without
+// its accelerometer and gyroscope.
 //
-// The directory is soc0: up to X6 it was socinfo, a link to the kernel's,
-// and a build tree from then still has that link where the directory goes
-// (X7's build).
+// The directory is soc0. It used to be socinfo, a link to the kernel's, and
+// an older build tree may still have that link where the directory goes.
 prebuilt_etc {
     name: "gts6lwifi_hexagonrpcd_hw_platform",
     vendor: true,

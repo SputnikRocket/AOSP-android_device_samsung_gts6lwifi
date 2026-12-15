@@ -32,9 +32,9 @@ namespace aidl::android::hardware::audio::core::gts6lwifi {
 // bandAttackMs, bandReleaseMs, quietBoostDb, compressorEnabled,
 // compressorGainDb, compressorCeilingDb, compressorAttackMs,
 // compressorReleaseMs, limiterDb, outputGainDb. At step 0 the engine mutes
-// its output. Not stock's, as the speakers rattled (X11), then strained
-// (X12), from step 13 or 14 here with the equalizer's bass, where they play
-// clean to step 15 without it: the limiter of steps 14 and 15 is at -3 dB
+// its output. Not stock's, as the speakers rattled, then strained, from step
+// 13 or 14 here with the equalizer's bass, where they play clean to step 15
+// without it: the limiter of steps 14 and 15 is at -3 dB
 // rather than 0 dB, and steps 13, 14 and 15 cap the two bass bands (to
 // 175 Hz, and 175 to 376 Hz) 2, 4 and 6 dB lower than step 12 does, and the
 // next two (376 to 900 Hz) 1, 2 and 3 dB lower: stock's own trend, lower

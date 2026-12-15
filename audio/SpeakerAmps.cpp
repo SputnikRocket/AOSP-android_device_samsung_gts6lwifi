@@ -184,7 +184,7 @@ bool set(struct mixer* mixer, const Amp& amp, const Setting& setting) {
 }
 
 void applyStockSettings(struct mixer* mixer) {
-    // Kernels before the brownout controls (kernel run 82) don't have them
+    // Kernels without the amplifiers' brownout controls don't have them
     const bool brownout =
             mixer_get_ctl_by_name(mixer, control(kAmps[0], kBrownout[0].name).c_str()) != nullptr;
     if (!brownout) LOG(WARNING) << "no brownout controls on the amplifiers: an older kernel";

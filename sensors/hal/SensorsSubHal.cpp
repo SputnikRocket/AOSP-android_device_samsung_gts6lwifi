@@ -72,8 +72,8 @@ constexpr uint32_t kModeOfStream = UINT32_MAX;
 // How long to wait for the sensor core's service, then for its sensors (the
 // SLPI sets them up once it has read its registry from hexagonrpcd). Android
 // waits for the HAL's sensor list before it finishes booting, so the wait
-// for the accelerometer ends early once the list stops changing: in X7,
-// with no accelerometer, waiting the full 15 s made boot 10 s longer.
+// for the accelerometer ends early once the list stops changing: with no
+// accelerometer, waiting the full 15 s would make boot 10 s longer.
 constexpr int kServiceTimeoutMs = 5000;
 constexpr int kSensorsTimeoutMs = 10000;
 constexpr int kStableRounds = 3;  // of about a second each
@@ -472,7 +472,7 @@ void SensorsSubHal::UpdateStreamLocked(Stream* stream) {
     }
     if (stream->active && rate == stream->rate) return;
     // While its sensors are looked up again, the sensor core refuses
-    // requests (X9): Rediscover() streams what is wanted once they are back
+    // requests: Rediscover() streams what is wanted once they are back
     if (rediscover_) return;
 
     if (!stream->client) {
@@ -631,8 +631,8 @@ void SensorsSubHal::Wake() {
 }
 
 // The sensor core refused a stream's request: after the SLPI restarted, it
-// does until it has its sensors again, and in X9 the accelerometer, asked
-// for as the service came back, never streamed again. Looks the sensors up
+// does until it has its sensors again, and a sensor asked for as the
+// service comes back would never stream again. Looks the sensors up
 // again and streams again, a few times in a row at most.
 void SensorsSubHal::HandleRefusalLocked(Stream* stream) {
     stream->active = false;
@@ -730,7 +730,7 @@ void SensorsSubHal::Loop() {
                         // It's back, but its sensors only once it has
                         // its registry again: look them up, then stream
                         // again what was streaming (Rediscover). Asked
-                        // at once, they were refused (X8).
+                        // at once, they are refused.
                         service_ = service;
                         service_up_ = true;
                         for (auto& stream : streams_) {
@@ -812,7 +812,7 @@ namespace {
 // degrees (LineageOS's ro.surface_flinger.primary_display_orientation).
 // Here the panel's native landscape is Android's natural orientation, and
 // its frame Android's: x to the right and y up, the camera on top. In the
-// sensor core's frame x points up and y left (X8, rotating the tablet), so
+// sensor core's frame x points up and y left (found rotating the tablet), so
 // Android's x is the core's -y and its y the core's x: a quarter turn
 // about z.
 void ToAndroidFrame(float* x, float* y) {

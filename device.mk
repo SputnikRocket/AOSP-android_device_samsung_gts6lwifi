@@ -53,7 +53,7 @@ PRODUCT_VENDOR_PROPERTIES += \
 
 # The charger mode's screen (minui): 32-bit buffers. Without a format, minui
 # makes 16-bit (RGB565) ones but still draws 32-bit pixels into them, which
-# showed as white bars and then overran the buffer (X6).
+# showed as white bars and then overran the buffer.
 PRODUCT_VENDOR_PROPERTIES += \
     ro.minui.pixel_format=RGBX_8888
 
@@ -152,9 +152,9 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.vulkan.version-1_3.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.version.xml \
     frameworks/native/data/etc/android.software.vulkan.deqp.level-2022-03-01.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.vulkan.deqp.level.xml
 
-# Turning UBWC compression off for every graphics buffer, to compare (the
-# GPU's read faults in X5 to X7): setprop persist.vendor.gts6lwifi.ubwc 0,
-# then reboot (init.gts6lwifi.rc)
+# Turning UBWC compression off for every graphics buffer, to compare when
+# chasing GPU faults: setprop persist.vendor.gts6lwifi.ubwc 0, then reboot
+# (init.gts6lwifi.rc)
 
 # The MSM display driver takes over from simpledrm (the bootloader's splash)
 # but keeps DRM minor 1: there is no card0 for drm_hwcomposer to start from.
@@ -279,7 +279,7 @@ PRODUCT_VENDOR_PROPERTIES += \
     media.c2.hal.selection=aidl \
     debug.stagefright.c2inputsurface=-1
 
-# Media: the hardware video codecs (Venus, kernel run 88 on), as Codec2's
+# Media: the hardware video codecs (Venus), as Codec2's
 # V4L2 components from external/v4l2_codec2, served as the AIDL component
 # store "default" (media/), with stock's codecs' limits. The V4L2 components'
 # allocators (the plugin store) have to be in Codec2's pool mask.

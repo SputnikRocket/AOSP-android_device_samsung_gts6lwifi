@@ -23,15 +23,15 @@
  *
  * Samsung's vibrator HAL plays AOSP's effects as far shorter pulses: a
  * click, a tick and a heavy click are the motor on for 7 ms, and a double
- * click 10 ms, a 70 ms pause and 15 ms. Played here (X9), none of them was
- * felt, nor were 30 ms; 60 ms was. One UI's own feedback goes through
+ * click 10 ms, a 70 ms pause and 15 ms. Played on this tablet, none of them
+ * is felt, nor are 30 ms; 60 ms are. One UI's own feedback goes through
  * Samsung's extensions to the HAL, not through these effects.
  *
  * Amplitude is played as length, for short vibrations: the motor stops once
  * it has run as long as the asked amplitudes, over the time, add up to
  * (but runs for the shortest felt pulse at least). SystemUI's volume steps,
  * for one, are 60 ms of 4 to 20 % amplitude: at full strength throughout
- * they were too strong (X5). Longer vibrations, such as ringtones and
+ * they are too strong. Longer vibrations, such as ringtones and
  * alarms, keep their length, and their rhythm.
  */
 
@@ -58,13 +58,13 @@ namespace {
 using std::chrono::milliseconds;
 using std::chrono::steady_clock;
 
-// The shortest the motor is on for: X4's key taps, clicks of 20 to 30 ms,
-// were barely felt, as the coin motor takes about that long to spin up
+// The shortest the motor is on for: clicks of 20 to 30 ms are barely felt,
+// as the coin motor takes about that long to spin up
 constexpr int32_t kMinPulseMs = 35;
 
-// The effects, at full strength. X5's key taps, clicks of 42 ms (medium
-// strength), were still a little weak; X6's tick, 35 ms at medium
-// strength, wasn't felt at all
+// The effects, at full strength. Clicks of 42 ms (medium strength) are
+// still a little weak, and a tick of 35 ms at medium strength isn't felt
+// at all
 constexpr int32_t kTickMs = 55;
 constexpr int32_t kClickMs = 60;
 constexpr int32_t kHeavyClickMs = 80;

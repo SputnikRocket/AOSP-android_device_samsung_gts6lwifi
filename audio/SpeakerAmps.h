@@ -44,8 +44,8 @@ namespace aidl::android::hardware::audio::core::gts6lwifi {
 //
 // The HAL also gives the amplifiers stock's other settings when it starts:
 // a 0.5 ms ramp on volume changes, and the brownout protection, which turns
-// their volume down while their supply is low (from kernel run 82, which
-// has its controls).
+// their volume down while their supply is low, where the kernel has its
+// controls.
 class SpeakerAmps {
   public:
     SpeakerAmps();

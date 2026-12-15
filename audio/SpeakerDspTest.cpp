@@ -124,9 +124,9 @@ TEST(SpeakerDspTest, StepTuning) {
         EXPECT_TRUE(tuning.bandsEnabled);
         EXPECT_TRUE(tuning.compressorEnabled);
         EXPECT_EQ(tuning.outputGainDb, 0);
-        // Stock's 0 dB, but -3 dB at the two top steps (X11's rattle)
+        // Stock's 0 dB, but -3 dB at the two top steps, where the speakers rattled
         EXPECT_EQ(tuning.limiterDb, step >= 14 ? -3 : 0);
-        // Stock's caps, but the bass's lower from step 13 (X12's strain)
+        // Stock's caps, but the bass's lower from step 13, where they strained
         if (step >= 13) {
             const int lower = 2 * (static_cast<int>(step) - 12);
             EXPECT_EQ(tuning.bandFullScaleDb[0], kVolumeStepTuning[12].bandFullScaleDb[0] - lower);

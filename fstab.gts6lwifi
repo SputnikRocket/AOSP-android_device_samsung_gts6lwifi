@@ -26,7 +26,7 @@
 # where stock mounts it: the kernel's firmware loader reads it, and the
 # platform, the kernel included, may not look into /mnt/vendor. Owned by
 # root, as on stock, as the loader reads as root (with system's, uid 1000,
-# it took a permission override, X7).
+# it takes a permission override).
 /dev/block/by-name/apnhlos                         /vendor/firmware_mnt vfat   ro,shortname=lower,uid=0,gid=1000,dmask=227,fmask=337,context=u:object_r:gts6lwifi_apnhlos_file:s0     wait
 # The sensors' registry, read-only and without replaying the journal: never
 # written
@@ -37,7 +37,7 @@
 # /mnt/vendor/efs is another one, efs.
 /dev/block/by-name/sec_efs                         /mnt/vendor/sec_efs  ext4   ro,nosuid,nodev,noexec,noatime,noload,context=u:object_r:gts6lwifi_efs_file:s0                       wait,nofail
 # The microSD card. Adoptable, which is what makes Android show it to apps
-# when it is portable storage: without it, it was mounted for the system
-# only (X7)
+# when it is portable storage: without it, it is mounted for the system
+# only
 /devices/platform/soc@0/8804000.mmc/mmc_host/mmc*  auto                 auto   defaults                                                                                               voldmanaged=sdcard1:auto,encryptable=userdata
 /dev/block/zram0                                   none                 swap   defaults                                                                                               zramsize=50%

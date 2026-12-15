@@ -159,7 +159,7 @@ std::vector<AttrValue> DecodeAttrValues(std::string_view message) {
                 case 2:
                     // The sensor core's strings carry their terminating NUL,
                     // which would end the name where Android appends to it
-                    // (X7: "ak0991x" for both magnetometers)
+                    // ("ak0991x" for both magnetometers)
                     if (v.type == WireType::kLength) {
                         std::string_view s = v.bytes;
                         s = s.substr(0, s.find('\0'));

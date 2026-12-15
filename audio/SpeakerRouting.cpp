@@ -45,10 +45,9 @@ namespace {
 // Turned to this landscape, a quarter counter-clockwise, the portrait bottom
 // is the right end, and the portrait right the top edge.
 //
-// The tablet agrees. In X4 and X5 only two amplifiers played, FL with its own
-// slot and RL with FR's (the kernel gave them 16-bit slots, in 32-bit ones):
-// in every rotation, the user heard FL's channel from the bottom right and
-// FR's from the bottom left.
+// The tablet agrees: with only FL and RL playing (RL on FR's slot), FL's
+// channel came from the bottom right and FR's from the bottom left, in every
+// rotation.
 enum class Corner { kTopLeft, kTopRight, kBottomLeft, kBottomRight };
 constexpr std::array<Corner, kSpeakerCount> kSpeakers = {
         Corner::kBottomRight,  // FL

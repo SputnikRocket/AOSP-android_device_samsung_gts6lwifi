@@ -24,9 +24,9 @@
  * services/vendor.cpp).
  *
  * The store lists only the components that a V4L2 device can run. The V4L2
- * store lists all of its own: in X9, with no Venus device, the framework
- * picked c2.v4l2.avc.decoder, which failed to start, before the software
- * decoder, and no video played at all.
+ * store lists all of its own: with no Venus device, the framework would
+ * pick c2.v4l2.avc.decoder, which fails to start, before the software
+ * decoder, and no video would play at all.
  */
 
 #define LOG_TAG "android.hardware.media.c2-service.gts6lwifi"

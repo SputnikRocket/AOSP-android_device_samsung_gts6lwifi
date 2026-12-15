@@ -45,7 +45,7 @@ BOARD_MKBOOTIMG_ARGS := \
     --board SRPSD11A005
 BOARD_PREBUILT_DTBOIMAGE := $(TARGET_KERNEL_DIR)/dtbo.img
 
-# The kernel modules, from the same kernel CI run as Image-dtb, in
+# The kernel modules, from the same kernel build as Image-dtb, in
 # $(TARGET_KERNEL_DIR)/modules: the drivers that load firmware from /vendor
 # when they probe. init.gts6lwifi.rc loads them once /vendor is mounted.
 #  - the remote processors' loader (qcom_q6v5_pas and what it needs): the
@@ -146,7 +146,7 @@ TARGET_USES_HWC2 := true
 # glslangValidator on the build machine.
 #
 # TARGET_BUILD_MESA=false uses the Mesa prebuilts of the Linaro vendor
-# package instead, as up to X7 (see Android.mk).
+# package instead (see Android.mk).
 TARGET_BUILD_MESA ?= true
 ifeq ($(TARGET_BUILD_MESA),true)
 BOARD_MESA3D_USES_MESON_BUILD := true
