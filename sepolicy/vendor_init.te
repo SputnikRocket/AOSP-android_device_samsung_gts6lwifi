@@ -1,1 +1,4 @@
 set_prop(vendor_init, vendor_hwc_prop)
+
+# The swappiness and the console's log level (init.gts6lwifi.rc)
+allow vendor_init { proc_gts6lwifi_swappiness proc_gts6lwifi_printk }:file w_file_perms;

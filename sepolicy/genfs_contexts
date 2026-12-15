@@ -47,3 +47,6 @@ genfscon sysfs   /module/firmware_class/parameters/path				u:object_r:sysfs_gts6
 genfscon sysfs   /devices/platform/gpio-keys/wakeup				u:object_r:sysfs_wakeup:s0
 # The backlight class, which the composer lists to find the panel's
 genfscon sysfs   /class/backlight							u:object_r:sysfs_gts6lwifi_backlight:s0
+# The kernel's swappiness and console log level, which init sets
+genfscon proc    /sys/vm/swappiness						u:object_r:proc_gts6lwifi_swappiness:s0
+genfscon proc    /sys/kernel/printk						u:object_r:proc_gts6lwifi_printk:s0

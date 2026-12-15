@@ -74,12 +74,24 @@ on early-boot
     chmod 777 /sys/kernel/debug/sync/sw_sync
     chown graphics graphics /sys/kernel/debug/sync/info
 
+on boot
+    # Stock's swappiness: unused apps' memory goes to zram sooner, rather
+    # than code and data that would have to be read back from storage
+    write /proc/sys/vm/swappiness 130
+
 on property:sys.boot_completed=1
-    # Kryo 485: cores 0-3 are the small ones, 4-6 big, 7 the prime core
+    # Kryo 485: cores 0-3 are the small ones, 4-6 big, 7 the prime core.
+    # restricted holds the system tasks throttled while the screen is off:
+    # on the small cores, as stock has it, rather than on all eight
     write /dev/cpuset/foreground/cpus 0-6
     write /dev/cpuset/top-app/cpus 0-7
     write /dev/cpuset/background/cpus 0-1
     write /dev/cpuset/system-background/cpus 0-3
+    write /dev/cpuset/restricted/cpus 0-3
+    # The kernel's console is behind Android's display from here on, but
+    # still draws each message it prints, a whole screen for each line:
+    # errors only, now. An oops or a panic still prints in full.
+    write /proc/sys/kernel/printk 4
     # The power HAL applies hints from now on (libperfmgr waits for this)
     setprop vendor.powerhal.init 1
     trigger sys-boot-completed-set
