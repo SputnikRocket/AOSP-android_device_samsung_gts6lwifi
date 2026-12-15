@@ -29,13 +29,13 @@ device uses AOSP's, on the mainline drivers.
 | `android.hardware.drm@1.3` (ClearKey, Widevine) | Widevine L1: qseecom | `android.hardware.drm`: ClearKey only |
 | `android.hardware.cas@1.2` | | `android.hardware.cas`: AOSP's |
 | `android.hardware.media.omx@1.0`, `samsung.software.media.c2@1.0` | Venus's downstream driver | `android.hardware.media.c2`: AOSP's software codecs, and the hardware video codecs ([`media`](media)): v4l2_codec2's V4L2 components over mainline's Venus driver, as the AIDL component store `default`, with stock's codecs' limits, listing only those a V4L2 device can run |
-| `vendor.samsung.hardware.camera.provider@4.0`, `vendor.qti.hardware.camera.device@1.0` | The downstream camera drivers | None yet |
+| `vendor.samsung.hardware.camera.provider@4.0`, `vendor.qti.hardware.camera.device@1.0` | The downstream camera drivers | None yet: libcamera's, with stock's decoded tuning for its software ISP ([`camera`](camera)), is the plan |
 | `android.hardware.sensors@2.0` (multi-HAL) | The SLPI's sensor core, through Qualcomm's sscrpcd | `android.hardware.sensors`: AOSP's multi-HAL, with this device's sub-HAL ([`sensors/hal`](sensors/hal)), a QMI client of the sensor core, which hexagonrpcd serves its files ([`sensors`](sensors)): Android's standard sensors, and the sensor core's others as vendor sensors |
 | `android.hardware.contexthub@1.0` | The SLPI's CHRE | None |
 | `android.hardware.gnss@2.1` (Qualcomm's), `vendor.samsung.hardware.gnss@2.0` | The modem's location engine, through Qualcomm's location stack | None yet |
 | `android.hardware.vibrator` (AIDL, sysfs), `vendor.samsung.hardware.vibrator@2.2` | The downstream motor driver (msm_vibrator: a coin motor on a regulator) | `android.hardware.vibrator`: this device's ([`vibrator`](vibrator)), over mainline's regulator-haptic input device |
 | `vendor.samsung.hardware.light` | | Not needed: drm_hwcomposer sets the backlight |
-| `android.hardware.usb@1.3` | | Not needed: init sets up the USB gadget |
+| `android.hardware.usb@1.3` | Samsung's CCIC driver's sysfs | `android.hardware.usb`: AOSP's example service, over the kernel's Type-C port (`/sys/class/typec`), for Settings' USB preferences; init sets up the USB gadget |
 | `vendor.samsung.hardware.biometrics.fingerprint@3.0` | The sensor's trusted app, through qseecom | None |
 | `android.hardware.memtrack@1.0` | kgsl | Not needed (optional) |
 | `android.hardware.configstore@1.1`, `android.hardware.atrace@1.0`, `android.hardware.dumpstate@1.1`, `android.hardware.neuralnetworks@1.3` | | Not needed: deprecated, or optional |
