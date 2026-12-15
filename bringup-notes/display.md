@@ -10,7 +10,7 @@ See also: the kernel tree's bringup-notes/display.md, for the other tree's side,
 
 ## Changelog
 
-Every commit in this tree that adds or fixes it, oldest first, with what its message says it does.
+Every commit in this tree that adds or fixes it, oldest first, and what it adds or fixes.
 
 - 2026-11-26 `7ff305b` **Let the composer set the backlight**
   The brightness slider did nothing. drm_hwcomposer finds the panel's
@@ -40,35 +40,24 @@ Every commit in this tree that adds or fixes it, oldest first, with what its mes
 
 - 2026-12-07 `bdb6e7f` **display: Use stock's brightness levels and curves**
   The kernel's panel driver now has Samsung's 256 brightness levels, as
-  stock's driver does (kernel run 82 on; earlier kernels count tenths of a nit
-  and don't match this). Give the display manager stock's brightness as
-  LineageOS's tree for the LTE model has it: each level's nits from stock's
-  framework overlay, its default (level 125), dim level (17) and thermal
-  limits (206 and 140), and its automatic brightness curve, level for level.
-  drm_hwcomposer sets level int(255 * brightness), so each level's brightness
-  is the middle of its range.
+  stock's driver does (earlier kernels counted tenths of a nit, which this
+  doesn't match). Give the display manager stock's brightness as LineageOS's
+  tree for the LTE model has it: each level's nits from stock's framework
+  overlay, its default (level 125), dim level (17) and thermal limits (206 and
+  140), and its automatic brightness curve, level for level. drm_hwcomposer
+  sets level int(255 * brightness), so each level's brightness is the middle
+  of its range.
 
-- 2026-12-07 `0014ed5` **sepolicy: X8's denials**
-  * Upstream Mesa's drivers load libaconfig_storage_read_api_cc from the
-  vendor partition into SurfaceFlinger, apps and the boot animation: label it
-  a same-process HAL library, as the drivers are; The media codecs map
-  graphics buffers through minigbm, which reads its option
-  (vendor.minigbm.debug): let mediaswcodec and mediaserver read it, as
-  minigbm's policy lets the other graphics clients; The composer finds the
-  panel's backlight through /sys/class/backlight, whose entries are links:
-  label the class directory and let it read them; system_suspend reads the
-  keys' wakeup source; installd asks every mounted filesystem for its quotas:
-  not the read-only firmware, persist and EFS partitions, which ...
-
-- 2026-12-08 `dfa88fc` **README: The white bars' cause and the charging screen's fix**
-  The video codecs need kernel run 85, which resets Venus's bridge as stock
-  does.
-
-- 2026-12-08 `df36962` **README: X9's results, and this round's fixes**
-  The white bars' cause and the charging screen, touch at boot, the video
-  codecs' missing clock controller and the store's listing, the sensors after
-  the SLPI's restarts, the vibrator's effects back to X7's, the PC port's
-  type, and the kernel run to build with (86).
+- 2026-12-07 `0014ed5` **sepolicy: Mesa's flags library, the codecs' minigbm option, the backlight class, quotas**
+  Upstream Mesa's drivers load libaconfig_storage_read_api_cc from the vendor
+  partition into SurfaceFlinger, apps and the boot animation: label it a same-
+  process HAL library, as the drivers are; the media codecs map graphics
+  buffers through minigbm, which reads its option (vendor.minigbm.debug): let
+  mediaswcodec and mediaserver read it; the composer finds the panel's
+  backlight through /sys/class/backlight, whose entries are links: label the
+  class directory and let it read them; system_suspend reads the keys' wakeup
+  source; installd asks every mounted filesystem for its quotas: not the read-
+  only firmware, persist and EFS partitions, which have none.
 
 - 2026-12-08 `990b62e` **gts6lwifi: display: Add the panel's high brightness mode**
   Stock goes on above 360 nits into the panel's high brightness mode, up to
@@ -81,11 +70,15 @@ Every commit in this tree that adds or fixes it, oldest first, with what its mes
 
 - 2026-12-14 `34a769e` **sepolicy: Let the off-mode charger find the display**
   The off-mode charger (charger_vendor) draws with minui, which looks for the
-  display's DRM device in /dev/dri: X10's charger log has it denied searching
-  the directory.
+  display's DRM device in /dev/dri: it was denied searching the directory.
 
 - 2026-12-15 `bb1edb6` **display: Desktop windowing on an external display**
   Android 17's display manager forces a display on USB-C to mirror the tablet
-  unless the device supports desktop mode. X12 showed exactly that:
-  mMirrorBuiltInDisplaySetting was forced on and the external display could
-  not host tasks.
+  unless the device supports desktop mode, and so it did:
+  mMirrorBuiltInDisplaySetting was forced on, and the external display could
+  not host tasks. The framework overlay now says that desktop mode is
+  supported, but not on the tablet's own display, and the device declares
+  freeform windows, which the window manager needs before a display may host a
+  desktop. Settings, Connected devices, External display then offers the
+  display as a desktop of its own, with a taskbar and freeform windows, as
+  well as mirroring.

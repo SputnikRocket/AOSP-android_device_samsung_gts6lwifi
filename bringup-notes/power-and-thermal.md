@@ -7,7 +7,7 @@ See also: the kernel tree's bringup-notes/power-and-thermal.md, for the other tr
 
 ## Changelog
 
-Every commit in this tree that adds or fixes it, oldest first, with what its message says it does.
+Every commit in this tree that adds or fixes it, oldest first, and what it adds or fixes.
 
 - 2026-11-27 `8527e48` **Label the remote processors' wakeup sources, let set_bdaddr stat cmdline**
   system_suspend reads the names of all wakeup sources, and those of the
@@ -17,14 +17,15 @@ Every commit in this tree that adds or fixes it, oldest first, with what its mes
   which db845c's policy doesn't allow.
 
 - 2026-12-01 `663020d` **Fix the build, and replace the made-up HALs: health, thermal, power stats**
-  X2's build failed twice: The audio APEX couldn't list AOSP's effect
-  libraries, which are only visible to AOSP's own audio APEX. Keep AOSP's APEX
-  whole (its effects, their service, Bluetooth audio, the VINTF declarations),
-  and install this device's core service in /vendor instead, under the same
-  init service name: init reads /vendor/etc/init before the APEXes' scripts
-  and ignores their later definition, so it runs in place of the APEX's.;
-  tqftpserv's decompression stubs (built without liblzma and libzstd) leave a
-  parameter unused.
+  Two build failures: the audio APEX couldn't list AOSP's effect libraries,
+  which only AOSP's own audio APEX may see, so AOSP's APEX stays whole and
+  this device's core service is installed in /vendor under the same init
+  service name, which init runs in place of the APEX's; and tqftpserv's
+  decompression stubs left a parameter unused. The HALs that reported made-up
+  values are replaced: health by AOSP's HAL, which reads the fuel gauge and
+  the USB port; thermal by this device's HAL over the kernel's thermal zones
+  and cooling devices; and the power statistics HAL, with no rail monitors to
+  read, is left out.
 
 - 2026-12-01 `0d9e504` **thermal: Estimate the skin temperature as the stock firmware does**
   Android throttles by the skin temperature, which no sensor measures: the
@@ -69,58 +70,63 @@ Every commit in this tree that adds or fixes it, oldest first, with what its mes
   kernel's trip points; the board's thermistors and the battery's; and the
   skin temperature as the hotter of LineageOS's front and back estimates,
   moderate from 41 degrees and severe from 43, with 2 degrees of hysteresis.
-  The configuration passes upstream's schema. The HAL doesn't start if one of
-  its zones is missing: it needs kernel run 73 on.
+  The HAL doesn't start if one of its zones is missing, so it needs a kernel
+  that has all of them, the board's thermistors included. Power: the Pixel HAL
+  on libperfmgr replaces AOSP's example, which did nothing with Android's
+  hints; power/powerhint.json takes the Pixel 4's SM8150 values onto
+  mainline's nodes (cpufreq, the GPU's devfreq).
 
 - 2026-12-02 `07bf67f` **thermal: Drop the zones the kernel doesn't have**
   The Pixel thermal HAL aborts when a zone of its configuration is missing,
-  and system_server then blocks on it until its watchdog restarts it: X4
-  didn't finish booting. The kernel has no gpu-bottom-thermal (only gpu-top-
-  thermal) and no npu-thermal. Every other sensor matches a zone the tablet
-  reports.
+  and system_server then blocks on it until its watchdog restarts it: the
+  tablet didn't finish booting. The kernel has no gpu-bottom-thermal (only
+  gpu-top-thermal) and no npu-thermal. Every other sensor matches a zone the
+  tablet reports.
 
-- 2026-12-02 `5c5604b` **power, sepolicy: Fix X4's denials**
-  - The power HAL turned energy-aware scheduling off while an app launched,
-  but its sysctl needs CAP_SYS_ADMIN, too much to grant it, and each switch
+- 2026-12-02 `5c5604b` **power, sepolicy: Fix the power and thermal HALs' denials**
+  The power HAL turned energy-aware scheduling off while an app launched, but
+  its sysctl needs CAP_SYS_ADMIN, too much to grant it, and each switch
   rebuilds the scheduling domains: drop it, the launch boost keeps the CPUs'
-  minimum frequencies; The thermal HAL lists /sys/class/powercap at its start:
+  minimum frequencies; the thermal HAL lists /sys/class/powercap at its start:
   label it; init limits the UFS disk's discards to 128 MB (AOSP's init.rc),
   which needs a vendor label for the disk's queue.
 
-- 2026-12-07 `0014ed5` **sepolicy: X8's denials**
-  * Upstream Mesa's drivers load libaconfig_storage_read_api_cc from the
-  vendor partition into SurfaceFlinger, apps and the boot animation: label it
-  a same-process HAL library, as the drivers are; The media codecs map
-  graphics buffers through minigbm, which reads its option
-  (vendor.minigbm.debug): let mediaswcodec and mediaserver read it, as
-  minigbm's policy lets the other graphics clients; The composer finds the
-  panel's backlight through /sys/class/backlight, whose entries are links:
-  label the class directory and let it read them; system_suspend reads the
-  keys' wakeup source; installd asks every mounted filesystem for its quotas:
-  not the read-only firmware, persist and EFS partitions, which ...
+- 2026-12-07 `0014ed5` **sepolicy: Mesa's flags library, the codecs' minigbm option, the backlight class, quotas**
+  Upstream Mesa's drivers load libaconfig_storage_read_api_cc from the vendor
+  partition into SurfaceFlinger, apps and the boot animation: label it a same-
+  process HAL library, as the drivers are; the media codecs map graphics
+  buffers through minigbm, which reads its option (vendor.minigbm.debug): let
+  mediaswcodec and mediaserver read it; the composer finds the panel's
+  backlight through /sys/class/backlight, whose entries are links: label the
+  class directory and let it read them; system_suspend reads the keys' wakeup
+  source; installd asks every mounted filesystem for its quotas: not the read-
+  only firmware, persist and EFS partitions, which have none.
 
 - 2026-12-08 `dd4a4f0` **sepolicy: Label the charger's and Wi-Fi's wakeup sources**
-  system_suspend was denied reading the names of two wakeup sources in X9: the
-  charger's own (1-0049), which from kernel run 84 wakes the tablet every 30 s
-  while plugged in to check the battery's temperature, and the Wi-Fi
-  controller's, which its driver made again when the firmware restarted. Label
-  both sysfs_wakeup, as the others are.
+  system_suspend was denied reading the names of two wakeup sources: the
+  charger's own (1-0049), which wakes the tablet every 30 s while plugged in
+  to check the battery's temperature, and the Wi-Fi controller's, which its
+  driver made again when the firmware restarted. Label both sysfs_wakeup, as
+  the others are.
 
 - 2026-12-08 `cc9a3fd` **Wake on a double tap, as stock**
-  From kernel run 88, the touchscreen follows the panel: with the panel off,
+  The kernel's touchscreen driver now follows the panel: with the panel off,
   and the touchscreen a wakeup source (power/wakeup), its controller watches
   for a double tap in its low power mode, as stock's does, and the kernel
-  reports one as KEY_WAKEUP, which wakes the tablet.
+  reports one as KEY_WAKEUP, which wakes the tablet. Wire AOSP's setting to
+  it: config_supportDoubleTapWake shows "Tap to wake" in Settings, on by
+  default, and the power manager passes it to the power HAL as its
+  DOUBLE_TAP_TO_WAKE mode, which, through powerhint.json, enables the
+  touchscreen as a wakeup source while set.
 
 - 2026-12-08 `8203747` **Let the tablet suspend: drop the dragonboard's suspend blocker**
   suspend_blocker, from device/linaro/dragonboard, holds a wakelock from boot
   on, for boards that can't suspend: the tablet never suspended with the
-  screen off, as it does on stock. X8's and X9's suspend tests, with it
-  stopped, showed suspend and resume working: the power key and the charger's
-  alarm woke it, and touch, Wi-Fi and adb came back. Each resume crashed the
-  SLPI's sensor process, which the kernel's FastRPC now avoids (it no longer
-  restarts a remote call that a suspend interrupted), and the sensors HAL
-  streams again after it if it ever does.
+  screen off, as it does on stock. With it stopped, suspend and resume worked:
+  the power key and the charger's alarm woke the tablet, and touch, Wi-Fi and
+  adb came back. Each resume crashed the SLPI's sensor process, which the
+  kernel's FastRPC now avoids, and the sensors HAL streams again after it if
+  it ever does.
 
 - 2026-12-08 `cd0a4db` **pixel: Drop the unused HIDL libraries**
   The power HAL talks to the thermal HAL over AIDL only, and the virtual

@@ -6,7 +6,7 @@ See also: the kernel tree's bringup-notes/boot-and-diagnostics.md, for the other
 
 ## Changelog
 
-Every commit in this tree that adds or fixes it, oldest first, with what its message says it does.
+Every commit in this tree that adds or fixes it, oldest first, and what it adds or fixes.
 
 - 2026-11-25 `1ca05a0` **Trust build-time adb keys, and note Samsung's boot image trailer**
   A userdebug build asks on the screen whether to trust a computer for adb,
@@ -15,9 +15,10 @@ Every commit in this tree that adds or fixes it, oldest first, with what its mes
   (PRODUCT_ADB_KEYS); keys stay out of the repository.
 
 - 2026-11-26 `19e8e69` **Update the status: the tablet boots to the lock screen**
-  The display works with kernel run 42 or later, and SurfaceFlinger renders
-  through Mesa now that its libraries are installed. Say which kernel to take,
-  and note the bootloader's 511-byte command line limit by the command line.
+  The tablet boots to the lock screen: the display works with the kernel's
+  command-mode panel support, and SurfaceFlinger renders through Mesa now that
+  its libraries are installed. Say which kernel to take, and note the
+  bootloader's 511-byte command line limit by the command line.
 
 - 2026-11-26 `3e22511` **Add misc to the fstab, for restarts into recovery**
   "adb reboot recovery" did nothing: for a restart into recovery, init first
@@ -36,23 +37,16 @@ Every commit in this tree that adds or fixes it, oldest first, with what its mes
   Build hexagonrpcd from hexagonrpc/ and drop the checkout of upstream from
   the local manifest: a tree synced with it has to remove external/hexagonrpc.
 
-- 2026-12-07 `0014ed5` **sepolicy: X8's denials**
-  * Upstream Mesa's drivers load libaconfig_storage_read_api_cc from the
-  vendor partition into SurfaceFlinger, apps and the boot animation: label it
-  a same-process HAL library, as the drivers are; The media codecs map
-  graphics buffers through minigbm, which reads its option
-  (vendor.minigbm.debug): let mediaswcodec and mediaserver read it, as
-  minigbm's policy lets the other graphics clients; The composer finds the
-  panel's backlight through /sys/class/backlight, whose entries are links:
-  label the class directory and let it read them; system_suspend reads the
-  keys' wakeup source; installd asks every mounted filesystem for its quotas:
-  not the read-only firmware, persist and EFS partitions, which ...
-
-- 2026-12-08 `df36962` **README: X9's results, and this round's fixes**
-  The white bars' cause and the charging screen, touch at boot, the video
-  codecs' missing clock controller and the store's listing, the sensors after
-  the SLPI's restarts, the vibrator's effects back to X7's, the PC port's
-  type, and the kernel run to build with (86).
+- 2026-12-07 `0014ed5` **sepolicy: Mesa's flags library, the codecs' minigbm option, the backlight class, quotas**
+  Upstream Mesa's drivers load libaconfig_storage_read_api_cc from the vendor
+  partition into SurfaceFlinger, apps and the boot animation: label it a same-
+  process HAL library, as the drivers are; the media codecs map graphics
+  buffers through minigbm, which reads its option (vendor.minigbm.debug): let
+  mediaswcodec and mediaserver read it; the composer finds the panel's
+  backlight through /sys/class/backlight, whose entries are links: label the
+  class directory and let it read them; system_suspend reads the keys' wakeup
+  source; installd asks every mounted filesystem for its quotas: not the read-
+  only firmware, persist and EFS partitions, which have none.
 
 - 2026-12-15 `9920be6` **power: Stock's restricted cpuset and swappiness, and a quiet console**
   Three of stock's settings that were missing: The restricted cpuset, where

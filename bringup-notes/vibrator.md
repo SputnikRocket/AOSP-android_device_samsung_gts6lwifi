@@ -7,7 +7,7 @@ See also: the kernel tree's bringup-notes/vibrator.md, for the other tree's side
 
 ## Changelog
 
-Every commit in this tree that adds or fixes it, oldest first, with what its message says it does.
+Every commit in this tree that adds or fixes it, oldest first, and what it adds or fixes.
 
 - 2026-12-01 `06e6236` **Add a vibrator HAL, over the kernel's force feedback device**
   The vibrator is a linear resonant actuator behind a driver chip that takes a
@@ -18,32 +18,30 @@ Every commit in this tree that adds or fixes it, oldest first, with what its mes
   double click effects.
 
 - 2026-12-02 `65d3e77` **vibrator: Drive the coin motor**
-  The vibrator is a coin motor that a regulator powers (kernel run 76 on), not
-  the linear motor behind a PWM the HAL was written for, which didn't move
-  (X3). It has one strength: drop the amplitude control, play rumbles at full
-  magnitude, and make the effects long enough for the motor to spin up, and
-  shorter for lighter ones.
+  The vibrator is a coin motor that a regulator powers, as the kernel now
+  describes it, not the linear motor behind a PWM the HAL was written for,
+  which didn't move. It has one strength: drop the amplitude control, play
+  rumbles at full magnitude, and make the effects long enough for the motor to
+  spin up, and shorter for lighter ones.
 
 - 2026-12-02 `1c3b07c` **vibrator: Keep the coin motor on long enough to be felt**
-  X4: long vibrations were strong, but key taps and touch clicks barely felt:
+  Long vibrations were strong, but key taps and touch clicks were barely felt:
   at 20 to 30 ms, they ended about as the motor spun up. Lengthen the effects
   (tick 35 ms, click 50 ms, heavy click 70 ms) and keep every pulse, including
   on()'s, at 35 ms or more.
 
 - 2026-12-06 `c9d2761` **vibrator: Play amplitude as length, and make clicks longer**
-  X5: key taps were still a little weak, and the volume steps too strong and
-  too long. SystemUI's volume steps are 60 ms of 4 to 20 % amplitude, which
-  the HAL, without amplitude control, played at full strength throughout.
-  Report amplitude control, and play a short vibration of on() (up to 150 ms)
-  only as long as its amplitudes add up to, but for 35 ms at least: a volume
-  step is now a 35 ms pulse. Longer vibrations keep their length and rhythm.
-  Clicks are 60 ms at full strength (51 ms at medium, which key taps use),
-  ticks 40 ms and heavy clicks 80 ms.
+  Key taps were still a little weak, and the volume steps too strong and too
+  long. SystemUI's volume steps are 60 ms of 4 to 20 % amplitude, which the
+  HAL, without amplitude control, played at full strength throughout. Report
+  amplitude control, and play a short vibration of on() (up to 150 ms) only as
+  long as its amplitudes add up to, but for 35 ms at least: a volume step is
+  now a 35 ms pulse. Clicks are 60 ms at full strength (51 ms at medium, which
+  key taps use), ticks 40 ms and heavy clicks 80 ms.
 
 - 2026-12-07 `546402b` **vibrator: Make the tick longer**
-  In X6, the tick (40 ms, 35 ms at medium strength) wasn't felt at all, while
-  clicks (51 ms at medium strength) were. Make it 55 ms, 46 ms at medium
-  strength.
+  The tick (40 ms, 35 ms at medium strength) wasn't felt at all, while clicks
+  (51 ms at medium strength) were. Make it 55 ms, 46 ms at medium strength.
 
 - 2026-12-07 `d696004` **vibrator: Stock's effects**
   Samsung's vibrator HAL drives this coin motor with fixed pulses, whatever
@@ -57,16 +55,10 @@ Every commit in this tree that adds or fixes it, oldest first, with what its mes
 - 2026-12-08 `aa461d3` **Revert "vibrator: Stock's effects"**
   This reverts commit d696004ca14aad1be2aab564ed50a29d198bfeba.
 
-- 2026-12-08 `df36962` **README: X9's results, and this round's fixes**
-  The white bars' cause and the charging screen, touch at boot, the video
-  codecs' missing clock controller and the store's listing, the sensors after
-  the SLPI's restarts, the vibrator's effects back to X7's, the PC port's
-  type, and the kernel run to build with (86).
-
-- 2026-12-15 `d90b5b1` **Drop test-round and kernel-run references from comments**
+- 2026-12-15 `d90b5b1` **Comments give reasons, not the history that found them**
   Comments in the build files, the HALs, sepolicy, the fstab and the media
-  configuration now give the reason for each choice. They no longer cite the
-  test rounds or kernel CI runs that found it.
+  configuration now give the reason for each choice, without the history of
+  how it was found. Comments only.
 
 - 2026-12-15 `15f5509` **Format the C++ sources in AOSP's clang-format style**
   Ran clang-format with the style of AOSP's hardware/interfaces (Google,

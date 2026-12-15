@@ -7,7 +7,7 @@ See also: the kernel tree's bringup-notes/wifi.md, for the other tree's side, wh
 
 ## Changelog
 
-Every commit in this tree that adds or fixes it, oldest first, with what its message says it does.
+Every commit in this tree that adds or fixes it, oldest first, and what it adds or fixes.
 
 - 2026-11-26 `ff6c24e` **Add Wi-Fi, hotspot, Wi-Fi Direct and Bluetooth for the WCN3998**
   The WCN3998's WLAN is on the upstream ath10k_snoc driver, so, as on db845c,
@@ -35,7 +35,7 @@ Every commit in this tree that adds or fixes it, oldest first, with what its mes
   cfg80211 reads its regulatory database from /vendor/firmware as it loads:
   built in, it asked at 0.4 s, before /vendor was mounted, and no country's
   rules (and no 5 GHz access point channel) ever applied. Take the modules
-  from the kernel CI run's modules artifact, in $(TARGET_KERNEL_DIR)/modules,
+  from the kernel build's modules artifact, in $(TARGET_KERNEL_DIR)/modules,
   install them in /vendor/lib/modules, and modprobe them in post-fs.
 
 - 2026-11-30 `e6316e9` **Tell the Wi-Fi service the chip does 5 GHz**
@@ -53,10 +53,10 @@ Every commit in this tree that adds or fixes it, oldest first, with what its mes
   CI already.
 
 - 2026-11-30 `5c12b53` **Load Bluetooth's UART driver from /vendor with the Wi-Fi stack**
-  The kernel builds hci_uart (with btqca) as a module from run 67 on: install
-  it with the Wi-Fi stack's modules and modprobe it in post-fs, so that
-  hci_qca's first setup, which was at 0.6 s, finds the controller's firmware
-  in /vendor/firmware/qca and a UART that has settled since its probe.
+  The kernel builds hci_uart (with btqca) as a module: install it with the Wi-
+  Fi stack's modules and modprobe it in post-fs, so that hci_qca's first
+  setup, which was at 0.6 s, finds the controller's firmware in
+  /vendor/firmware/qca and a UART that has settled since its probe.
 
 - 2026-11-30 `8813338` **Add AOSP's Wi-Fi HAL, with a vendor library over nl80211**
   Android sets the country code through the Wi-Fi HAL's access point interface
@@ -71,30 +71,35 @@ Every commit in this tree that adds or fixes it, oldest first, with what its mes
   MHz wide, which isn't allowed.
 
 - 2026-12-01 `758f981` **Wi-Fi and modem: Wait longer for the WLAN firmware, log rmtfs's requests**
-  In X2, the modem restarted once at boot, 40 s after it started, and wlan0
-  appeared 3.8 s after the Wi-Fi HAL had given up waiting (three times 10 s);
-  Wi-Fi then stayed off until turned off and on. Wait 20 s each time: about a
-  minute in all.
+  The modem could restart once at boot, 40 s after it started, and wlan0 then
+  appeared after the Wi-Fi HAL had given up waiting (three times 10 s): Wi-Fi
+  stayed off until turned off and on. Wait 20 s each time, about a minute in
+  all. rmtfs, which serves the modem its file system, logged nothing during
+  the modem's failed starts: run it with -v, which logs each request. Let
+  rmtfs and tqftpserv write to the kernel log, and tqftpserv reach the
+  firmware partition through its link, which it was denied.
 
 - 2026-12-02 `c4b197d` **wifi: Set the country code from wpa_supplicant**
   Android sets the country code through wpa_supplicant too
   (ISupplicantStaIface.setCountryCode), which sends the driver command
   "COUNTRY <alpha2>". Without a vendor library, wpa_supplicant has no driver
-  commands, and that failed each time (X3): "Failed to set country code
-  (ConcreteClientModeManager)".
+  commands, and every attempt failed ("Failed to set country code"). Give it a
+  library of this device's, from Cuttlefish's: COUNTRY sets the regulatory
+  domain through nl80211 (NL80211_CMD_REQ_SET_REG), as the driver's
+  set_country does.
 
 - 2026-12-02 `540e5df` **wifi: Build the driver commands with wpa_supplicant's driver flags**
-  X4's build failed: wpa_driver_nl80211_ops is declared only with
+  The build failed: wpa_driver_nl80211_ops is declared only with
   CONFIG_DRIVER_NL80211, which the library didn't have. Take wpa_supplicant's
   own driver flags (wpa_supplicant_driver_cflags_default), so that its headers
   declare it and lay out its driver's data as in wpa_supplicant itself.
 
 - 2026-12-08 `dd4a4f0` **sepolicy: Label the charger's and Wi-Fi's wakeup sources**
-  system_suspend was denied reading the names of two wakeup sources in X9: the
-  charger's own (1-0049), which from kernel run 84 wakes the tablet every 30 s
-  while plugged in to check the battery's temperature, and the Wi-Fi
-  controller's, which its driver made again when the firmware restarted. Label
-  both sysfs_wakeup, as the others are.
+  system_suspend was denied reading the names of two wakeup sources: the
+  charger's own (1-0049), which wakes the tablet every 30 s while plugged in
+  to check the battery's temperature, and the Wi-Fi controller's, which its
+  driver made again when the firmware restarted. Label both sysfs_wakeup, as
+  the others are.
 
 - 2026-12-08 `52f1376` **WifiOverlay: Offer WPA3 for the access point**
   Stock offers WPA2 only. hostapd does SAE, and with the kernel's PMF peer

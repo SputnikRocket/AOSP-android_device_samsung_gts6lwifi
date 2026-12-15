@@ -8,7 +8,7 @@ See also: the kernel tree's bringup-notes/usb-c-and-displayport.md, for the othe
 
 ## Changelog
 
-Every commit in this tree that adds or fixes it, oldest first, with what its message says it does.
+Every commit in this tree that adds or fixes it, oldest first, and what it adds or fixes.
 
 - 2026-11-25 `851f4f0` **Add the Android 17 device configuration**
   AOSP (android17-release) for the Galaxy Tab S6 Wi-Fi on the android-mainline
@@ -39,8 +39,6 @@ Every commit in this tree that adds or fixes it, oldest first, with what its mes
   for system_suspend, on the I2C bus the kernel now numbers 5. Hand the Type-C
   port's role files to the USB HAL, which runs as system.
 
-- 2026-12-14 `e9ee115` **README: USB-C is in kernel run 100**
-
 - 2026-12-15 `2d286e1` **sepolicy: Let the USB HAL search the Type-C power supply's directory**
-  X12 logged 60 denials of hal_usb_default searching sysfs_batteryinfo: the
-  Type-C controller's power supply, under the port's sysfs directory.
+  hal_usb_default was denied, many times over, searching sysfs_batteryinfo:
+  the Type-C controller's power supply, under the port's sysfs directory.

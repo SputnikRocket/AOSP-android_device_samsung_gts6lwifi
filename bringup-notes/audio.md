@@ -9,7 +9,7 @@ See also: the kernel tree's bringup-notes/audio.md, for the other tree's side, w
 
 ## Changelog
 
-Every commit in this tree that adds or fixes it, oldest first, with what its message says it does.
+Every commit in this tree that adds or fixes it, oldest first, and what it adds or fixes.
 
 - 2026-11-25 `c0b6300` **Use the device's partition sizes, audio config and a safe data wipe**
   On the tablet, the zap shader is in the firmware partition next to the
@@ -33,20 +33,24 @@ Every commit in this tree that adds or fixes it, oldest first, with what its mes
   module on the ADSP, which mainline's audio drivers can't load.
 
 - 2026-12-01 `758f981` **Wi-Fi and modem: Wait longer for the WLAN firmware, log rmtfs's requests**
-  In X2, the modem restarted once at boot, 40 s after it started, and wlan0
-  appeared 3.8 s after the Wi-Fi HAL had given up waiting (three times 10 s);
-  Wi-Fi then stayed off until turned off and on. Wait 20 s each time: about a
-  minute in all.
+  The modem could restart once at boot, 40 s after it started, and wlan0 then
+  appeared after the Wi-Fi HAL had given up waiting (three times 10 s): Wi-Fi
+  stayed off until turned off and on. Wait 20 s each time, about a minute in
+  all. rmtfs, which serves the modem its file system, logged nothing during
+  the modem's failed starts: run it with -v, which logs each request. Let
+  rmtfs and tqftpserv write to the kernel log, and tqftpserv reach the
+  firmware partition through its link, which it was denied.
 
 - 2026-12-01 `663020d` **Fix the build, and replace the made-up HALs: health, thermal, power stats**
-  X2's build failed twice: The audio APEX couldn't list AOSP's effect
-  libraries, which are only visible to AOSP's own audio APEX. Keep AOSP's APEX
-  whole (its effects, their service, Bluetooth audio, the VINTF declarations),
-  and install this device's core service in /vendor instead, under the same
-  init service name: init reads /vendor/etc/init before the APEXes' scripts
-  and ignores their later definition, so it runs in place of the APEX's.;
-  tqftpserv's decompression stubs (built without liblzma and libzstd) leave a
-  parameter unused.
+  Two build failures: the audio APEX couldn't list AOSP's effect libraries,
+  which only AOSP's own audio APEX may see, so AOSP's APEX stays whole and
+  this device's core service is installed in /vendor under the same init
+  service name, which init runs in place of the APEX's; and tqftpserv's
+  decompression stubs left a parameter unused. The HALs that reported made-up
+  values are replaced: health by AOSP's HAL, which reads the fuel gauge and
+  the USB port; thermal by this device's HAL over the kernel's thermal zones
+  and cooling devices; and the power statistics HAL, with no rail monitors to
+  read, is left out.
 
 - 2026-12-01 `2761a8b` **audio: Place the speakers by Samsung's portrait names**
   Samsung names the four speakers front and rear, left and right in the stock
@@ -82,10 +86,13 @@ Every commit in this tree that adds or fixes it, oldest first, with what its mes
   seconds.
 
 - 2026-12-02 `200e852` **audio: Install the core service in an APEX of its own**
-  check_vintf rejected the build (X3): AOSP's Bluetooth audio provider, which
-  the service links (android.hardware.bluetooth.audio-impl), installs a VINTF
-  declaration of IBluetoothAudioProviderFactory/default with itself on
-  /vendor, and AOSP's audio APEX declares it too.
+  check_vintf rejected the build: AOSP's Bluetooth audio provider, which the
+  service links, installs a VINTF declaration of
+  IBluetoothAudioProviderFactory/default with itself on /vendor, and AOSP's
+  audio APEX declares it too. Install the service as AOSP's is: in a vendor
+  APEX, with the libraries it links, whose declarations an APEX doesn't
+  install. AOSP's audio APEX still provides the effects, their service and the
+  declarations.
 
 - 2026-12-02 `d99337b` **Mount Samsung's /efs at /mnt/vendor/sec_efs**
   Stock, and LineageOS, mount sec_efs at /efs and another partition, efs, at
@@ -93,21 +100,22 @@ Every commit in this tree that adds or fixes it, oldest first, with what its mes
   doesn't mean another one here.
 
 - 2026-12-02 `b323524` **audio: Put the speakers where the tablet says they are**
-  X4's rotation test, with FL and FR playing: in the natural orientation the
-  left channel was silent and the right came from both bottom speakers; a
-  quarter turn counter-clockwise, left came from the bottom right and right
-  from the top right, as held, which are the natural bottom edge's left and
-  right ends. So FL and FR are the bottom edge's, FL on the right and FR on
-  the left, and RL and RR the top edge's. The calibration suffixes agree: "b"
-  for the bottom edge (FL, FR), "r" for the left end (FR, RR).
+  A rotation test with FL and FR playing: in the natural orientation the left
+  channel was silent and the right came from both bottom speakers; a quarter
+  turn counter-clockwise, left came from the bottom right and right from the
+  top right, as held, which are the natural bottom edge's left and right ends.
+  So FL and FR are the bottom edge's, FL on the right and FR on the left, and
+  RL and RR the top edge's. The calibration suffixes agree: "b" for the bottom
+  edge (FL, FR), "r" for the left end (FR, RR).
 
 - 2026-12-02 `eb859f4` **audio: Play at stock's gain, and log how the protection is doing**
-  X4: the speakers were very quiet, and two of them went silent after a volume
+  The speakers were very quiet, and two of them went silent after a volume
   change, with no error from the amplifiers. Stock's speaker path sets each
   amplifier's gain to 17 (17.5 dB; "Analog PCM Volume" on mainline), which its
   tuning of the protection goes with; ours kept the default, 0.5 dB. Set
   stock's once the speakers play through the DSPs, and leave the default when
-  they play unprotected.
+  they play unprotected. At each standby, log each speaker's protection
+  status.
 
 - 2026-12-06 `e1044f5` **audio: Put the speakers back where Samsung's names put them**
   This reverts commit b323524022f6f3290df1ab3cf7efd3288eff227b.
@@ -123,32 +131,26 @@ Every commit in this tree that adds or fixes it, oldest first, with what its mes
 - 2026-12-07 `67e210b` **audio: Report the speaker protection per stream**
   The protection's log (the highest temperature and excursion, and how often
   they went over their limits) covered every stream since the DSPs started, so
-  X6's and X7's 151 degrees and over-temperature counts can't be placed. As
-  stock's cirrus-bd.c does, clear it after each report, and log the status
-  right after the calibration too, before audio flows: if the counts come from
-  the moment before the calibration is in, it shows. If the firmware doesn't
+  a reading of 151 degrees and its over-temperature counts couldn't be placed.
+  As stock's cirrus-bd.c does, clear it after each report, and log the status
+  right after the calibration too, before audio flows. If the firmware doesn't
   let the log be cleared, the HAL says so once.
 
-- 2026-12-07 `f2a8573` **fstab, sepolicy: Firmware owned by root, an adoptable microSD, X7's denials**
-  * The firmware partition was mounted for system (uid 1000), so the kernel's
+- 2026-12-07 `f2a8573` **fstab, sepolicy: Firmware owned by root, an adoptable microSD, and wakeup source labels**
+  The firmware partition was mounted for system (uid 1000), so the kernel's
   firmware loader, which reads as root, needed a permission override, which
   SELinux forbids the kernel: mount it as stock does, owned by root with group
-  system, and let the kernel load firmware from it; Android only shows a
-  public volume to apps if its disk is adoptable: X7's microSD card was
-  mounted for the system only. Make it adoptable; Label the wakeup sources
-  whose names system_suspend reads (the thermal sensors' and the power
-  supplies'), the new charger's power supply, and the kernel's firmware search
-  path, which tqftpserv reads; The Wi-Fi HAL sets the WLAN versions'
-  properties.
+  system; Android only shows a public volume to apps if its disk is adoptable,
+  and the microSD card was mounted for the system only: make it adoptable;
+  label the wakeup sources whose names system_suspend reads, the new charger's
+  power supply, and the kernel's firmware search path, which tqftpserv reads;
+  the Wi-Fi HAL sets the WLAN versions' properties.
 
 - 2026-12-07 `5a5faea` **audio: Cap the speakers at stock's media step 12**
-  In X8 the speakers rattled above media step 12 of 15, stock's -8 dB. Spread
-  stock's media steps up to there over the slider's 15 steps (each point at
-  1.25 times its index), so that its top is step 12's level, and cut AOSP's
-  other speaker curves (calls, ringtones, alarms, notifications, system
-  sounds, accessibility) off where they reach -8 dB, spread over their whole
-  range the same way. Text to speech's full-scale beacon is -8 dB too.
-  Rerouted and patched audio keep full scale, as their sources' volumes apply.
+  The speakers rattled above media step 12 of 15, stock's -8 dB. Spread
+  stock's media steps up to there over the slider's 15 steps, so that its top
+  is step 12's level, and cut AOSP's other speaker curves off where they reach
+  -8 dB, spread over their whole range the same way.
 
 - 2026-12-08 `5384396` **audio: Record the microphones**
   The tablet's two microphones are on the CS48L33 codec, which the kernel now
@@ -192,14 +194,14 @@ Every commit in this tree that adds or fixes it, oldest first, with what its mes
 - 2026-12-13 `935bb0a` **audio: Separate the microphones' channel masks with a space**
   The AIDL HAL reads the audio policy configuration with its own schema, where
   channelMasks is a list separated by white space: the comma made one invalid
-  mask, and the HAL aborted at start, so Android never finished booting (X10).
+  mask, and the HAL aborted at start, so Android never finished booting.
 
 - 2026-12-13 `e15e311` **audio: Give the microphones' device port a profile**
   With the AIDL HAL, a device port's configurations must match one of its
   profiles: the microphones' port had none, so the HAL rejected every
   configuration Android asked of it, no input stream was opened, and
-  recordings came out empty (X10). Give it the microphones' format: 16-bit, 48
-  kHz, mono or stereo.
+  recordings came out empty. Give it the microphones' format: 16-bit, 48 kHz,
+  mono or stereo.
 
 - 2026-12-14 `2234d1a` **audio: A switch for the speakers' tuning**
   Read vendor.audio.speaker_tuning at each start of the speakers' stream: set
@@ -207,22 +209,25 @@ Every commit in this tree that adds or fixes it, oldest first, with what its mes
   compare by ear. On unless set.
 
 - 2026-12-15 `bd5d97b` **audio: Limit the top two volume steps 3 dB lower**
-  With stock's speaker tuning, the speakers rattled at step 14 in X11: its
-  equalizer lifts the bass around 155 Hz by 5 dB, and the compressor and the
-  quiet passages' boost add to it. Without the tuning they played clean to
-  step 15. Hold peaks to -3 dB rather than 0 dB at steps 14 and 15, and keep
-  the rest of stock's tuning, which sounded better at steps 8 and 12.
+  With stock's speaker tuning, the speakers rattled at step 14: its equalizer
+  lifts the bass around 155 Hz by 5 dB, and the compressor and the quiet
+  passages' boost add to it. Without the tuning they played clean to step 15.
+  Hold peaks to -3 dB rather than 0 dB at steps 14 and 15, and keep the rest
+  of stock's tuning.
 
 - 2026-12-15 `6d43f8c` **audio: Cap the bass lower at the top three volume steps**
-  With the -3 dB limiter at steps 14 and 15, X12 still found step 14 the first
-  bad step. Step 13 was already strained: the speakers did not rattle, but
-  they seemed to clip or peak with bass-heavy music. They play clean up to
-  step 15 with the tuning off.
+  With the -3 dB limiter at steps 14 and 15, step 14 was still the first bad
+  step, and step 13 already strained with bass-heavy music; with the tuning
+  off, the speakers play clean to step 15. The strain is the bass: every
+  speaker's equalizer lifts about 155 Hz by 5 dB, and stock lowers each band's
+  cap as the volume rises but stops at step 11. Carry stock's trend on: the
+  two bass bands (up to 376 Hz) 2, 4 and 6 dB lower at steps 13, 14 and 15
+  than at step 12, and the next two (376 to 900 Hz) 1, 2 and 3 dB lower.
 
-- 2026-12-15 `d90b5b1` **Drop test-round and kernel-run references from comments**
+- 2026-12-15 `d90b5b1` **Comments give reasons, not the history that found them**
   Comments in the build files, the HALs, sepolicy, the fstab and the media
-  configuration now give the reason for each choice. They no longer cite the
-  test rounds or kernel CI runs that found it.
+  configuration now give the reason for each choice, without the history of
+  how it was found. Comments only.
 
 - 2026-12-15 `15f5509` **Format the C++ sources in AOSP's clang-format style**
   Ran clang-format with the style of AOSP's hardware/interfaces (Google,

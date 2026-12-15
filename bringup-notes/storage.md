@@ -7,7 +7,7 @@ See also: the kernel tree's bringup-notes/storage.md, for the other tree's side,
 
 ## Changelog
 
-Every commit in this tree that adds or fixes it, oldest first, with what its message says it does.
+Every commit in this tree that adds or fixes it, oldest first, and what it adds or fixes.
 
 - 2026-11-25 `851f4f0` **Add the Android 17 device configuration**
   AOSP (android17-release) for the Galaxy Tab S6 Wi-Fi on the android-mainline
@@ -64,46 +64,45 @@ Every commit in this tree that adds or fixes it, oldest first, with what its mes
   /mnt/vendor/efs: name the mount point after the partition, so that the path
   doesn't mean another one here.
 
-- 2026-12-07 `f2a8573` **fstab, sepolicy: Firmware owned by root, an adoptable microSD, X7's denials**
-  * The firmware partition was mounted for system (uid 1000), so the kernel's
+- 2026-12-07 `f2a8573` **fstab, sepolicy: Firmware owned by root, an adoptable microSD, and wakeup source labels**
+  The firmware partition was mounted for system (uid 1000), so the kernel's
   firmware loader, which reads as root, needed a permission override, which
   SELinux forbids the kernel: mount it as stock does, owned by root with group
-  system, and let the kernel load firmware from it; Android only shows a
-  public volume to apps if its disk is adoptable: X7's microSD card was
-  mounted for the system only. Make it adoptable; Label the wakeup sources
-  whose names system_suspend reads (the thermal sensors' and the power
-  supplies'), the new charger's power supply, and the kernel's firmware search
-  path, which tqftpserv reads; The Wi-Fi HAL sets the WLAN versions'
-  properties.
+  system; Android only shows a public volume to apps if its disk is adoptable,
+  and the microSD card was mounted for the system only: make it adoptable;
+  label the wakeup sources whose names system_suspend reads, the new charger's
+  power supply, and the kernel's firmware search path, which tqftpserv reads;
+  the Wi-Fi HAL sets the WLAN versions' properties.
 
 - 2026-12-07 `0281b08` **fstab, sepolicy: Mount the firmware partition at /vendor/firmware_mnt**
-  X8's build stopped at the kernel's policy: the platform's processes, the
+  The build stopped at the kernel's policy: the platform's processes, the
   kernel included, may not look into /mnt/vendor (a neverallow on
   mnt_vendor_file), and the firmware loader reached the firmware partition
-  through /mnt/vendor/apnhlos.
+  through /mnt/vendor/apnhlos. Mount it where stock does, at
+  /vendor/firmware_mnt: a mount point in the vendor image, labelled as the
+  partition is. The firmware link points there, and the kernel needs nothing
+  in /mnt/vendor.
 
-- 2026-12-07 `0014ed5` **sepolicy: X8's denials**
-  * Upstream Mesa's drivers load libaconfig_storage_read_api_cc from the
-  vendor partition into SurfaceFlinger, apps and the boot animation: label it
-  a same-process HAL library, as the drivers are; The media codecs map
-  graphics buffers through minigbm, which reads its option
-  (vendor.minigbm.debug): let mediaswcodec and mediaserver read it, as
-  minigbm's policy lets the other graphics clients; The composer finds the
-  panel's backlight through /sys/class/backlight, whose entries are links:
-  label the class directory and let it read them; system_suspend reads the
-  keys' wakeup source; installd asks every mounted filesystem for its quotas:
-  not the read-only firmware, persist and EFS partitions, which ...
+- 2026-12-07 `0014ed5` **sepolicy: Mesa's flags library, the codecs' minigbm option, the backlight class, quotas**
+  Upstream Mesa's drivers load libaconfig_storage_read_api_cc from the vendor
+  partition into SurfaceFlinger, apps and the boot animation: label it a same-
+  process HAL library, as the drivers are; the media codecs map graphics
+  buffers through minigbm, which reads its option (vendor.minigbm.debug): let
+  mediaswcodec and mediaserver read it; the composer finds the panel's
+  backlight through /sys/class/backlight, whose entries are links: label the
+  class directory and let it read them; system_suspend reads the keys' wakeup
+  source; installd asks every mounted filesystem for its quotas: not the read-
+  only firmware, persist and EFS partitions, which have none.
 
 - 2026-12-13 `b786045` **Encrypt adopted storage as /data is, with v2 policies**
   Formatting a microSD card as internal storage left it unreadable: with no
   ro.crypto.volume.options, vold falls back to its default for devices that
   launched before Android 10, AES-256-HEH for file names, which the mainline
   kernel lacks; the adopted card's filesystem mounts, but fscrypt refuses
-  every directory ("Unsupported encryption modes (contents 1, filenames
-  126)"), and vold leaves it unmounted (X10). Take /data's modes, AES-256-XTS
-  and AES-256-CTS, with version 2 policies.
+  every directory, and vold leaves it unmounted. Take /data's modes,
+  AES-256-XTS and AES-256-CTS, with version 2 policies.
 
-- 2026-12-15 `d90b5b1` **Drop test-round and kernel-run references from comments**
+- 2026-12-15 `d90b5b1` **Comments give reasons, not the history that found them**
   Comments in the build files, the HALs, sepolicy, the fstab and the media
-  configuration now give the reason for each choice. They no longer cite the
-  test rounds or kernel CI runs that found it.
+  configuration now give the reason for each choice, without the history of
+  how it was found. Comments only.

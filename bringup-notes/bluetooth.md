@@ -7,7 +7,7 @@ See also: the kernel tree's bringup-notes/bluetooth.md, for the other tree's sid
 
 ## Changelog
 
-Every commit in this tree that adds or fixes it, oldest first, with what its message says it does.
+Every commit in this tree that adds or fixes it, oldest first, and what it adds or fixes.
 
 - 2026-11-26 `ff6c24e` **Add Wi-Fi, hotspot, Wi-Fi Direct and Bluetooth for the WCN3998**
   The WCN3998's WLAN is on the upstream ath10k_snoc driver, so, as on db845c,
@@ -39,10 +39,10 @@ Every commit in this tree that adds or fixes it, oldest first, with what its mes
   computer/tablet class of device.
 
 - 2026-11-30 `5c12b53` **Load Bluetooth's UART driver from /vendor with the Wi-Fi stack**
-  The kernel builds hci_uart (with btqca) as a module from run 67 on: install
-  it with the Wi-Fi stack's modules and modprobe it in post-fs, so that
-  hci_qca's first setup, which was at 0.6 s, finds the controller's firmware
-  in /vendor/firmware/qca and a UART that has settled since its probe.
+  The kernel builds hci_uart (with btqca) as a module: install it with the Wi-
+  Fi stack's modules and modprobe it in post-fs, so that hci_qca's first
+  setup, which was at 0.6 s, finds the controller's firmware in
+  /vendor/firmware/qca and a UART that has settled since its probe.
 
 - 2026-11-30 `0fb7fb3` **Keep the framework and Bluetooth settings on /vendor**
   The framework settings were a static overlay (DEVICE_PACKAGE_OVERLAYS),

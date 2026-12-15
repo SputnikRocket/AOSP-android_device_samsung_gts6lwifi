@@ -7,7 +7,7 @@ See also: the kernel tree's bringup-notes/gpu.md, for the other tree's side, whe
 
 ## Changelog
 
-Every commit in this tree that adds or fixes it, oldest first, with what its message says it does.
+Every commit in this tree that adds or fixes it, oldest first, and what it adds or fixes.
 
 - 2026-11-25 `e277cd4` **Carry the reused sepolicy, without Treble labeling violations**
   The build now stops at the SELinux Treble labeling check, enforced from
@@ -35,19 +35,20 @@ Every commit in this tree that adds or fixes it, oldest first, with what its mes
   takes the prebuilts, as before.
 
 - 2026-12-07 `676f08b` **graphics: Take upstream Mesa from vendor/mesa3d**
-  X8's build stopped at Mesa: the build refuses Android.mk files under
+  The build stopped at Mesa: the build refuses Android.mk files under
   external/ (only an allowlist of AOSP's own may be there), and Mesa's Android
   build is its Android.mk. Replacing AOSP's external/mesa3d also took away the
-  Soong modules gfxstream and goldfish build from it.
+  Soong modules gfxstream and goldfish build from it. Put upstream Mesa in
+  vendor/mesa3d instead, next to AOSP's external/mesa3d, which builds no
+  driver for this device.
 
-- 2026-12-07 `0014ed5` **sepolicy: X8's denials**
-  * Upstream Mesa's drivers load libaconfig_storage_read_api_cc from the
-  vendor partition into SurfaceFlinger, apps and the boot animation: label it
-  a same-process HAL library, as the drivers are; The media codecs map
-  graphics buffers through minigbm, which reads its option
-  (vendor.minigbm.debug): let mediaswcodec and mediaserver read it, as
-  minigbm's policy lets the other graphics clients; The composer finds the
-  panel's backlight through /sys/class/backlight, whose entries are links:
-  label the class directory and let it read them; system_suspend reads the
-  keys' wakeup source; installd asks every mounted filesystem for its quotas:
-  not the read-only firmware, persist and EFS partitions, which ...
+- 2026-12-07 `0014ed5` **sepolicy: Mesa's flags library, the codecs' minigbm option, the backlight class, quotas**
+  Upstream Mesa's drivers load libaconfig_storage_read_api_cc from the vendor
+  partition into SurfaceFlinger, apps and the boot animation: label it a same-
+  process HAL library, as the drivers are; the media codecs map graphics
+  buffers through minigbm, which reads its option (vendor.minigbm.debug): let
+  mediaswcodec and mediaserver read it; the composer finds the panel's
+  backlight through /sys/class/backlight, whose entries are links: label the
+  class directory and let it read them; system_suspend reads the keys' wakeup
+  source; installd asks every mounted filesystem for its quotas: not the read-
+  only firmware, persist and EFS partitions, which have none.

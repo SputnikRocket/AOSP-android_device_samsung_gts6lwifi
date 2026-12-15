@@ -7,7 +7,7 @@ See also: the kernel tree's bringup-notes/cameras.md, for the other tree's side,
 
 ## Changelog
 
-Every commit in this tree that adds or fixes it, oldest first, with what its message says it does.
+Every commit in this tree that adds or fixes it, oldest first, and what it adds or fixes.
 
 - 2026-12-14 `9ab775f` **camera: Stock's ISP tuning, decoded, for libcamera's software ISP**
   Decode stock's CamX Chromatix tuning (com.samsung.tuned.lsi_s5k3m5.bin for
@@ -24,8 +24,6 @@ Every commit in this tree that adds or fixes it, oldest first, with what its mes
 - 2026-12-15 `21f3159` **media: Load the camera subsystem after the video codec**
   With the cameras built into the kernel, the camera subsystem took
   /dev/video0 to 15 and the video codec (Venus) got /dev/video16 and 17.
-  v4l2_codec2 only looks for its devices among /dev/video0 to 9, so in X12 no
+  v4l2_codec2 only looks for its devices among /dev/video0 to 9, so no
   hardware codec was listed and every video played on the software decoders.
-  The kernel builds the camera subsystem as a module from CI run 107: load it
-  after Venus. The README's module list gets Venus's modules too, which it
-  lacked.
+  The kernel now builds the camera subsystem as a module: load it after Venus.

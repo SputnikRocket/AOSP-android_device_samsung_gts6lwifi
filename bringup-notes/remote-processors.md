@@ -7,7 +7,7 @@ See also: the kernel tree's bringup-notes/remote-processors.md, for the other tr
 
 ## Changelog
 
-Every commit in this tree that adds or fixes it, oldest first, with what its message says it does.
+Every commit in this tree that adds or fixes it, oldest first, and what it adds or fixes.
 
 - 2026-11-26 `610a06b` **Start the remote processors other than the modem, by name**
   init started all four remote processors once their firmware partition was
@@ -46,17 +46,21 @@ Every commit in this tree that adds or fixes it, oldest first, with what its mes
   only came up after the last restart.
 
 - 2026-12-01 `758f981` **Wi-Fi and modem: Wait longer for the WLAN firmware, log rmtfs's requests**
-  In X2, the modem restarted once at boot, 40 s after it started, and wlan0
-  appeared 3.8 s after the Wi-Fi HAL had given up waiting (three times 10 s);
-  Wi-Fi then stayed off until turned off and on. Wait 20 s each time: about a
-  minute in all.
+  The modem could restart once at boot, 40 s after it started, and wlan0 then
+  appeared after the Wi-Fi HAL had given up waiting (three times 10 s): Wi-Fi
+  stayed off until turned off and on. Wait 20 s each time, about a minute in
+  all. rmtfs, which serves the modem its file system, logged nothing during
+  the modem's failed starts: run it with -v, which logs each request. Let
+  rmtfs and tqftpserv write to the kernel log, and tqftpserv reach the
+  firmware partition through its link, which it was denied.
 
 - 2026-12-01 `663020d` **Fix the build, and replace the made-up HALs: health, thermal, power stats**
-  X2's build failed twice: The audio APEX couldn't list AOSP's effect
-  libraries, which are only visible to AOSP's own audio APEX. Keep AOSP's APEX
-  whole (its effects, their service, Bluetooth audio, the VINTF declarations),
-  and install this device's core service in /vendor instead, under the same
-  init service name: init reads /vendor/etc/init before the APEXes' scripts
-  and ignores their later definition, so it runs in place of the APEX's.;
-  tqftpserv's decompression stubs (built without liblzma and libzstd) leave a
-  parameter unused.
+  Two build failures: the audio APEX couldn't list AOSP's effect libraries,
+  which only AOSP's own audio APEX may see, so AOSP's APEX stays whole and
+  this device's core service is installed in /vendor under the same init
+  service name, which init runs in place of the APEX's; and tqftpserv's
+  decompression stubs left a parameter unused. The HALs that reported made-up
+  values are replaced: health by AOSP's HAL, which reads the fuel gauge and
+  the USB port; thermal by this device's HAL over the kernel's thermal zones
+  and cooling devices; and the power statistics HAL, with no rail monitors to
+  read, is left out.

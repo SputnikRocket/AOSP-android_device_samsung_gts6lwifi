@@ -7,7 +7,7 @@ See also: the kernel tree's bringup-notes/build-and-ci.md, for the other tree's 
 
 ## Changelog
 
-Every commit in this tree that adds or fixes it, oldest first, with what its message says it does.
+Every commit in this tree that adds or fixes it, oldest first, and what it adds or fixes.
 
 - 2026-11-25 `851f4f0` **Add the Android 17 device configuration**
   AOSP (android17-release) for the Galaxy Tab S6 Wi-Fi on the android-mainline
@@ -83,8 +83,8 @@ Every commit in this tree that adds or fixes it, oldest first, with what its mes
 - 2026-12-01 `af0b68c` **Extract the speaker protection's firmware**
   Stock's firmware for the CS35L41 amplifiers' DSPs, Cirrus's speaker
   protection, and its tuning for these speakers, under the name the kernel
-  looks for with the amplifiers' subsystem ID (kernel run 75 on):
-  cirrus/cs35l41-dsp1-spk-prot-samsung-gts6lwifi.wmfw and .bin.
+  looks for with the amplifiers' subsystem ID: cirrus/cs35l41-dsp1-spk-prot-
+  samsung-gts6lwifi.wmfw and .bin.
 
 - 2026-12-02 `efe2ec6` **Use the device's hexagonrpcd, and don't start it at boot**
   Build hexagonrpcd from hexagonrpc/ and drop the checkout of upstream from
@@ -100,10 +100,12 @@ Every commit in this tree that adds or fixes it, oldest first, with what its mes
   takes the prebuilts, as before.
 
 - 2026-12-07 `676f08b` **graphics: Take upstream Mesa from vendor/mesa3d**
-  X8's build stopped at Mesa: the build refuses Android.mk files under
+  The build stopped at Mesa: the build refuses Android.mk files under
   external/ (only an allowlist of AOSP's own may be there), and Mesa's Android
   build is its Android.mk. Replacing AOSP's external/mesa3d also took away the
-  Soong modules gfxstream and goldfish build from it.
+  Soong modules gfxstream and goldfish build from it. Put upstream Mesa in
+  vendor/mesa3d instead, next to AOSP's external/mesa3d, which builds no
+  driver for this device.
 
 - 2026-12-08 `5d9b6e6` **Make /vendor/firmware_mnt as Google's boards make their mount points**
   The mount point was made as a side effect of a FAKE module's timestamp,
@@ -113,9 +115,12 @@ Every commit in this tree that adds or fixes it, oldest first, with what its mes
   crosshatch, AndroidBoard.mk).
 
 - 2026-12-08 `50cec09` **sepolicy: Make the firmware partition's type a filesystem type only**
-  The X9 build failed at the neverallow check: gts6lwifi_apnhlos_file was both
-  a filesystem type and a vendor file type, which broke the rules that a file
+  The build failed at the neverallow check: gts6lwifi_apnhlos_file was both a
+  filesystem type and a vendor file type, which broke the rules that a file
   type is never associated with a filesystem, and that no fs_type file is
-  executed by the domains vendor files are executable by.
+  executed by the domains vendor files are executable by. Label the empty
+  mount point in the vendor image vendor_file, which init may mount on, and
+  the mounted partition, through the fstab's context=, gts6lwifi_apnhlos_file,
+  a filesystem type only.
 
 - 2026-12-08 `a3822cf` **README: Double tap to wake, and the hardware encoders**
