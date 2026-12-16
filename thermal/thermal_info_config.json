@@ -130,9 +130,16 @@
             "Name": "charger-thermal",
             "Type": "UNKNOWN",
             "Hidden": true,
-            "HotThreshold": ["NAN", "NAN", "NAN", "NAN", "NAN", "NAN", "NAN"],
+            "HotThreshold": ["NAN", "NAN", "NAN", 80.0, "NAN", "NAN", "NAN"],
+            "HotHysteresis": [0.0, 0.0, 0.0, 3.0, 0.0, 0.0, 0.0],
             "VrThreshold": "NAN",
-            "Multiplier": 0.001
+            "Multiplier": 0.001,
+            "BindedCdevInfo": [
+                {
+                    "CdevRequest": "sm5705-charger",
+                    "LimitInfo": [0, 0, 0, 2, 2, 2, 2]
+                }
+            ]
         },
         {
             "Name": "sm5705-fuel-gauge",
@@ -180,7 +187,19 @@
             "VrThreshold": "NAN",
             "Multiplier": 0.001,
             "PollingDelay": 10000,
-            "PassiveDelay": 5000
+            "PassiveDelay": 5000,
+            "BindedCdevInfo": [
+                {
+                    "CdevRequest": "sm5705-charger",
+                    "LimitInfo": [0, 0, 1, 2, 2, 2, 2]
+                }
+            ]
+        }
+    ],
+    "CoolingDevices": [
+        {
+            "Name": "sm5705-charger",
+            "Type": "BATTERY"
         }
     ]
 }

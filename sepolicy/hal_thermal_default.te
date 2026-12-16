@@ -1,3 +1,7 @@
 # The power capping class, which the thermal HAL lists at its start for the
 # cooling devices it could control (pixel/thermal/thermal-helper.cpp)
 allow hal_thermal_default sysfs_gts6lwifi_powercap:dir r_dir_perms;
+
+# The cooling devices it throttles (the charger's) take their level in sysfs
+allow hal_thermal_default sysfs_thermal:dir r_dir_perms;
+allow hal_thermal_default sysfs_thermal:file rw_file_perms;
