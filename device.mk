@@ -61,7 +61,8 @@ PRODUCT_VENDOR_PROPERTIES += \
 # system image (GSI) runs on it too: the framework's settings come from a
 # vendor overlay, not from overlays built into the system's framework.
 PRODUCT_PACKAGES += \
-    FrameworkOverlayGts6lwifi
+    FrameworkOverlayGts6lwifi \
+    SettingsProviderOverlayGts6lwifi
 
 PRODUCT_SOONG_NAMESPACES += \
     device/samsung/gts6lwifi \
