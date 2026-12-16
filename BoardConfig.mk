@@ -187,3 +187,7 @@ BOARD_SEPOLICY_DIRS += \
     device/samsung/gts6lwifi/sepolicy/pixel-power-libperfmgr \
     device/samsung/gts6lwifi/sepolicy/pixel-thermal \
     device/samsung/gts6lwifi/sepolicy
+
+# The tablet's settings app (settings/), a system app on system_ext, which
+# calls the health HAL
+SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += device/samsung/gts6lwifi/sepolicy_system_ext/private

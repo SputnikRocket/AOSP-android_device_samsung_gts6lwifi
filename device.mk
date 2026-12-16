@@ -64,6 +64,11 @@ PRODUCT_PACKAGES += \
     FrameworkOverlayGts6lwifi \
     SettingsProviderOverlayGts6lwifi
 
+# The tablet's own settings, in Settings (settings/): on system_ext, so
+# absent under a generic system image, where they stay off
+PRODUCT_PACKAGES += \
+    Gts6lwifiSettings
+
 PRODUCT_SOONG_NAMESPACES += \
     device/samsung/gts6lwifi \
     device/linaro/dragonboard

@@ -112,6 +112,10 @@ on property:persist.sys.sf.native_mode=1
 on property:persist.sys.sf.native_mode=2
     write /sys/bus/mipi-dsi/devices/ae94000.dsi.0/screen_mode auto
 
+# The sunlight boost, from the tablet's settings (settings/)
+on property:persist.sys.gts6lwifi.sunlight_boost=*
+    write /sys/bus/mipi-dsi/devices/ae94000.dsi.0/sunlight_boost ${persist.sys.gts6lwifi.sunlight_boost}
+
 on property:persist.vendor.gts6lwifi.ubwc=0
     setprop vendor.minigbm.debug nocompression
 
