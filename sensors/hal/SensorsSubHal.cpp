@@ -27,7 +27,13 @@
  * magnetic field for the compass...), and the others, which have no Android
  * type (stock's gestures and motion detectors), as vendor sensors that apps
  * can find by name: "com.qti.sensor.<data type>", with the sensor core's
- * values as they are.
+ * values as they are. The lift gesture is Android's wake gesture ("Lift to
+ * wake").
+ *
+ * The sensor core batches: a sensor with a FIFO takes Android's report
+ * latency as its batch period, and its flushes wait for the core's flush
+ * event. Continuous sensors also report into direct channels (shared memory
+ * apps read themselves) at Android's rate levels.
  */
 
 #define LOG_TAG "sensors-ssc"
@@ -37,7 +43,9 @@
 #include <errno.h>
 #include <inttypes.h>
 #include <poll.h>
+#include <stddef.h>
 #include <sys/eventfd.h>
+#include <sys/mman.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -85,6 +93,33 @@ constexpr int kRediscoveryTimeoutMs = 30000;
 // How many times in a row a stream's request is sent again after the sensor
 // core refused it
 constexpr int kMaxRefusals = 3;
+// How long a flush waits for the sensor core's flush event before it
+// completes all the same
+constexpr int64_t kFlushTimeoutMs = 1000;
+// A one-shot gesture's events in its first second are its initial state,
+// not a gesture
+constexpr int64_t kGestureSettleNs = 1000000000;
+
+// Direct report: Android's rate levels' rates, the lowest rate each takes,
+// and the flags
+constexpr float kDirectRates[] = {0, 50, 200, 800};
+constexpr float kDirectMinRates[] = {0, 28, 110, 440};
+constexpr uint32_t kDirectAshmem = static_cast<uint32_t>(SensorFlagBits::DIRECT_CHANNEL_ASHMEM);
+constexpr uint32_t kDirectReportShift = static_cast<uint32_t>(V1_0::SensorFlagShift::DIRECT_REPORT);
+
+// An event in a direct channel: sensors_event_t, as Android reads it
+struct DirectEvent {
+    int32_t version;
+    int32_t sensor;  // the report's token
+    int32_t type;
+    uint32_t counter;  // written last
+    int64_t timestamp;
+    float data[16];
+    uint32_t flags;
+    uint32_t reserved[3];
+};
+static_assert(sizeof(DirectEvent) == 104);
+static_assert(sizeof(V1_0::EventPayload) == sizeof(DirectEvent::data));
 
 }  // namespace
 
@@ -146,6 +181,11 @@ const Mapping kStandard[] = {
          kOnChange, false},
         {"tilt", SensorType::TILT_DETECTOR, "Tilt detector", Kind::kTrigger, nullptr, kSpecial,
          true},
+        // Stock's lift gesture, or Qualcomm's
+        {"pickup", SensorType::WAKE_GESTURE, "Lift to wake", Kind::kTrigger, nullptr, kOneShot,
+         true},
+        {"tilt_to_wake", SensorType::WAKE_GESTURE, "Lift to wake", Kind::kTrigger, nullptr,
+         kOneShot, true},
 };
 
 // The others: Qualcomm's algorithms and sensors with no Android type, and
@@ -178,7 +218,6 @@ const char* const kVendor[] = {
         "dpc",
         "cmc",
         "distance_bound",
-        "tilt_to_wake",
         "offbody_detect",
         "pedometer_wrist",
         "psmd",
@@ -188,7 +227,6 @@ const char* const kVendor[] = {
         "light_cct",
         "flicker",
         "device_position",
-        "pickup",
         "putdown",
         "flat",
         "movement",
@@ -264,6 +302,12 @@ int64_t MonotonicMs() {
     timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return ts.tv_sec * 1000LL + ts.tv_nsec / 1000000;
+}
+
+// A report latency as a batch period, for a sensor that batches
+uint32_t BatchPeriodUs(const Sensor& sensor) {
+    if (sensor.info.fifoMaxEventCount == 0 || sensor.latency_ns <= 0) return 0;
+    return static_cast<uint32_t>(std::min<int64_t>(sensor.latency_ns / 1000, UINT32_MAX));
 }
 
 // A standard physical sensor's configuration event (sns_std_sensor's,
@@ -459,11 +503,28 @@ void SensorsSubHal::BuildSensors(const std::vector<SscSensorInfo>& found) {
                 si.minDelay = 0;
                 si.maxDelay = 0;
         }
-        // Each sample is sent as it comes; the HAL batches nothing
+        // A streaming sensor with a FIFO batches, in the sensor core's
+        // buffer; it shares the FIFO with the others
         si.fifoReservedEventCount = 0;
-        si.fifoMaxEventCount = 0;
+        si.fifoMaxEventCount =
+                mode == kContinuous && info->fifo_size > 0
+                        ? static_cast<uint32_t>(std::min<int64_t>(info->fifo_size, INT32_MAX))
+                        : 0;
         si.requiredPermission = "";
         si.flags = mode | (wakeup ? kWakeUp : 0);
+        // Direct report, at the rate levels its rates reach
+        if (mode == kContinuous && m.kind != Kind::kRaw) {
+            for (int level = 3; level > 0; level--) {
+                if (sensor->max_rate >= kDirectMinRates[level]) {
+                    sensor->direct_level_max = level;
+                    break;
+                }
+            }
+            if (sensor->direct_level_max > 0) {
+                auto level = static_cast<uint32_t>(sensor->direct_level_max);
+                si.flags |= kDirectAshmem | level << kDirectReportShift;
+            }
+        }
         sensor->rate = sensor->min_rate;
 
         ALOGI("Sensor %d: %s, type %d (%s)%s", si.sensorHandle, si.name.c_str(),
@@ -481,16 +542,28 @@ Sensor* SensorsSubHal::FindSensor(int32_t handle) {
 }
 
 // Starts, changes or stops a stream for what its Android sensors need: the
-// highest rate they ask for
+// highest rate they ask for (their direct reports' too), and the shortest
+// batch period (none for a direct report)
 void SensorsSubHal::UpdateStreamLocked(Stream* stream) {
     bool wanted = false;
     float rate = 0;
+    uint32_t batch_us = UINT32_MAX;
     for (const auto& sensor : sensors_) {
-        if (!sensor->enabled || (sensor->stream != stream && sensor->calibration != stream))
-            continue;
+        if (sensor->stream != stream && sensor->calibration != stream) continue;
+        float direct_rate = DirectRateLocked(sensor.get());
+        if (!sensor->enabled && direct_rate <= 0) continue;
         wanted = true;
-        if (sensor->stream == stream) rate = std::max(rate, sensor->rate);
+        if (sensor->stream != stream) continue;
+        if (sensor->enabled) {
+            rate = std::max(rate, sensor->rate);
+            batch_us = std::min(batch_us, BatchPeriodUs(*sensor));
+        }
+        if (direct_rate > 0) {
+            rate = std::max(rate, direct_rate);
+            batch_us = 0;
+        }
     }
+    if (batch_us == UINT32_MAX || stream->is_calibration || stream->no_batching) batch_us = 0;
     if (!service_up_) {
         stream->active = false;
         return;
@@ -507,8 +580,9 @@ void SensorsSubHal::UpdateStreamLocked(Stream* stream) {
         if (rate <= 0) rate = rates.empty() ? 1.0f : *std::min_element(rates.begin(), rates.end());
     } else {
         rate = 0;
+        batch_us = 0;
     }
-    if (stream->active && rate == stream->rate) return;
+    if (stream->active && rate == stream->rate && batch_us == stream->batch_us) return;
     // While its sensors are looked up again, the sensor core refuses
     // requests: Rediscover() streams what is wanted once they are back
     if (rediscover_) return;
@@ -527,11 +601,13 @@ void SensorsSubHal::UpdateStreamLocked(Stream* stream) {
         request = ProtoWriter().Float(1, rate).data();
         msg_id = kMsgStreamRequest;
     }
-    if (!stream->client->Send(stream->info.suid, msg_id, request)) return;
-    ALOGI("%s: streaming%s", stream->info.data_type.c_str(),
-          rate > 0 ? android::base::StringPrintf(" at %g Hz", rate).c_str() : " its changes");
+    if (!stream->client->Send(stream->info.suid, msg_id, request, batch_us)) return;
+    std::string how = rate > 0 ? android::base::StringPrintf(" at %g Hz", rate) : " its changes";
+    if (batch_us > 0) StringAppendF(&how, ", batched up to %u ms", batch_us / 1000);
+    ALOGI("%s: streaming%s", stream->info.data_type.c_str(), how.c_str());
     stream->active = true;
     stream->rate = rate;
+    stream->batch_us = batch_us;
 }
 
 Return<void> SensorsSubHal::getSensorsList_2_1(V2_1::ISensors::getSensorsList_2_1_cb _hidl_cb) {
@@ -556,6 +632,7 @@ Return<Result> SensorsSubHal::activate(int32_t sensorHandle, bool enabled) {
         // Sensors that report changes report their state when activated
         sensor->has_last = false;
         sensor->steps_base = sensor->steps;
+        sensor->activated_ns = BoottimeNs();
     }
     UpdateStreamLocked(sensor->stream);
     if (sensor->calibration) UpdateStreamLocked(sensor->calibration);
@@ -563,7 +640,7 @@ Return<Result> SensorsSubHal::activate(int32_t sensorHandle, bool enabled) {
 }
 
 Return<Result> SensorsSubHal::batch(int32_t sensorHandle, int64_t samplingPeriodNs,
-                                    int64_t /* maxReportLatencyNs */) {
+                                    int64_t maxReportLatencyNs) {
     std::lock_guard<std::mutex> lock(mutex_);
     Sensor* sensor = FindSensor(sensorHandle);
     if (!sensor) return Result::BAD_VALUE;
@@ -572,26 +649,26 @@ Return<Result> SensorsSubHal::batch(int32_t sensorHandle, int64_t samplingPeriod
                                           : sensor->max_rate;
         sensor->rate = std::clamp(rate, sensor->min_rate, sensor->max_rate);
     }
+    sensor->latency_ns = std::max<int64_t>(maxReportLatencyNs, 0);
     if (sensor->enabled) UpdateStreamLocked(sensor->stream);
     return Result::OK;
 }
 
+// A batching stream's events come first: the sensor core sends them, then
+// its flush event. Otherwise the flush completes on the loop, after the
+// events it already has.
 Return<Result> SensorsSubHal::flush(int32_t sensorHandle) {
-    sp<IHalProxyCallback> callback;
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        Sensor* sensor = FindSensor(sensorHandle);
-        if (!sensor || IsOneShot(*sensor)) return Result::BAD_VALUE;
-        callback = callback_;
-    }
-    // Nothing is batched: the flush is complete
-    if (callback) {
-        V2_1::Event event = {};
-        event.sensorHandle = sensorHandle;
-        event.sensorType = SensorType::META_DATA;
-        event.u.meta.what = MetaDataEventType::META_DATA_FLUSH_COMPLETE;
-        callback->postEvents({event}, callback->createScopedWakelock(false));
-    }
+    std::lock_guard<std::mutex> lock(mutex_);
+    Sensor* sensor = FindSensor(sensorHandle);
+    if (!sensor || IsOneShot(*sensor)) return Result::BAD_VALUE;
+
+    Stream* stream = sensor->stream;
+    int64_t deadline_ms = 0;
+    if (stream->active && stream->batch_us > 0 && stream->client &&
+        stream->client->Send(stream->info.suid, kMsgFlushRequest))
+        deadline_ms = MonotonicMs() + kFlushTimeoutMs;
+    stream->flushes.push_back({sensorHandle, deadline_ms});
+    Wake();
     return Result::OK;
 }
 
@@ -601,21 +678,121 @@ Return<Result> SensorsSubHal::injectSensorData_2_1(const V2_1::Event& event) {
     return event.sensorType == SensorType::ADDITIONAL_INFO ? Result::OK : Result::INVALID_OPERATION;
 }
 
-Return<void> SensorsSubHal::registerDirectChannel(const V1_0::SharedMemInfo& /* mem */,
+DirectChannel::~DirectChannel() {
+    if (base) munmap(base, size);
+}
+
+DirectChannel* SensorsSubHal::FindChannel(int32_t handle) {
+    for (auto& channel : channels_)
+        if (channel->handle == handle) return channel.get();
+    return nullptr;
+}
+
+// The rate a sensor's direct reports need, within its rates; 0 for none
+float SensorsSubHal::DirectRateLocked(const Sensor* sensor) const {
+    if (sensor->direct_reports == 0) return 0;
+    int level = 0;
+    for (const auto& channel : channels_) {
+        auto it = channel->reports.find(sensor->info.sensorHandle);
+        if (it != channel->reports.end()) level = std::max(level, it->second.level);
+    }
+    return level > 0 ? std::clamp(kDirectRates[level], sensor->min_rate, sensor->max_rate) : 0;
+}
+
+// Stops a sensor's report in a channel, or (handle -1) all of them
+void SensorsSubHal::StopDirectLocked(DirectChannel* channel, int32_t sensor_handle) {
+    std::vector<Sensor*> stopped;
+    for (auto it = channel->reports.begin(); it != channel->reports.end();) {
+        if (sensor_handle != -1 && it->first != sensor_handle) {
+            ++it;
+            continue;
+        }
+        if (Sensor* sensor = FindSensor(it->first)) {
+            sensor->direct_reports--;
+            stopped.push_back(sensor);
+        }
+        it = channel->reports.erase(it);
+    }
+    for (Sensor* sensor : stopped) {
+        UpdateStreamLocked(sensor->stream);
+        if (sensor->calibration) UpdateStreamLocked(sensor->calibration);
+    }
+}
+
+// Ashmem only: gralloc buffers would need the graphics mapper
+Return<void> SensorsSubHal::registerDirectChannel(const V1_0::SharedMemInfo& mem,
                                                   V2_0::ISensors::registerDirectChannel_cb _hidl_cb) {
-    _hidl_cb(Result::INVALID_OPERATION, -1);
+    const native_handle_t* handle = mem.memoryHandle.getNativeHandle();
+    if (mem.type != V1_0::SharedMemType::ASHMEM) {
+        _hidl_cb(Result::INVALID_OPERATION, -1);
+        return Void();
+    }
+    if (mem.format != V1_0::SharedMemFormat::SENSORS_EVENT || mem.size < sizeof(DirectEvent) ||
+        !handle || handle->numFds < 1) {
+        _hidl_cb(Result::BAD_VALUE, -1);
+        return Void();
+    }
+
+    // The mapping outlives the handle, which the caller owns
+    void* base = mmap(nullptr, mem.size, PROT_READ | PROT_WRITE, MAP_SHARED, handle->data[0], 0);
+    if (base == MAP_FAILED) {
+        ALOGE("Can't map a direct channel's memory: %s", strerror(errno));
+        _hidl_cb(Result::NO_MEMORY, -1);
+        return Void();
+    }
+
+    auto channel = std::make_unique<DirectChannel>();
+    channel->base = base;
+    channel->size = mem.size;
+    channel->slots = mem.size / sizeof(DirectEvent);
+    int32_t channel_handle;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        channel->handle = channel_handle = next_channel_++;
+        channels_.push_back(std::move(channel));
+    }
+    _hidl_cb(Result::OK, channel_handle);
     return Void();
 }
 
-Return<Result> SensorsSubHal::unregisterDirectChannel(int32_t /* channelHandle */) {
-    return Result::INVALID_OPERATION;
+Return<Result> SensorsSubHal::unregisterDirectChannel(int32_t channelHandle) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = std::find_if(channels_.begin(), channels_.end(),
+                           [&](const auto& channel) { return channel->handle == channelHandle; });
+    if (it == channels_.end()) return Result::BAD_VALUE;
+    StopDirectLocked(it->get(), -1);
+    channels_.erase(it);
+    return Result::OK;
 }
 
-Return<void> SensorsSubHal::configDirectReport(int32_t /* sensorHandle */,
-                                               int32_t /* channelHandle */,
-                                               V1_0::RateLevel /* rate */,
+// The report's token is the sensor's handle
+Return<void> SensorsSubHal::configDirectReport(int32_t sensorHandle, int32_t channelHandle,
+                                               V1_0::RateLevel rate,
                                                V2_0::ISensors::configDirectReport_cb _hidl_cb) {
-    _hidl_cb(Result::INVALID_OPERATION, 0);
+    Result result = Result::OK;
+    int32_t token = 0;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        DirectChannel* channel = FindChannel(channelHandle);
+        Sensor* sensor = sensorHandle == -1 ? nullptr : FindSensor(sensorHandle);
+        int level = static_cast<int>(rate);
+
+        if (!channel || (sensorHandle == -1 && rate != V1_0::RateLevel::STOP) ||
+            (sensorHandle != -1 && (!sensor || level < 0 || level > sensor->direct_level_max))) {
+            result = Result::BAD_VALUE;
+        } else if (rate == V1_0::RateLevel::STOP) {
+            StopDirectLocked(channel, sensorHandle);
+        } else {
+            auto [report, added] = channel->reports.try_emplace(sensorHandle);
+            if (added) sensor->direct_reports++;
+            report->second.level = level;
+            report->second.last_ns = 0;
+            UpdateStreamLocked(sensor->stream);
+            if (sensor->calibration) UpdateStreamLocked(sensor->calibration);
+            token = sensorHandle;
+        }
+    }
+    _hidl_cb(result, token);
     return Void();
 }
 
@@ -637,10 +814,14 @@ Return<void> SensorsSubHal::debug(const hidl_handle& fd, const hidl_vec<hidl_str
     dprintf(out, "Sensor core sensors:\n");
     for (const auto& stream : streams_) {
         dprintf(out, "  %s\n", stream->info.ToString().c_str());
-        if (stream->active)
-            dprintf(out, "    streaming%s\n",
-                    stream->rate > 0 ? android::base::StringPrintf(" at %g Hz", stream->rate).c_str()
-                                     : " its changes");
+        if (stream->active) {
+            std::string how = stream->rate > 0
+                                      ? android::base::StringPrintf(" at %g Hz", stream->rate)
+                                      : " its changes";
+            if (stream->batch_us > 0)
+                StringAppendF(&how, ", batched up to %u ms", stream->batch_us / 1000);
+            dprintf(out, "    streaming%s\n", how.c_str());
+        }
         if (stream->bias_status >= 0)
             dprintf(out, "    bias %g %g %g, accuracy %d\n", stream->bias[0], stream->bias[1],
                     stream->bias[2], stream->bias_status);
@@ -656,8 +837,10 @@ Return<void> SensorsSubHal::debug(const hidl_handle& fd, const hidl_vec<hidl_str
         dprintf(out, ", %s, %" PRIu64 " events", sensor->enabled ? "enabled" : "disabled",
                 sensor->events);
         if (sensor->enabled && sensor->rate > 0) dprintf(out, ", %g Hz", sensor->rate);
+        if (sensor->direct_reports) dprintf(out, ", %d direct reports", sensor->direct_reports);
         dprintf(out, "\n");
     }
+    dprintf(out, "Direct channels: %zu\n", channels_.size());
     return Void();
 }
 
@@ -672,6 +855,13 @@ void SensorsSubHal::Wake() {
 // again and streams again, a few times in a row at most.
 void SensorsSubHal::HandleRefusalLocked(Stream* stream) {
     stream->active = false;
+    // Perhaps for the batch period: ask without one from now
+    if (stream->batch_us > 0 && !stream->no_batching) {
+        ALOGW("%s: refused with a batch period; no batching from now",
+              stream->info.data_type.c_str());
+        stream->no_batching = true;
+        stream->batch_us = 0;
+    }
     if (++stream->refusals > kMaxRefusals) {
         ALOGE("%s: refused %d times in a row; asked again only when next changed",
               stream->info.data_type.c_str(), stream->refusals - 1);
@@ -729,7 +919,8 @@ void SensorsSubHal::Loop() {
         {
             std::lock_guard<std::mutex> lock(mutex_);
             if (stopping_) return;
-            if (rediscover_) timeout_ms = 1000;
+            timeout_ms = FlushTimeoutLocked();
+            if (rediscover_ && (timeout_ms < 0 || timeout_ms > 1000)) timeout_ms = 1000;
             for (auto& stream : streams_) {
                 if (!stream->client) continue;
                 fds.push_back({stream->client->fd(), POLLIN, 0});
@@ -805,9 +996,46 @@ void SensorsSubHal::Loop() {
                     HandleRefusalLocked(stream);
                 }
             }
+            for (auto& stream : streams_) CompleteFlushesLocked(stream.get(), false, &events);
         }
         Post(&events);
     }
+}
+
+// Completes flushes in order: those not asked of the sensor core, those
+// whose time is up, and (flushed) the first asked of it, whose flush event
+// came
+void SensorsSubHal::CompleteFlushesLocked(Stream* stream, bool flushed, Events* out) {
+    int64_t now = MonotonicMs();
+    size_t done = 0;
+    for (; done < stream->flushes.size(); done++) {
+        const PendingFlush& flush = stream->flushes[done];
+        if (flush.deadline_ms > now) {
+            if (!flushed) break;
+            flushed = false;  // a flush event per flush asked
+        }
+        V2_1::Event event = {};
+        event.sensorHandle = flush.handle;
+        event.sensorType = SensorType::META_DATA;
+        event.u.meta.what = MetaDataEventType::META_DATA_FLUSH_COMPLETE;
+        // After the sensor's events, on the same path
+        const Sensor* sensor = FindSensor(flush.handle);
+        (sensor && (sensor->info.flags & kWakeUp) ? out->wakeup : out->normal).push_back(event);
+    }
+    stream->flushes.erase(stream->flushes.begin(), stream->flushes.begin() + done);
+}
+
+// How long the loop may wait before a flush's time is up; -1 for no limit
+int SensorsSubHal::FlushTimeoutLocked() const {
+    int64_t now = MonotonicMs();
+    int64_t timeout = -1;
+    for (const auto& stream : streams_) {
+        for (const PendingFlush& flush : stream->flushes) {
+            int64_t left = std::max<int64_t>(flush.deadline_ms - now, 0);
+            if (timeout < 0 || left < timeout) timeout = left;
+        }
+    }
+    return static_cast<int>(timeout);
 }
 
 void SensorsSubHal::HandleEventLocked(Stream* stream, const SscEvent& event, Events* out) {
@@ -817,7 +1045,9 @@ void SensorsSubHal::HandleEventLocked(Stream* stream, const SscEvent& event, Eve
 
     switch (event.msg_id) {
         case kMsgAttributesEvent:
+            return;
         case kMsgFlushEvent:
+            CompleteFlushesLocked(stream, true, out);
             return;
         case kMsgErrorEvent:
             ALOGW("%s: error from the sensor core: %s", stream->info.data_type.c_str(),
@@ -838,7 +1068,7 @@ void SensorsSubHal::HandleEventLocked(Stream* stream, const SscEvent& event, Eve
     }
 
     for (Sensor* sensor : stream->sensors)
-        if (sensor->enabled) MakeEventLocked(sensor, event, sample_, out);
+        if (sensor->enabled || sensor->direct_reports) MakeEventLocked(sensor, event, sample_, out);
 }
 
 namespace {
@@ -942,6 +1172,13 @@ void SensorsSubHal::MakeEventLocked(Sensor* sensor, const SscEvent& event, const
             break;
     }
 
+    if (sensor->direct_reports) WriteDirectLocked(sensor, e);
+    if (!sensor->enabled) return;
+
+    // A gesture's state as it starts isn't one: it would wake the tablet
+    // as soon as the screen turned off
+    if (IsOneShot(*sensor) && e.timestamp < sensor->activated_ns + kGestureSettleNs) return;
+
     if (IsOnChange(*sensor)) {
         std::array<float, 16> current;
         for (size_t i = 0; i < current.size(); i++) current[i] = e.u.data[i];
@@ -959,6 +1196,31 @@ void SensorsSubHal::MakeEventLocked(Sensor* sensor, const SscEvent& event, const
         // Fired: a one-shot sensor deactivates itself
         sensor->enabled = false;
         UpdateStreamLocked(sensor->stream);
+    }
+}
+
+// Writes the event into the channels that report the sensor, no faster than
+// their rate levels: a stream others ask more of is thinned out
+void SensorsSubHal::WriteDirectLocked(Sensor* sensor, const V2_1::Event& e) {
+    for (auto& channel : channels_) {
+        auto it = channel->reports.find(sensor->info.sensorHandle);
+        if (it == channel->reports.end() || channel->slots == 0) continue;
+        DirectChannel::Report& report = it->second;
+        int64_t period_ns = static_cast<int64_t>(1e9f / kDirectRates[report.level]);
+        if (report.last_ns && e.timestamp - report.last_ns < period_ns * 9 / 10) continue;
+        report.last_ns = e.timestamp;
+
+        // The event, then its counter, which tells the reader it's there
+        auto* slot = static_cast<DirectEvent*>(channel->base) + channel->next;
+        channel->next = (channel->next + 1) % channel->slots;
+        if (++channel->counter == 0) channel->counter = 1;
+        slot->version = sizeof(DirectEvent);
+        slot->sensor = sensor->info.sensorHandle;
+        slot->type = static_cast<int32_t>(sensor->info.type);
+        slot->timestamp = e.timestamp;
+        memcpy(slot->data, &e.u, sizeof(slot->data));
+        slot->flags = 0;
+        __atomic_store_n(&slot->counter, channel->counter, __ATOMIC_RELEASE);
     }
 }
 

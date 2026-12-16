@@ -17,6 +17,7 @@
 #pragma once
 
 #include <array>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -57,6 +58,13 @@ enum class Kind {
 struct Mapping;
 struct Sensor;
 
+// A flush asked for: completed once the sensor core's flush event comes,
+// or at the deadline (MonotonicMs; 0: as soon as the loop gets to it)
+struct PendingFlush {
+    int32_t handle = 0;
+    int64_t deadline_ms = 0;
+};
+
 // A sensor of the sensor core, and its stream (a QMI client of its own)
 struct Stream {
     SscSensorInfo info;
@@ -67,6 +75,10 @@ struct Stream {
     std::unique_ptr<SscClient> client;
     bool active = false;
     float rate = 0;
+    uint32_t batch_us = 0;
+    // The sensor core refused its request with a batch period: none since
+    bool no_batching = false;
+    std::vector<PendingFlush> flushes;
     // Its requests the sensor core refused since its last event
     int refusals = 0;
     // A calibration's latest bias and accuracy
@@ -82,9 +94,15 @@ struct Sensor {
     Stream* stream = nullptr;
     Stream* calibration = nullptr;
     bool enabled = false;
+    int64_t activated_ns = 0;
     float rate = 0;
     float min_rate = 0;
     float max_rate = 0;
+    int64_t latency_ns = 0;  // the most its events may be held, batched
+    // Direct report: its highest rate level (0: none), and the channels
+    // reporting it
+    int direct_level_max = 0;
+    int direct_reports = 0;
     // The last event posted, for sensors that report changes only
     bool has_last = false;
     std::array<float, 16> last = {};
@@ -92,6 +110,25 @@ struct Sensor {
     uint64_t steps_base = 0;
     uint64_t steps = 0;
     uint64_t events = 0;
+};
+
+// A direct channel: shared memory the HAL writes sensors' events into, as
+// sensors_event_t, for apps that read them themselves
+struct DirectChannel {
+    struct Report {
+        int level = 0;
+        int64_t last_ns = 0;  // the last event written's time
+    };
+
+    ~DirectChannel();
+
+    int32_t handle = 0;
+    void* base = nullptr;
+    size_t size = 0;
+    size_t slots = 0;  // the events it holds
+    size_t next = 0;   // the slot written next
+    uint32_t counter = 0;
+    std::map<int32_t, Report> reports;  // by sensor handle
 };
 
 class SensorsSubHal : public V2_1::implementation::ISensorsSubHal {
@@ -134,6 +171,12 @@ class SensorsSubHal : public V2_1::implementation::ISensorsSubHal {
     void HandleEventLocked(Stream* stream, const SscEvent& event, Events* out);
     void MakeEventLocked(Sensor* sensor, const SscEvent& event, const SscSample& sample,
                          Events* out);
+    void CompleteFlushesLocked(Stream* stream, bool flushed, Events* out);
+    int FlushTimeoutLocked() const;
+    DirectChannel* FindChannel(int32_t handle);
+    float DirectRateLocked(const Sensor* sensor) const;
+    void StopDirectLocked(DirectChannel* channel, int32_t sensor_handle);
+    void WriteDirectLocked(Sensor* sensor, const V2_1::Event& event);
     void Post(Events* events);
 
     std::mutex mutex_;
@@ -148,6 +191,8 @@ class SensorsSubHal : public V2_1::implementation::ISensorsSubHal {
     int64_t rediscover_until_ = 0;
     std::vector<std::unique_ptr<Stream>> streams_;
     std::vector<std::unique_ptr<Sensor>> sensors_;
+    std::vector<std::unique_ptr<DirectChannel>> channels_;
+    int32_t next_channel_ = 1;
     SscSample sample_;  // each event's, on the loop's thread
     int wake_fd_ = -1;
     bool stopping_ = false;
