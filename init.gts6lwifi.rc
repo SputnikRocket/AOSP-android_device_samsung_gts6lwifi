@@ -98,6 +98,20 @@ on property:sys.boot_completed=1
 
 # minigbm without UBWC compression, for every graphics buffer, to compare
 # (device.mk). Persistent properties load before the graphics HALs start.
+# The user's colour mode, as the framework hands it to SurfaceFlinger
+# (Natural and Boosted: managed, 0; Saturated: unmanaged, 1; Adaptive:
+# enhanced, 2), as the panel's: the stock calibration's sRGB, or the
+# panel's native wide gamut (Samsung's Vivid). Boosted's extra saturation
+# is SurfaceFlinger's colour matrix.
+on property:persist.sys.sf.native_mode=0
+    write /sys/bus/mipi-dsi/devices/ae94000.dsi.0/screen_mode srgb
+
+on property:persist.sys.sf.native_mode=1
+    write /sys/bus/mipi-dsi/devices/ae94000.dsi.0/screen_mode auto
+
+on property:persist.sys.sf.native_mode=2
+    write /sys/bus/mipi-dsi/devices/ae94000.dsi.0/screen_mode auto
+
 on property:persist.vendor.gts6lwifi.ubwc=0
     setprop vendor.minigbm.debug nocompression
 

@@ -79,4 +79,14 @@
          tablet: it does not host desktops -->
     <bool name="config_isDesktopModeSupported">true</bool>
     <bool name="config_canInternalDisplayHostDesktops">false</bool>
+
+    <!-- Colour modes (Settings, Display, Colors): Natural, the stock
+         calibration's sRGB; Boosted, the same, a little more saturated;
+         Saturated, the panel's native wide gamut, as stock's Vivid. The
+         panel takes the mode from init (init.gts6lwifi.rc) -->
+    <integer-array name="config_availableColorModes">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+    </integer-array>
 </resources>

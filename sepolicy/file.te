@@ -59,3 +59,7 @@ type proc_gts6lwifi_printk, proc_type, fs_type;
 # The charger's controls the health HAL sets: whether it may charge (the
 # charge limit), and its float voltage (the ageing compensation)
 type sysfs_gts6lwifi_charger_control, sysfs_type, fs_type;
+
+# The panel's colour mode, which init sets for the user's colour mode
+# (init.gts6lwifi.rc)
+type sysfs_gts6lwifi_screen_mode, sysfs_type, fs_type;
