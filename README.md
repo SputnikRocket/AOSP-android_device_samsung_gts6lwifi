@@ -20,21 +20,21 @@ and the kernel tree has its own.
 
 | Area | State | Notes |
 | --- | --- | --- |
-| Storage (UFS, microSD) | Works. The microSD card is adoptable, encrypted as `/data` is (AES-256-XTS and AES-256-CTS, v2 policies). `/data` needs the features Android formats it with (project quotas, extended attributes, case folding, compression): see [Installing](#installing) | [storage](bringup-notes/storage.md) |
-| USB (adb, MTP) and USB-C | Device and host (OTG, USB DACs), USB 3, charging, DisplayPort out with the plug one way (the other way is to be tested), through AOSP's USB HAL over the kernel's Type-C port. A display on USB-C mirrors the tablet, or is a desktop of its own (Settings, Connected devices, External display). Role swaps need a USB PD partner: with a PC, "USB controlled by" can't switch, as on stock | [USB-C and DisplayPort](bringup-notes/usb-c-and-displayport.md) |
-| Display (AMSA05RB06) | Works, through drm_hwcomposer, which also sets the brightness. Brightness is stock's: Samsung's 256 levels, stock's nits, default, thermal limits and automatic brightness curve, and the high brightness mode in bright light, up to 500 nits | [display](bringup-notes/display.md) |
+| Storage (UFS, microSD) | Works. `/data` is encrypted by the UFS controller's inline crypto engine (ICE), as on stock; the microSD card, adoptable, is encrypted in software as it has none (AES-256-XTS and AES-256-CTS, v2 policies). `/data` needs the features Android formats it with (project quotas, extended attributes, case folding, compression): see [Installing](#installing) | [storage](bringup-notes/storage.md) |
+| USB (adb, MTP) and USB-C | Device and host (OTG, USB DACs), USB 3, fast charging (see Battery), DisplayPort out on all four lanes with the plug one way (the other way is to be tested), and the display's speakers, through AOSP's USB HAL over the kernel's Type-C port. A display on USB-C mirrors the tablet, or is a desktop of its own (Settings, Connected devices, External display). Role swaps need a USB PD partner: with a PC, "USB controlled by" can't switch, as on stock | [USB-C and DisplayPort](bringup-notes/usb-c-and-displayport.md) |
+| Display (AMSA05RB06) | Works, through drm_hwcomposer, which also sets the brightness. Brightness is stock's: Samsung's 256 levels, stock's nits, default, thermal limits and automatic brightness curve, and the high brightness mode in bright light, up to 500 nits, or at full brightness with Settings, Display, Sunlight boost. Colour modes (Settings, Display, Colors): Natural and Boosted (sRGB) and Saturated (the panel's native gamut, stock's Vivid). Wide-gamut content shows in sRGB, and HDR video tone-mapped: drm_hwcomposer reports no other colour modes | [display](bringup-notes/display.md) |
 | GPU (Adreno 640) | Works: upstream Mesa's main branch, built with the tree. Occasional GPU hangs | [GPU](bringup-notes/gpu.md) |
-| Touchscreen | Works, double tap to wake included. After most boots it senses nothing until the screen has been off and on: under investigation in the kernel | [touchscreen](bringup-notes/touchscreen.md) |
-| Wi-Fi (WCN3998) | Station, hotspot (2.4 and 5 GHz) and Wi-Fi Direct, through wpa_supplicant and hostapd over nl80211, with AOSP's Wi-Fi HAL and this device's library for it. See [Known issues](#known-issues) | [Wi-Fi](bringup-notes/wifi.md) |
+| Touchscreen | Works, double tap to wake included, and stock's game mode (faster reports) while a game is in front. After most boots it senses nothing until the screen has been off and on: under investigation in the kernel | [touchscreen](bringup-notes/touchscreen.md) |
+| Wi-Fi (WCN3998) | Station (Passpoint included), hotspot (2.4 and 5 GHz, WPA3) and Wi-Fi Direct, through wpa_supplicant and hostapd over nl80211, with AOSP's Wi-Fi HAL and this device's library for it, which also keeps the tablet connected while it sleeps (wake on WLAN: for its own traffic, a disconnection or a magic packet). See [Known issues](#known-issues) | [Wi-Fi](bringup-notes/wifi.md) |
 | Bluetooth (WCN3998) | Works, A2DP included: the default Bluetooth HAL over the kernel's HCI user channel | [Bluetooth](bringup-notes/bluetooth.md) |
-| Speakers (four CS35L41) | Stereo on all four, following the screen's rotation, with stock's speaker protection, calibration, volume steps and Sound Booster tuning (see [Audio](#audio)) | [audio](bringup-notes/audio.md) |
+| Speakers (four CS35L41) | Stereo on all four, following the screen's rotation, with stock's speaker protection, calibration, volume steps and Sound Booster tuning, on a fast output for low-latency apps and a deep buffer one for media (see [Audio](#audio)). No compressed offload: it would skip the speakers' routing and tuning | [audio](bringup-notes/audio.md) |
 | Microphones (CS48L33) | Work: the main microphone for mono, both for stereo, with stock's routing, filter and gains | [audio](bringup-notes/audio.md) |
 | Video codecs (Venus) | The hardware decoders (H.264, HEVC, VP8, VP9) and encoders (H.264, VP8), through v4l2_codec2, with stock's limits; the encoders rank after the software ones. To be tested with the current kernel | [video codecs](bringup-notes/video-codecs.md) |
 | Cameras | Not yet: stock's ISP tuning is decoded for libcamera's software ISP; no camera HAL yet | [cameras](bringup-notes/cameras.md) |
-| Sensors | Accelerometer, gyroscope, magnetometer, light, and the sensor core's virtual sensors, through this device's sensors sub-HAL and hexagonrpcd | [sensors](bringup-notes/sensors.md) |
-| Battery | Level, temperature, health, charge left and charge cycles, through AOSP's health HAL with a cycle counter; stock's charge currents and temperature limits in the kernel | [battery and charging](bringup-notes/battery-and-charging.md) |
+| Sensors | Accelerometer, gyroscope, magnetometer, light, and the sensor core's virtual sensors, through this device's sensors sub-HAL and hexagonrpcd, with batching in the sensor core, direct channels for apps, and the lift gesture as Android's Lift to wake (off until turned on in Settings) | [sensors](bringup-notes/sensors.md) |
+| Battery | Level, temperature, health (the measured capacity's share of the design's), charge left and charge cycles, through AOSP's health HAL with a cycle counter; stock's charge currents, temperature limits and ageing compensation (a lower full voltage as the cycles add up). Fast charging as stock: Samsung AFC and Quick Charge 2.0 at 9 V, and a USB Type-C or Power Delivery charger's current, up to 15 W, less when the tablet or the charger is hot. Settings, Battery, Protect battery charges to 85%, as stock's battery protection | [battery and charging](bringup-notes/battery-and-charging.md) |
 | Suspend, Doze | Works: the tablet suspends with the screen off, and wakes on the power key, a double tap, or the charger's checks. Doze holds apps' background work to maintenance windows, as on stock | [power and thermal](bringup-notes/power-and-thermal.md) |
-| Temperatures, performance | Google's Pixel thermal HAL and power HAL (libperfmgr), configured for this tablet | [power and thermal](bringup-notes/power-and-thermal.md) |
+| Temperatures, performance | Google's Pixel thermal HAL and power HAL (libperfmgr), configured for this tablet: stock's touch, app launch, storage and game loading boosts, and sustained performance mode | [power and thermal](bringup-notes/power-and-thermal.md) |
 | Vibrator | This device's HAL, over the kernel's regulator-haptic: effects as pulses the coin motor can play | [vibrator](bringup-notes/vibrator.md) |
 | Keys and cover | Work; the cover puts the tablet to sleep and wakes it | [keys and cover](bringup-notes/keys-and-cover.md) |
 | KeyMint, Gatekeeper | Software implementations: the mainline kernel has no Qualcomm TEE (qseecom) driver | |
@@ -323,10 +323,22 @@ that module in place of AOSP's primary one, installed in `/vendor`: it runs
 in place of the core service of AOSP's audio APEX, which provides the
 effects. The Bluetooth and remote submix modules are AOSP's.
 
-The sound card plays and records in periods of 20 ms, two of them, and
-AudioFlinger mixes (and reads) a period at a time
-([`SoundCard.h`](audio/SoundCard.h)): one wakeup per period, 50 a second,
-while a stream runs.
+The speakers have two outputs, each one of the ADSP's streams, which it mixes
+into the speakers' TDM port ([`SoundCard.h`](audio/SoundCard.h)): the
+primary output, with three 5 ms periods, where AudioFlinger's fast mixer plays
+the tracks apps ask low latency for (about 31 ms with the tuning's lookahead,
+before the ADSP's share), and a deep buffer output for media, with two 20 ms
+periods, which wakes the processor 50 times a second rather than 200. The
+microphones are recorded in 20 ms periods too. AudioFlinger mixes (and reads)
+a period at a time. Android's low-latency audio feature isn't declared until
+the round trip is measured on the tablet.
+
+A display on the USB-C port plays through its own output
+([`StreamOutDisplayPort.cpp`](audio/StreamOutDisplayPort.cpp)), stereo as
+Android mixes it, to the ADSP's DisplayPort port. Android connects it as its
+line out while the display has audio: the kernel's DisplayPort controller
+reports the display's speakers as a jack, and Android takes wired audio
+from input switches here (`config_useDevInputEventForAudioJack`).
 
 Samsung names the amplifiers for the portrait tablet, front (bottom) and
 rear, left and right; turned to the landscape screen, FL is at the bottom
@@ -353,9 +365,9 @@ The HAL gives the amplifiers stock's other settings too, from its mixer
 paths: 0 dB of digital volume (`Digital PCM Volume` 817), a 0.5 ms ramp on
 volume changes (`PCM Soft Ramp`), and the brownout protection (`VPBR`
 controls), which turns their volume down while their supply is below
-2.687 V. The ADSP's route from Android's stream to the speakers' TDM port is
-the HAL's too (`SEC_TDM_RX_0 Audio Mixer MultiMedia1`), set before each
-stream.
+2.687 V. The ADSP's routes from Android's streams to the speakers' TDM port
+are the HAL's too (`SEC_TDM_RX_0 Audio Mixer MultiMedia1`, and `MultiMedia4`
+for the deep buffer), set before each stream.
 
 Media on the speakers has stock's volume steps
 ([`audio_policy_volumes.xml`](audio/audio_policy_volumes.xml)), from
@@ -422,9 +434,15 @@ system image can replace `system`:
   and the kernel modules;
 * the init scripts, the fstab, ueventd's rules and the SELinux policy
   (Treble compliant: no `coredomain`, no labels on system files);
-* the framework's and the Wi-Fi service's settings, as runtime resource
-  overlays on `/vendor/overlay`, and the properties (display density,
-  graphics, Wi-Fi interfaces, Bluetooth profiles) in `vendor/build.prop`.
+* the framework's, the settings' defaults and the Wi-Fi service's settings,
+  as runtime resource overlays on `/vendor/overlay`, and the properties
+  (display density, graphics, Wi-Fi interfaces, Bluetooth profiles) in
+  `vendor/build.prop`.
+
+One part is on `system_ext`: the tablet's settings app
+([`settings`](settings)), for Settings' Sunlight boost and Protect battery
+switches, which sets a system property and calls the health HAL as a system
+app. Under a GSI it is absent, and both stay off.
 
 A GSI has not been tried on the tablet yet. It has to fit the 6.1 GiB
 `system` partition and be written raw, as `system.img` above.
@@ -449,9 +467,14 @@ depended on, and the AIDL HALs that replace them here.
   out 165, where hostapd can't set up a 40 MHz channel. wpa_supplicant's
   driver command library ([`wifi/wpa_supplicant_8_lib`](wifi/wpa_supplicant_8_lib))
   passes Android's country on to the driver.
-* **External displays** use two DisplayPort lanes, so a display whose
-  native mode needs four gets a smaller mode, which Android may stretch to
-  correct for non-square pixels.
+* **External displays**: all four DisplayPort lanes are untested. With an
+  adapter or dock that also carries USB 3, the display gets two lanes, and
+  one whose native mode needs four gets a smaller mode, which Android may
+  stretch to correct for non-square pixels.
+* **Untested on the tablet** so far: fast charging, the charge limit, the
+  ageing compensation, heat throttling of the charging, wake on WLAN,
+  sensor batching and direct channels, Lift to wake, the colour modes,
+  Sunlight boost, the display's speakers and the fast audio output.
 * **Bluetooth** can't wake the tablet from suspend.
 * No cameras, S Pen, fingerprint sensor or GNSS yet.
 
