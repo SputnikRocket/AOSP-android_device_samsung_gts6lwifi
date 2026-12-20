@@ -26,7 +26,10 @@
     <modules>
         <!-- The speakers play stereo, mapped onto all four by the screen's
              rotation. The two microphones record mono (the main one) or
-             stereo. The tablet has no headphone jack. -->
+             stereo. The tablet has no headphone jack: its line out is an
+             external display's speakers, over DisplayPort on the USB-C
+             port, which Android connects from the DisplayPort controller's
+             jack while the display has audio. -->
         <module name="primary" halVersion="3.0">
             <attachedDevices>
                 <item>Speaker</item>
@@ -35,6 +38,10 @@
             <defaultOutputDevice>Speaker</defaultOutputDevice>
             <mixPorts>
                 <mixPort name="primary output" role="source" flags="AUDIO_OUTPUT_FLAG_PRIMARY">
+                    <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+                             samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+                </mixPort>
+                <mixPort name="display port output" role="source">
                     <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
                              samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
                 </mixPort>
@@ -47,6 +54,10 @@
             <devicePorts>
                 <devicePort tagName="Speaker" type="AUDIO_DEVICE_OUT_SPEAKER" role="sink">
                 </devicePort>
+                <devicePort tagName="Line Out" type="AUDIO_DEVICE_OUT_LINE" role="sink">
+                    <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+                             samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+                </devicePort>
                 <devicePort tagName="Built-In Mic" type="AUDIO_DEVICE_IN_BUILTIN_MIC" role="source">
                     <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
                              samplingRates="48000"
@@ -55,6 +66,7 @@
             </devicePorts>
             <routes>
                 <route type="mix" sink="Speaker" sources="primary output"/>
+                <route type="mix" sink="Line Out" sources="display port output"/>
                 <route type="mix" sink="primary input" sources="Built-In Mic"/>
             </routes>
         </module>

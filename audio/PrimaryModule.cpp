@@ -20,10 +20,12 @@
 
 #include <algorithm>
 
+#include <aidl/android/media/audio/common/AudioOutputFlags.h>
 #include <android-base/logging.h>
 
 #include "SoundCard.h"
 #include "StreamInMics.h"
+#include "StreamOutDisplayPort.h"
 
 using aidl::android::hardware::audio::common::SinkMetadata;
 using aidl::android::hardware::audio::common::SourceMetadata;
@@ -31,6 +33,7 @@ using aidl::android::media::audio::common::AudioFormatDescription;
 using aidl::android::media::audio::common::AudioFormatType;
 using aidl::android::media::audio::common::AudioIoFlags;
 using aidl::android::media::audio::common::AudioOffloadInfo;
+using aidl::android::media::audio::common::AudioOutputFlags;
 using aidl::android::media::audio::common::AudioPortConfig;
 using aidl::android::media::audio::common::MicrophoneInfo;
 
@@ -67,6 +70,16 @@ ndk::ScopedAStatus PrimaryModule::createOutputStream(
         LOG(ERROR) << __func__ << ": MMAP streams are not supported";
         return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
     }
+    // The primary output plays the speakers; the other, an external
+    // display's (audio_policy_configuration.xml)
+    const AudioIoFlags flags = context.getFlags();
+    const bool primary = flags.getTag() == AudioIoFlags::Tag::output &&
+                         (flags.get<AudioIoFlags::Tag::output>() &
+                          (1 << static_cast<int32_t>(AudioOutputFlags::PRIMARY))) != 0;
+    if (!primary) {
+        return createStreamInstance<StreamOutDisplayPort>(result, std::move(context),
+                                                          sourceMetadata, offloadInfo);
+    }
     return createStreamInstance<StreamOutSpeakers>(result, std::move(context), sourceMetadata,
                                                    offloadInfo, mRotation, mAmps);
 }
@@ -75,7 +88,9 @@ ndk::ScopedAStatus PrimaryModule::createOutputStream(
 int32_t PrimaryModule::getNominalLatencyMs(const AudioPortConfig& portConfig) {
     const int32_t rate = portConfig.sampleRate.has_value() ? portConfig.sampleRate->value : 48000;
     int32_t frames = static_cast<int32_t>(kPeriodFrames * kPeriodCount);
-    if (portConfig.flags.has_value() && portConfig.flags->getTag() == AudioIoFlags::Tag::output) {
+    if (portConfig.flags.has_value() && portConfig.flags->getTag() == AudioIoFlags::Tag::output &&
+        (portConfig.flags->get<AudioIoFlags::Tag::output>() &
+         (1 << static_cast<int32_t>(AudioOutputFlags::PRIMARY))) != 0) {
         frames += static_cast<int32_t>(SpeakerTuner::kLatencyFrames);
     }
     return frames * 1000 / std::max(rate, 1);

@@ -80,6 +80,7 @@ cc_binary {
         "SpeakerRouting.cpp",
         "SpeakerTuning.cpp",
         "StreamInMics.cpp",
+        "StreamOutDisplayPort.cpp",
         "StreamOutSpeakers.cpp",
         "main.cpp",
     ],
