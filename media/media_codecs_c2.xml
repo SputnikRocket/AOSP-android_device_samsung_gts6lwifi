@@ -86,13 +86,8 @@
             <Limit name="performance-point-1280x720" value="480" />
         </MediaCodec>
     </Decoders>
-    <!-- The encoders after the software ones (rank 0x200): they convert RGB
-         input, as SurfaceFlinger gives screen recordings, on the CPU, but
-         ask for input buffers without CPU access, which minigbm then won't
-         lock, and screen recordings come out empty. Apps can still ask
-         for them by name. -->
     <Encoders>
-        <MediaCodec name="c2.v4l2.avc.encoder" type="video/avc" rank="768">
+        <MediaCodec name="c2.v4l2.avc.encoder" type="video/avc">
             <Limit name="size" min="96x96" max="4096x2304" />
             <Limit name="alignment" value="2x2" />
             <Limit name="block-size" value="16x16" />
@@ -107,7 +102,7 @@
             <Limit name="performance-point-1920x1080" value="240" />
             <Limit name="performance-point-1280x720" value="480" />
         </MediaCodec>
-        <MediaCodec name="c2.v4l2.vp8.encoder" type="video/x-vnd.on2.vp8" rank="768">
+        <MediaCodec name="c2.v4l2.vp8.encoder" type="video/x-vnd.on2.vp8">
             <Limit name="size" min="96x96" max="4096x2304" />
             <Limit name="alignment" value="2x2" />
             <Limit name="block-size" value="16x16" />
