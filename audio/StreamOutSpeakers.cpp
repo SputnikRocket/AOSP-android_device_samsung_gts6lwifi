@@ -15,10 +15,10 @@
  */
 
 /*
- * The four speakers, as one stream. The sound card (the ADSP's first playback
- * stream, routed to the secondary TDM interface) has a channel for each: each
- * amplifier plays one TDM slot, in the order of the device tree's sound card
- * (FL, FR, RL, RR). Android plays stereo: this maps it onto the speakers by
+ * The four speakers, as one stream. The sound card (one of the ADSP's playback
+ * streams, routed to the secondary TDM interface: SoundCard.h) has a channel
+ * for each: each amplifier plays one TDM slot, in the order of the device
+ * tree's sound card (FL, FR, RL, RR). Android plays stereo: this maps it onto the speakers by
  * the screen's rotation (SpeakerRouting.cpp), then applies the speakers'
  * tuning for the volume (SpeakerDsp.cpp).
  */
@@ -53,9 +53,7 @@ namespace {
 // for comparison
 constexpr char kTuningProperty[] = "vendor.audio.speaker_tuning";
 
-// The sound card's first PCM: the ADSP's MultiMedia1 stream
 constexpr unsigned int kCard = 0;
-constexpr unsigned int kDevice = 0;
 
 Rotation toRotation(ScreenRotation rotation) {
     switch (rotation) {
@@ -82,10 +80,12 @@ bool isStereoPcm16(const StreamContext& context) {
 
 StreamOutSpeakers::StreamOutSpeakers(StreamContext&& context, const SourceMetadata& sourceMetadata,
                                      const std::optional<AudioOffloadInfo>& offloadInfo,
+                                     const SpeakerPcm& pcm,
                                      std::shared_ptr<const RotationState> rotation,
                                      std::shared_ptr<SpeakerAmps> amps)
     : StreamOut(std::move(context), offloadInfo),
       StreamCommonImpl(&mContextInstance, sourceMetadata),
+      mPcmConfig(pcm),
       mRotation(std::move(rotation)),
       mAmps(std::move(amps)),
       mSampleRate(getContext().getSampleRate()),
@@ -170,17 +170,17 @@ void StreamOutSpeakers::updateVolumeStep(const SourceMetadata& sourceMetadata) {
     config.channels = kSpeakerCount;
     config.rate = mSampleRate;
     config.format = PCM_FORMAT_S16_LE;
-    config.period_size = kPeriodFrames;
-    config.period_count = kPeriodCount;
-    config.start_threshold = kPeriodFrames * kPeriodCount / 2;
-    config.stop_threshold = kPeriodFrames * kPeriodCount;
+    config.period_size = mPcmConfig.periodFrames;
+    config.period_count = mPcmConfig.periodCount;
+    config.start_threshold = mPcmConfig.startFrames;
+    config.stop_threshold = mPcmConfig.periodFrames * mPcmConfig.periodCount;
 
-    mAmps->route();
-    mPcm = pcm_open(kCard, kDevice, PCM_OUT | PCM_MONOTONIC, &config);
+    mAmps->route(mPcmConfig.routeControl);
+    mPcm = pcm_open(kCard, mPcmConfig.device, PCM_OUT | PCM_MONOTONIC, &config);
     if (!pcm_is_ready(mPcm)) {
         // Keep Android's playback going, and say why there is no sound
         LOG(ERROR) << __func__ << ": cannot open the speakers (card " << kCard << ", device "
-                   << kDevice << "): " << pcm_get_error(mPcm);
+                   << mPcmConfig.device << "): " << pcm_get_error(mPcm);
         pcm_close(mPcm);
         mPcm = nullptr;
         mDiscard = true;

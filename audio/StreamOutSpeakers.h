@@ -24,6 +24,7 @@
 
 #include <aidl/android/hardware/audio/core/IModule.h>
 
+#include "SoundCard.h"
 #include "SpeakerAmps.h"
 #include "SpeakerDsp.h"
 #include "SpeakerRouting.h"
@@ -49,7 +50,8 @@ class StreamOutSpeakers final : public StreamOut, public StreamCommonImpl {
             StreamContext&& context,
             const ::aidl::android::hardware::audio::common::SourceMetadata& sourceMetadata,
             const std::optional<::aidl::android::media::audio::common::AudioOffloadInfo>& offloadInfo,
-            std::shared_ptr<const RotationState> rotation, std::shared_ptr<SpeakerAmps> amps);
+            const SpeakerPcm& pcm, std::shared_ptr<const RotationState> rotation,
+            std::shared_ptr<SpeakerAmps> amps);
     ~StreamOutSpeakers();
 
     // DriverInterface, on the stream's worker thread
@@ -75,6 +77,7 @@ class StreamOutSpeakers final : public StreamOut, public StreamCommonImpl {
     Routing currentRouting() const;
     size_t tuningLatencyFrames() const { return mTuningEnabled ? SpeakerTuner::kLatencyFrames : 0; }
 
+    const SpeakerPcm mPcmConfig;
     const std::shared_ptr<const RotationState> mRotation;
     const std::shared_ptr<SpeakerAmps> mAmps;
     const int mSampleRate;

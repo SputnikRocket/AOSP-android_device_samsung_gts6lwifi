@@ -56,7 +56,7 @@ class SpeakerAmps {
 
     // Before a stream opens the speakers' PCM: the route to the speakers,
     // through the DSPs once they run the protection
-    void route();
+    void route(const char* routeControl);
 
     // Once the stream's PCM is prepared, which runs the DSPs: their
     // calibration, as stock writes it each time they start

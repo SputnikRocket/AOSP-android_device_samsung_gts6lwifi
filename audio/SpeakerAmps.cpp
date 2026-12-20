@@ -33,9 +33,6 @@ namespace {
 
 constexpr unsigned int kCard = 0;
 
-// The ADSP's route from the playback stream to the speakers' TDM port
-constexpr char kRouteControl[] = "SEC_TDM_RX_0 Audio Mixer MultiMedia1";
-
 // Each amplifier's controls are prefixed with its name, as the device tree
 // names them (sound-name-prefix). Samsung's calibration files are suffixed
 // by the amplifier's I2C address: 0x40 (RR) "_r", 0x41 (RL) none, 0x42 (FR)
@@ -272,11 +269,12 @@ void SpeakerAmps::loadProtection() {
     LOG(INFO) << "speaker protection loaded";
 }
 
-void SpeakerAmps::route() {
+void SpeakerAmps::route(const char* routeControl) {
     std::lock_guard<std::mutex> lock(mLock);
     if (mMixer == nullptr) return;
 
-    setValue(mMixer, kRouteControl, 1);
+    // The ADSP's route from the stream's PCM to the speakers' TDM port
+    setValue(mMixer, routeControl, 1);
 
     if (!mLoaded || mThroughDsp) return;
 

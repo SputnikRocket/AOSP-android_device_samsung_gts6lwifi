@@ -25,7 +25,9 @@
 
     <modules>
         <!-- The speakers play stereo, mapped onto all four by the screen's
-             rotation. The two microphones record mono (the main one) or
+             rotation, from two outputs: the primary one, with 5 ms periods,
+             where AudioFlinger's fast mixer plays low-latency tracks, and
+             a deep buffer one for media, which wakes the processor less. The two microphones record mono (the main one) or
              stereo. The tablet has no headphone jack: its line out is an
              external display's speakers, over DisplayPort on the USB-C
              port, which Android connects from the DisplayPort controller's
@@ -37,7 +39,13 @@
             </attachedDevices>
             <defaultOutputDevice>Speaker</defaultOutputDevice>
             <mixPorts>
-                <mixPort name="primary output" role="source" flags="AUDIO_OUTPUT_FLAG_PRIMARY">
+                <mixPort name="primary output" role="source"
+                         flags="AUDIO_OUTPUT_FLAG_PRIMARY AUDIO_OUTPUT_FLAG_FAST">
+                    <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+                             samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+                </mixPort>
+                <mixPort name="deep buffer output" role="source"
+                         flags="AUDIO_OUTPUT_FLAG_DEEP_BUFFER">
                     <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
                              samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
                 </mixPort>
@@ -65,7 +73,7 @@
                 </devicePort>
             </devicePorts>
             <routes>
-                <route type="mix" sink="Speaker" sources="primary output"/>
+                <route type="mix" sink="Speaker" sources="primary output deep buffer output"/>
                 <route type="mix" sink="Line Out" sources="display port output"/>
                 <route type="mix" sink="primary input" sources="Built-In Mic"/>
             </routes>

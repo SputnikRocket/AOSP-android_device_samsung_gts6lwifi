@@ -39,6 +39,29 @@ using aidl::android::media::audio::common::MicrophoneInfo;
 
 namespace aidl::android::hardware::audio::core::gts6lwifi {
 
+namespace {
+
+bool hasOutputFlag(const AudioIoFlags& flags, AudioOutputFlags flag) {
+    return flags.getTag() == AudioIoFlags::Tag::output &&
+           (flags.get<AudioIoFlags::Tag::output>() & (1 << static_cast<int32_t>(flag))) != 0;
+}
+
+// The speakers' PCM for an output's flags; null for the display's
+const SpeakerPcm* speakerPcmFor(const AudioIoFlags& flags) {
+    if (hasOutputFlag(flags, AudioOutputFlags::PRIMARY)) return &kSpeakerPcmFast;
+    if (hasOutputFlag(flags, AudioOutputFlags::DEEP_BUFFER)) return &kSpeakerPcmDeep;
+    return nullptr;
+}
+
+// A speakers' output's: its buffer, and the tuning's delay
+int32_t speakerLatencyMs(const SpeakerPcm& pcm, int32_t rate) {
+    const auto frames = pcm.periodFrames * pcm.periodCount +
+                        static_cast<unsigned int>(SpeakerTuner::kLatencyFrames);
+    return static_cast<int32_t>(frames * 1000 / static_cast<unsigned int>(std::max(rate, 1)));
+}
+
+}  // namespace
+
 PrimaryModule::PrimaryModule(std::unique_ptr<Configuration>&& config)
     : Module(Type::DEFAULT, std::move(config)),
       mRotation(std::make_shared<RotationState>(ScreenRotation::DEG_0)),
@@ -70,43 +93,43 @@ ndk::ScopedAStatus PrimaryModule::createOutputStream(
         LOG(ERROR) << __func__ << ": MMAP streams are not supported";
         return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
     }
-    // The primary output plays the speakers; the other, an external
-    // display's (audio_policy_configuration.xml)
-    const AudioIoFlags flags = context.getFlags();
-    const bool primary = flags.getTag() == AudioIoFlags::Tag::output &&
-                         (flags.get<AudioIoFlags::Tag::output>() &
-                          (1 << static_cast<int32_t>(AudioOutputFlags::PRIMARY))) != 0;
-    if (!primary) {
+    // The primary and deep buffer outputs play the speakers; the other, an
+    // external display's (audio_policy_configuration.xml)
+    const SpeakerPcm* pcm = speakerPcmFor(context.getFlags());
+    if (pcm == nullptr) {
         return createStreamInstance<StreamOutDisplayPort>(result, std::move(context),
                                                           sourceMetadata, offloadInfo);
     }
     return createStreamInstance<StreamOutSpeakers>(result, std::move(context), sourceMetadata,
-                                                   offloadInfo, mRotation, mAmps);
+                                                   offloadInfo, *pcm, mRotation, mAmps);
 }
 
 // The sound card's buffer, and the speakers' tuning's delay
 int32_t PrimaryModule::getNominalLatencyMs(const AudioPortConfig& portConfig) {
     const int32_t rate = portConfig.sampleRate.has_value() ? portConfig.sampleRate->value : 48000;
-    int32_t frames = static_cast<int32_t>(kPeriodFrames * kPeriodCount);
-    if (portConfig.flags.has_value() && portConfig.flags->getTag() == AudioIoFlags::Tag::output &&
-        (portConfig.flags->get<AudioIoFlags::Tag::output>() &
-         (1 << static_cast<int32_t>(AudioOutputFlags::PRIMARY))) != 0) {
-        frames += static_cast<int32_t>(SpeakerTuner::kLatencyFrames);
-    }
-    return frames * 1000 / std::max(rate, 1);
+    const SpeakerPcm* pcm =
+            portConfig.flags.has_value() ? speakerPcmFor(*portConfig.flags) : nullptr;
+    return pcm != nullptr ? speakerLatencyMs(*pcm, rate)
+                          : static_cast<int32_t>(kPeriodFrames * kPeriodCount * 1000 /
+                                                 static_cast<unsigned int>(std::max(rate, 1)));
 }
 
 // AudioFlinger's buffer: a period of the sound card's, so that its mixer
-// writes, and its record thread reads, a period at a time. AOSP's default
-// rounds the nominal latency up to a power of two: here more than the sound
-// card's whole buffer, so that each write would wait out every period.
+// writes, and its record thread reads, a period at a time: 5 ms for the
+// primary output, where its fast mixer runs. AOSP's default rounds the
+// nominal latency up to a power of two: here more than the sound card's
+// whole buffer, so that each write would wait out every period. Only the
+// latency tells the outputs apart here: the primary output's is its own.
 ndk::ScopedAStatus PrimaryModule::calculateBufferSizeFrames(const AudioFormatDescription& format,
                                                             int32_t latencyMs, int32_t sampleRateHz,
                                                             int32_t* bufferSizeFrames) {
     if (format.type != AudioFormatType::PCM) {
         return Module::calculateBufferSizeFrames(format, latencyMs, sampleRateHz, bufferSizeFrames);
     }
-    *bufferSizeFrames = kPeriodFrames;
+    *bufferSizeFrames =
+            static_cast<int32_t>(latencyMs == speakerLatencyMs(kSpeakerPcmFast, sampleRateHz)
+                                         ? kSpeakerPcmFast.periodFrames
+                                         : kPeriodFrames);
     return ndk::ScopedAStatus::ok();
 }
 

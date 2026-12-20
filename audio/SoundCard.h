@@ -26,4 +26,33 @@ namespace aidl::android::hardware::audio::core::gts6lwifi {
 inline constexpr unsigned int kPeriodFrames = 960;
 inline constexpr unsigned int kPeriodCount = 2;
 
+// The speakers' two playback streams, two of the ADSP's, which it mixes into
+// the speakers' TDM port: the primary output's, with 5 ms periods, for the
+// low-latency tracks AudioFlinger's fast mixer plays; and the deep buffer
+// output's, with the periods above, for media, which wakes the processor
+// less. Three periods for the first: its worker thread isn't real time.
+struct SpeakerPcm {
+    unsigned int device;       // the sound card's PCM
+    const char* routeControl;  // the ADSP's route from it to the speakers
+    unsigned int periodFrames;
+    unsigned int periodCount;
+    unsigned int startFrames;  // written before it plays
+};
+
+inline constexpr SpeakerPcm kSpeakerPcmFast = {
+        .device = 0,
+        .routeControl = "SEC_TDM_RX_0 Audio Mixer MultiMedia1",
+        .periodFrames = 240,
+        .periodCount = 3,
+        .startFrames = 240,
+};
+
+inline constexpr SpeakerPcm kSpeakerPcmDeep = {
+        .device = 3,
+        .routeControl = "SEC_TDM_RX_0 Audio Mixer MultiMedia4",
+        .periodFrames = kPeriodFrames,
+        .periodCount = kPeriodCount,
+        .startFrames = kPeriodFrames * kPeriodCount / 2,
+};
+
 }  // namespace aidl::android::hardware::audio::core::gts6lwifi
