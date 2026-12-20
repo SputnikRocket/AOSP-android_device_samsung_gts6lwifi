@@ -114,22 +114,21 @@ int32_t PrimaryModule::getNominalLatencyMs(const AudioPortConfig& portConfig) {
                                                  static_cast<unsigned int>(std::max(rate, 1)));
 }
 
-// AudioFlinger's buffer: a period of the sound card's, so that its mixer
+// AudioFlinger's buffer: a period of the output's PCM, so that its mixer
 // writes, and its record thread reads, a period at a time: 5 ms for the
 // primary output, where its fast mixer runs. AOSP's default rounds the
 // nominal latency up to a power of two: here more than the sound card's
-// whole buffer, so that each write would wait out every period. Only the
-// latency tells the outputs apart here: the primary output's is its own.
+// whole buffer, so that each write would wait out every period.
 ndk::ScopedAStatus PrimaryModule::calculateBufferSizeFrames(const AudioFormatDescription& format,
+                                                            const AudioIoFlags& flags,
                                                             int32_t latencyMs, int32_t sampleRateHz,
                                                             int32_t* bufferSizeFrames) {
     if (format.type != AudioFormatType::PCM) {
-        return Module::calculateBufferSizeFrames(format, latencyMs, sampleRateHz, bufferSizeFrames);
+        return Module::calculateBufferSizeFrames(format, flags, latencyMs, sampleRateHz,
+                                                 bufferSizeFrames);
     }
-    *bufferSizeFrames =
-            static_cast<int32_t>(latencyMs == speakerLatencyMs(kSpeakerPcmFast, sampleRateHz)
-                                         ? kSpeakerPcmFast.periodFrames
-                                         : kPeriodFrames);
+    const SpeakerPcm* pcm = speakerPcmFor(flags);
+    *bufferSizeFrames = static_cast<int32_t>(pcm != nullptr ? pcm->periodFrames : kPeriodFrames);
     return ndk::ScopedAStatus::ok();
 }
 

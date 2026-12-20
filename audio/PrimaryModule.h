@@ -48,7 +48,8 @@ class PrimaryModule final : public Module {
             const ::aidl::android::media::audio::common::AudioPortConfig& portConfig) override;
     ndk::ScopedAStatus calculateBufferSizeFrames(
             const ::aidl::android::media::audio::common::AudioFormatDescription& format,
-            int32_t latencyMs, int32_t sampleRateHz, int32_t* bufferSizeFrames) override;
+            const ::aidl::android::media::audio::common::AudioIoFlags& flags, int32_t latencyMs,
+            int32_t sampleRateHz, int32_t* bufferSizeFrames) override;
 
   private:
     const std::shared_ptr<RotationState> mRotation;
