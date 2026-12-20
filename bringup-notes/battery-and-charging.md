@@ -1,7 +1,9 @@
 # Battery and charging
 
-AOSP's health HAL, with the battery's charge cycles counted, and the off-mode
-charger with AOSP's images.
+AOSP's health HAL, with the battery's charge cycles counted, its health in
+percent, stock's ageing compensation and stock's charge limit (Android's long
+life charging policy, also in Settings), and the off-mode charger with AOSP's
+images.
 
 See also: the kernel tree's bringup-notes/battery-and-charging.md, for the other tree's side, where it has one.
 
@@ -84,3 +86,32 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   Ran clang-format with the style of AOSP's hardware/interfaces (Google,
   4-space indent, 100 columns, left-aligned pointers), with include order left
   alone. It rewrapped lines in the HALs and tests.
+
+- 2026-12-15 `80c997d` **health: Stock's charge limit, as Android's long life charging policy**
+  Stock's "Protect battery" stops the charging at 85 %. The health HAL now
+  does the same when Android sets its long life charging policy: at 85 % it
+  holds the charging off through the charger driver's charge_behaviour, which
+  keeps the port powering the tablet, and lets it go again once the level is
+  below 80 %. A new plug-in charges up to the limit. The setting is kept in
+  /data/vendor/health; charger mode, without /data, has no limit. Health info
+  reports the policy, and the long life charging state while the charging is
+  held off.
+
+- 2026-12-15 `78014c3` **health: Stock's ageing compensation, and the battery's measured health**
+  As the battery's charge cycles add up, stock charges it to a lower float
+  voltage: 4.35 V, then 4.33 V from 300 cycles, 4.31, 4.29 and 4.24 V from
+  1000 (its battery,age_data). The health HAL now does the same, through the
+  charger driver's constant_charge_voltage, a cap. Stock also rescales its
+  fuel gauge's model at each step (battery0,q_max_table), so that the lower
+  full charge reads 100 %; the gauge's driver here doesn't write the model, so
+  the HAL rescales the level by the same ratio, and takes "full" from the
+  charger, which knows when it is done.
+
+- 2026-12-16 `7d5940b` **thermal: Charge less when the skin or the charger is hot, as stock**
+  Faster charging heats the tablet more. Stock limits the charging for the
+  screen's or an app's heat, and when its charger thermistor passes 80 degrees
+  (chg_high_temp, back below 77).
+
+- 2026-12-16 `b7f09a6` **settings: Sunlight boost and charge limit, in Settings**
+  The panel's sunlight boost and the health HAL's charge limit had no switch
+  in Settings: Android has none for either.

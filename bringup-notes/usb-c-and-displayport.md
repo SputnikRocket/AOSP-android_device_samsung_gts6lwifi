@@ -1,8 +1,9 @@
 # USB-C and DisplayPort
 
 AOSP's AIDL USB HAL, with the USB host feature and the sysfs ownership and
-labels it needs. Data role swaps need a USB PD partner, so with a PC they
-can't happen, as on stock.
+labels it needs. A display's speakers over DisplayPort are a line out device.
+Data role swaps need a USB PD partner, so with a PC they can't happen, as on
+stock.
 
 See also: the kernel tree's bringup-notes/usb-c-and-displayport.md, for the other tree's side, where it has one.
 
@@ -42,3 +43,7 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-15 `2d286e1` **sepolicy: Let the USB HAL search the Type-C power supply's directory**
   hal_usb_default was denied, many times over, searching sysfs_batteryinfo:
   the Type-C controller's power supply, under the port's sysfs directory.
+
+- 2026-12-20 `b1a9bca` **audio: Play an external display's speakers over DisplayPort**
+  A display on the USB-C port played no sound: the audio HAL had no output for
+  it, and Android didn't know it was there.

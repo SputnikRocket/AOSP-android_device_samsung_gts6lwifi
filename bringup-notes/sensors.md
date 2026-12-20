@@ -2,7 +2,8 @@
 
 hexagonrpcd serves the SLPI its registry and files from the persist partition,
 and a sensors sub-HAL talks to Qualcomm's sensor core over QMI: accelerometer,
-gyroscope, magnetometer and light, restarting with the SLPI.
+gyroscope, magnetometer and light, restarting with the SLPI, with batching,
+flushes, direct channels, and lift to wake from Samsung's pickup gesture.
 
 See also: the kernel tree's bringup-notes/sensors.md, for the other tree's side, where it has one.
 
@@ -138,3 +139,16 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   vectors: one per field, the fields' list and all the values), and was
   matched against every Android sensor twice, to find whether its stream is a
   calibration and which sensors it makes events for.
+
+- 2026-12-16 `06bdfae` **sensors: Batching, real flushes, direct channels, and lift to wake**
+  The sensor core batches, but the HAL asked it to send every sample at once
+  and advertised no FIFO, so apps' report latencies did nothing and each
+  sample woke the processor; flushes completed before the samples still in
+  flight; apps couldn't read sensors through direct channels; and the lift
+  gesture was only a vendor sensor.
+
+- 2026-12-16 `cb0e070` **overlay: Lift to wake starts off**
+  The lift gesture is now Android's wake gesture, and Settings offers Lift to
+  wake. How the sensor core's gesture behaves on this tablet is untried, so it
+  starts off, from a vendor overlay of SettingsProvider's defaults, until the
+  user turns it on.

@@ -1,7 +1,8 @@
 # Storage
 
-The fstab: UFS partitions, the stock firmware, persist and sec_efs partitions
-read-only, and the microSD card as adoptable storage.
+The fstab: UFS partitions, file-based and metadata encryption on the inline
+crypto engine, the stock firmware, persist and sec_efs partitions read-only,
+and the microSD card as adoptable storage.
 
 See also: the kernel tree's bringup-notes/storage.md, for the other tree's side, where it has one.
 

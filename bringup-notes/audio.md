@@ -3,7 +3,8 @@
 The AIDL audio HAL with this device's primary module: the four speakers with
 stereo that follows the rotation, stock's Sound Booster tuning (reimplemented
 from its decoded values), the amplifiers' calibration and protection settings,
-and the two microphones.
+and the two microphones; a fast output for low-latency tracks beside a deep
+buffer one for media, and a display's speakers over DisplayPort.
 
 See also: the kernel tree's bringup-notes/audio.md, for the other tree's side, where it has one.
 
@@ -263,3 +264,12 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   speakers' whole buffer (four 10 ms periods, 1920 frames). Each write then
   waited out every period, so the stream woke at each of the ADSP's 100
   interrupts a second; the microphones' likewise.
+
+- 2026-12-20 `b1a9bca` **audio: Play an external display's speakers over DisplayPort**
+  A display on the USB-C port played no sound: the audio HAL had no output for
+  it, and Android didn't know it was there.
+
+- 2026-12-20 `2461e14` **audio: A fast primary output for low-latency tracks, and a deep buffer for media**
+  The speakers had one output, with 20 ms periods: too long for AudioFlinger's
+  fast mixer, so apps asking for low latency (games, instruments, AAudio and
+  Oboe) got the normal mixer's.

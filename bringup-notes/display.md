@@ -1,10 +1,12 @@
 # Display
 
 drm_hwcomposer on the kernel's display, with stock's brightness curve over
-Samsung's levels, the high brightness mode in bright light, and the display's
-own configuration (display_port_0.xml). A display over USB-C can be a desktop
-of its own: desktop windowing on external displays, with freeform windows; the
-tablet's own display stays a tablet.
+Samsung's levels, the high brightness mode in bright light and as a manual
+sunlight boost in Settings, Android's colour modes (Natural, Boosted,
+Saturated) on Samsung's, and the display's own configuration
+(display_port_0.xml). A display over USB-C can be a desktop of its own:
+desktop windowing on external displays, with freeform windows; the tablet's
+own display stays a tablet.
 
 See also: the kernel tree's bringup-notes/display.md, for the other tree's side, where it has one.
 
@@ -82,3 +84,11 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   desktop. Settings, Connected devices, External display then offers the
   display as a desktop of its own, with a taskbar and freeform windows, as
   well as mirroring.
+
+- 2026-12-16 `660578c` **display: Colour modes: Natural, Boosted and Saturated**
+  The panel showed the stock calibration's sRGB mode only, with no choice of
+  colour modes in Settings.
+
+- 2026-12-20 `b1a9bca` **audio: Play an external display's speakers over DisplayPort**
+  A display on the USB-C port played no sound: the audio HAL had no output for
+  it, and Android didn't know it was there.

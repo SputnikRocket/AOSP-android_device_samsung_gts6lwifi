@@ -1,7 +1,8 @@
 # Wi-Fi
 
 wpa_supplicant and hostapd over nl80211, with a Wi-Fi HAL and overlays for
-station, hotspot and Wi-Fi Direct.
+station, hotspot and Wi-Fi Direct. The HAL sets wake on WLAN, so the tablet
+stays connected while it sleeps.
 
 See also: the kernel tree's bringup-notes/wifi.md, for the other tree's side, where it has one.
 
@@ -110,3 +111,9 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   Ran clang-format with the style of AOSP's hardware/interfaces (Google,
   4-space indent, 100 columns, left-aligned pointers), with include order left
   alone. It rewrapped lines in the HALs and tests.
+
+- 2026-12-16 `61eccff` **wifi: Wake on WLAN, so the tablet stays connected while it sleeps**
+  Without wake on WLAN triggers, cfg80211 leaves the network at every suspend
+  (and stops an access point), so the tablet reconnected at every wake and
+  missed what came in between. ath10k's firmware for the WCN3998 supports wake
+  on WLAN, but nothing set it.

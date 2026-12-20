@@ -1,7 +1,9 @@
 # Power and thermal
 
 Google's Pixel power HAL (libperfmgr) and thermal HAL, adapted and configured
-for this tablet's CPU clusters, GPU and thermistors.
+for this tablet's CPU clusters, GPU and thermistors: stock's touch, launch and
+game loading boosts, sustained performance mode, the touchscreen's game mode,
+and the charger slowed for heat.
 
 See also: the kernel tree's bringup-notes/power-and-thermal.md, for the other tree's side, where it has one.
 
@@ -150,3 +152,21 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   sits behind Android's display from then on, but kept drawing every message,
   init's and the kernel's, a whole screen for each line it scrolled. An oops
   or a panic still prints in full, and dmesg keeps everything.
+
+- 2026-12-15 `01a0723` **power: Stock's touch and launch boosts, game loading, sustained performance**
+  - Touch: stock's input booster holds every cluster at 1132.8 MHz or more
+  while the screen is touched (its "touch" booster's first stage). The
+  interaction hint takes that for all three clusters, in place of the Pixel
+  4's 1113.6 and 1286.4 MHz.
+
+- 2026-12-15 `4760b9c` **power: The touchscreen's game mode while a game is in front**
+  Samsung's software puts the touchscreen in its game mode, quicker touch
+  reports at more power, while a game is in front; LineageOS offers it as the
+  high touch polling rate. The kernel driver now has it (game_mode). Android
+  tells the power HAL when a game is in front with its GAME mode: the power
+  HAL sets the touchscreen's game mode for as long as it lasts.
+
+- 2026-12-16 `7d5940b` **thermal: Charge less when the skin or the charger is hot, as stock**
+  Faster charging heats the tablet more. Stock limits the charging for the
+  screen's or an app's heat, and when its charger thermistor passes 80 degrees
+  (chg_high_temp, back below 77).
