@@ -32,13 +32,9 @@ namespace aidl::android::hardware::audio::core::gts6lwifi {
 // bandAttackMs, bandReleaseMs, quietBoostDb, compressorEnabled,
 // compressorGainDb, compressorCeilingDb, compressorAttackMs,
 // compressorReleaseMs, limiterDb, outputGainDb. At step 0 the engine mutes
-// its output. Not stock's, as the speakers rattled, then strained, from step
-// 13 or 14 here with the equalizer's bass, where they play clean to step 15
-// without it: the limiter of steps 14 and 15 is at -3 dB
-// rather than 0 dB, and steps 13, 14 and 15 cap the two bass bands (to
-// 175 Hz, and 175 to 376 Hz) 2, 4 and 6 dB lower than step 12 does, and the
-// next two (376 to 900 Hz) 1, 2 and 3 dB lower: stock's own trend, lower
-// caps for louder steps, which it stops at step 11, carried on.
+// its output. Not stock's: the limiter of steps 14 and 15 is at -3 dB rather
+// than 0 dB, as with the equalizer's bass the speakers rattled from step 14
+// here, where they play clean to step 15 without it.
 // clang-format off
 const std::array<VolumeStepTuning, kVolumeSteps> kVolumeStepTuning = {{
         // Step 0: silence
@@ -135,21 +131,21 @@ const std::array<VolumeStepTuning, kVolumeSteps> kVolumeStepTuning = {{
         // Step 13
         {true,
          {1, 3, 2, -1, -3, -1, 0, -1, 0, 1, 2, 3},
-         {-14, -14, -17, -15, -13, -13, -13, -13, -13, -7, -7, -7},
+         {-12, -12, -16, -14, -13, -13, -13, -13, -13, -7, -7, -7},
          {25, 10, 10, 10, 25, 25, 25, 25, 25, 25, 25, 25},
          {250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250},
          3, true, 2, -4, 10, 100, 0, 0},
         // Step 14
         {true,
          {1, 3, 2, -1, -3, -1, 0, -1, 0, 1, 2, 3},
-         {-16, -16, -18, -16, -13, -13, -13, -13, -13, -7, -7, -7},
+         {-12, -12, -16, -14, -13, -13, -13, -13, -13, -7, -7, -7},
          {25, 10, 10, 10, 25, 25, 25, 25, 25, 25, 25, 25},
          {250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250},
          3, true, 2, -4, 10, 100, -3, 0},
         // Step 15
         {true,
          {1, 3, 2, -1, -3, -1, 0, -1, 0, 1, 2, 3},
-         {-18, -18, -19, -17, -13, -13, -13, -13, -13, -7, -7, -7},
+         {-12, -12, -16, -14, -13, -13, -13, -13, -13, -7, -7, -7},
          {25, 10, 10, 10, 25, 25, 25, 25, 25, 25, 25, 25},
          {250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250},
          3, true, 2, -4, 10, 100, -3, 0},

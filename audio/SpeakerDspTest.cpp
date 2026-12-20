@@ -182,16 +182,6 @@ TEST(SpeakerDspTest, StepTuning) {
         EXPECT_EQ(tuning.outputGainDb, 0);
         // Stock's 0 dB, but -3 dB at the two top steps, where the speakers rattled
         EXPECT_EQ(tuning.limiterDb, step >= 14 ? -3 : 0);
-        // Stock's caps, but the bass's lower from step 13, where they strained
-        if (step >= 13) {
-            const int lower = 2 * (static_cast<int>(step) - 12);
-            EXPECT_EQ(tuning.bandFullScaleDb[0], kVolumeStepTuning[12].bandFullScaleDb[0] - lower);
-            EXPECT_EQ(tuning.bandFullScaleDb[1], kVolumeStepTuning[12].bandFullScaleDb[1] - lower);
-            EXPECT_EQ(tuning.bandFullScaleDb[2],
-                      kVolumeStepTuning[12].bandFullScaleDb[2] - lower / 2);
-            EXPECT_EQ(tuning.bandFullScaleDb[3],
-                      kVolumeStepTuning[12].bandFullScaleDb[3] - lower / 2);
-        }
         for (size_t band = 0; band < kTuningBands; band++) {
             EXPECT_LE(tuning.bandFullScaleDb[band], 0);
             EXPECT_LE(tuning.bandFullScaleDb[band],
