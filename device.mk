@@ -261,7 +261,11 @@ PRODUCT_PACKAGES += \
     android.hardware.audio.service-aidl.gts6lwifi.rc \
     gts6lwifi_audio_policy_configuration.xml
 
+# Music plays from the deep buffer output, which the audio policy only picks
+# for it with audio.deep_buffer.media: the primary output, with its fast
+# mixer, is for low-latency tracks and the system's sounds.
 PRODUCT_VENDOR_PROPERTIES += \
+    audio.deep_buffer.media=true \
     ro.audio.monitorRotation=true
 
 # The volume steps are AOSP's, but for media on the speakers, which has
