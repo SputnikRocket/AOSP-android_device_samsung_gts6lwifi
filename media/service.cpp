@@ -27,6 +27,12 @@
  * store lists all of its own: with no Venus device, the framework would
  * pick c2.v4l2.avc.decoder, which fails to start, before the software
  * decoder, and no video would play at all.
+ *
+ * The encoders' input buffers are also read by the CPU: the V4L2 encoders
+ * convert RGB input, as SurfaceFlinger gives a screen recording, to NV12
+ * on the CPU, but ask for input buffers for the video encoder alone, which
+ * minigbm then won't map. The store adds CPU reads to the input usage they
+ * ask for.
  */
 
 #define LOG_TAG "android.hardware.media.c2-service.gts6lwifi"
@@ -36,12 +42,14 @@
 #include <signal.h>
 #include <sys/ioctl.h>
 
+#include <list>
 #include <memory>
 #include <set>
 #include <string>
 #include <vector>
 
 #include <C2Component.h>
+#include <C2Config.h>
 #include <android-base/logging.h>
 #include <android-base/stringprintf.h>
 #include <android-base/strings.h>
@@ -86,6 +94,103 @@ uint32_t CodedFormat(const std::string& mediaType) {
     return 0;
 }
 
+// GRALLOC_USAGE_SW_READ_OFTEN (BufferUsage::CPU_READ_OFTEN)
+constexpr uint64_t kUsageCpuReadOften = 0x3;
+
+// Adds CPU reads to the input usage an encoder's interface reports
+void AddCpuRead(C2Param* param) {
+    if (param && param->index() == C2StreamUsageTuning::input::PARAM_TYPE) {
+        static_cast<C2StreamUsageTuning::input*>(param)->value |= kUsageCpuReadOften;
+    }
+}
+
+// An encoder's interface, reporting CPU reads in its input usage
+class EncoderInterface : public C2ComponentInterface {
+  public:
+    explicit EncoderInterface(std::shared_ptr<C2ComponentInterface> intf)
+        : intf_(std::move(intf)) {}
+
+    C2String getName() const override { return intf_->getName(); }
+    c2_node_id_t getId() const override { return intf_->getId(); }
+
+    c2_status_t query_vb(const std::vector<C2Param*>& stackParams,
+                         const std::vector<C2Param::Index>& heapParamIndices, c2_blocking_t mayBlock,
+                         std::vector<std::unique_ptr<C2Param>>* const heapParams) const override {
+        const c2_status_t status =
+                intf_->query_vb(stackParams, heapParamIndices, mayBlock, heapParams);
+        for (C2Param* param : stackParams) {
+            if (*param) AddCpuRead(param);
+        }
+        if (heapParams) {
+            for (const auto& param : *heapParams) AddCpuRead(param.get());
+        }
+        return status;
+    }
+
+    c2_status_t config_vb(const std::vector<C2Param*>& params, c2_blocking_t mayBlock,
+                          std::vector<std::unique_ptr<C2SettingResult>>* const failures) override {
+        return intf_->config_vb(params, mayBlock, failures);
+    }
+
+    c2_status_t createTunnel_sm(c2_node_id_t targetComponent) override {
+        return intf_->createTunnel_sm(targetComponent);
+    }
+
+    c2_status_t releaseTunnel_sm(c2_node_id_t targetComponent) override {
+        return intf_->releaseTunnel_sm(targetComponent);
+    }
+
+    c2_status_t querySupportedParams_nb(
+            std::vector<std::shared_ptr<C2ParamDescriptor>>* const params) const override {
+        return intf_->querySupportedParams_nb(params);
+    }
+
+    c2_status_t querySupportedValues_vb(std::vector<C2FieldSupportedValuesQuery>& fields,
+                                        c2_blocking_t mayBlock) const override {
+        return intf_->querySupportedValues_vb(fields, mayBlock);
+    }
+
+  private:
+    const std::shared_ptr<C2ComponentInterface> intf_;
+};
+
+// An encoder, with its interface wrapped as above
+class Encoder : public C2Component {
+  public:
+    explicit Encoder(std::shared_ptr<C2Component> component)
+        : component_(std::move(component)),
+          intf_(std::make_shared<EncoderInterface>(component_->intf())) {}
+
+    c2_status_t setListener_vb(const std::shared_ptr<Listener>& listener,
+                               c2_blocking_t mayBlock) override {
+        return component_->setListener_vb(listener, mayBlock);
+    }
+
+    c2_status_t queue_nb(std::list<std::unique_ptr<C2Work>>* const items) override {
+        return component_->queue_nb(items);
+    }
+
+    c2_status_t announce_nb(const std::vector<C2WorkOutline>& items) override {
+        return component_->announce_nb(items);
+    }
+
+    c2_status_t flush_sm(flush_mode_t mode,
+                         std::list<std::unique_ptr<C2Work>>* const flushedWork) override {
+        return component_->flush_sm(mode, flushedWork);
+    }
+
+    c2_status_t drain_nb(drain_mode_t mode) override { return component_->drain_nb(mode); }
+    c2_status_t start() override { return component_->start(); }
+    c2_status_t stop() override { return component_->stop(); }
+    c2_status_t reset() override { return component_->reset(); }
+    c2_status_t release() override { return component_->release(); }
+    std::shared_ptr<C2ComponentInterface> intf() override { return intf_; }
+
+  private:
+    const std::shared_ptr<C2Component> component_;
+    const std::shared_ptr<C2ComponentInterface> intf_;
+};
+
 // A component store with the components of another that a device can run,
 // as found when made: v4l2_codec2 looks its devices up once too. Secure
 // decoders are left out: they need secure buffers, which nothing here
@@ -106,6 +211,7 @@ class DeviceComponentStore : public C2ComponentStore {
             }
             LOG(INFO) << "Listing " << traits->name;
             names_.insert(traits->name);
+            if (encoder) encoders_.insert(traits->name);
             traits_.push_back(traits);
         }
     }
@@ -115,13 +221,21 @@ class DeviceComponentStore : public C2ComponentStore {
     c2_status_t createComponent(C2String name,
                                 std::shared_ptr<C2Component>* const component) override {
         if (!names_.count(name)) return C2_NOT_FOUND;
-        return store_->createComponent(name, component);
+        const c2_status_t status = store_->createComponent(name, component);
+        if (status == C2_OK && *component && encoders_.count(name)) {
+            *component = std::make_shared<Encoder>(std::move(*component));
+        }
+        return status;
     }
 
     c2_status_t createInterface(C2String name,
                                 std::shared_ptr<C2ComponentInterface>* const interface) override {
         if (!names_.count(name)) return C2_NOT_FOUND;
-        return store_->createInterface(name, interface);
+        const c2_status_t status = store_->createInterface(name, interface);
+        if (status == C2_OK && *interface && encoders_.count(name)) {
+            *interface = std::make_shared<EncoderInterface>(std::move(*interface));
+        }
+        return status;
     }
 
     std::vector<std::shared_ptr<const C2Component::Traits>> listComponents() override {
@@ -161,6 +275,7 @@ class DeviceComponentStore : public C2ComponentStore {
   private:
     const std::shared_ptr<C2ComponentStore> store_;
     std::set<C2String> names_;
+    std::set<C2String> encoders_;
     std::vector<std::shared_ptr<const C2Component::Traits>> traits_;
 };
 
