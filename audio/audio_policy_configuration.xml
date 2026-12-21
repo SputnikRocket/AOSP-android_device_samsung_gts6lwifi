@@ -15,8 +15,9 @@
 -->
 
 <!-- The audio HAL's modules (android.hardware.audio.service-aidl.gts6lwifi).
-     Read by the HAL (the 7.0 format, with lists separated by spaces) and by
-     Android's audio policy. -->
+     Read by the HAL (the 7.0 format: lists separated by spaces, but for a
+     route's sources, separated by commas, as port names have spaces) and
+     by Android's audio policy. -->
 <audioPolicyConfiguration version="7.0" xmlns:xi="http://www.w3.org/2001/XInclude">
     <!-- As stock (audio_policy_configuration_sec.xml) and LineageOS: no
          compressor on the speakers for the volume curves to allow for. The
@@ -73,7 +74,7 @@
                 </devicePort>
             </devicePorts>
             <routes>
-                <route type="mix" sink="Speaker" sources="primary output deep buffer output"/>
+                <route type="mix" sink="Speaker" sources="primary output,deep buffer output"/>
                 <route type="mix" sink="Line Out" sources="display port output"/>
                 <route type="mix" sink="primary input" sources="Built-In Mic"/>
             </routes>
