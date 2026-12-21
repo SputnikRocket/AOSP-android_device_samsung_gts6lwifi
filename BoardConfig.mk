@@ -46,8 +46,14 @@ BOARD_MKBOOTIMG_ARGS := \
 BOARD_PREBUILT_DTBOIMAGE := $(TARGET_KERNEL_DIR)/dtbo.img
 
 # The kernel modules, from the same kernel build as Image-dtb, in
-# $(TARGET_KERNEL_DIR)/modules: the drivers that load firmware from /vendor
-# when they probe. init.gts6lwifi.rc loads them once /vendor is mounted.
+# $(TARGET_KERNEL_DIR)/modules: the display's, and the drivers that load
+# firmware from /vendor when they probe. init.gts6lwifi.rc loads them once
+# /vendor is mounted.
+#  - the MSM display and GPU driver (msm, with the DRM helpers it needs, and
+#    DisplayPort's audio codec): until it loads, the display is that of the
+#    kernel's early display setup
+#  - the firmware loader (mdt_loader), which the display's, the remote
+#    processors' and the video codec's drivers share
 #  - the remote processors' loader (qcom_q6v5_pas and what it needs): the
 #    ADSP, CDSP, SLPI and modem firmware
 #  - the Wi-Fi stack (cfg80211, mac80211, ath10k and what they need): the
@@ -60,6 +66,15 @@ BOARD_PREBUILT_DTBOIMAGE := $(TARGET_KERNEL_DIR)/dtbo.img
 #    that Venus gets /dev/video0 and 1: v4l2_codec2 only looks for its
 #    devices among /dev/video0 to 9
 GTS6LWIFI_KERNEL_MODULES := \
+    mdt_loader.ko \
+    ubwc_config.ko \
+    drm_exec.ko \
+    drm_gpuvm.ko \
+    gpu-sched.ko \
+    drm_display_helper.ko \
+    drm_dp_aux_bus.ko \
+    snd-soc-hdmi-codec.ko \
+    msm.ko \
     qcom_pil_info.ko \
     qcom_common.ko \
     qcom_q6v5.ko \
@@ -81,7 +96,7 @@ BOARD_VENDOR_KERNEL_MODULES := \
 # The kernel CI strips them already; stripping again drops their signatures
 BOARD_DO_NOT_STRIP_VENDOR_MODULES := true
 ifneq ($(words $(BOARD_VENDOR_KERNEL_MODULES)),$(words $(GTS6LWIFI_KERNEL_MODULES)))
-  $(warning Missing kernel modules in $(TARGET_KERNEL_DIR)/modules (no remote processors, Wi-Fi, Bluetooth, video codec or cameras): see device/samsung/gts6lwifi/README.md)
+  $(warning Missing kernel modules in $(TARGET_KERNEL_DIR)/modules (no display, remote processors, Wi-Fi, Bluetooth, video codec or cameras): see device/samsung/gts6lwifi/README.md)
 endif
 BOARD_BOOTIMAGE_PARTITION_SIZE := 67108864
 BOARD_DTBOIMG_PARTITION_SIZE := 10485760

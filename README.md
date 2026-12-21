@@ -115,7 +115,7 @@ and 64 GB of RAM.
    ```bash
    mkdir -p device/samsung/gts6lwifi-kernel/modules /tmp/gts6lwifi-modules
    tar -xzf modules-*.tar.gz -C /tmp/gts6lwifi-modules
-   for m in qcom_pil_info qcom_common qcom_q6v5 qcom_q6v5_pas libarc4 cfg80211 mac80211 ath ath10k_core ath10k_snoc btqca hci_uart venus-core venus-dec venus-enc qcom-camss; do
+   for m in mdt_loader ubwc_config drm_exec drm_gpuvm gpu-sched drm_display_helper drm_dp_aux_bus snd-soc-hdmi-codec msm qcom_pil_info qcom_common qcom_q6v5 qcom_q6v5_pas libarc4 cfg80211 mac80211 ath ath10k_core ath10k_snoc btqca hci_uart venus-core venus-dec venus-enc qcom-camss; do
      find /tmp/gts6lwifi-modules -name "$m.ko" -exec cp {} device/samsung/gts6lwifi-kernel/modules/ \;
    done
    ```
@@ -237,6 +237,10 @@ for its modules: build again with the files from the new run.
 * **First stage** (the ramdisk) mounts `system`, `vendor` and `/metadata`,
   by `/dev/block/by-name` (the kernel command line names the boot device,
   `soc@0/1d84000.ufshc`).
+* **`on init`** loads the MSM display and GPU driver (`msm`), for Android and
+  the charging screen. Until then the display is the one the kernel's early
+  display setup shows the console on; the screen goes dark for about a second
+  as the driver takes it over (to be tested).
 * **`on fs`** mounts the rest of the fstab, the firmware partition
   (`apnhlos`) included. `/vendor/firmware/qcom/sm8150/samsung/gts6lwifi`
   is a link to its `image/` directory.

@@ -6,7 +6,8 @@ sunlight boost in Settings, Android's colour modes (Natural, Boosted,
 Saturated) on Samsung's, and the display's own configuration
 (display_port_0.xml). A display over USB-C can be a desktop of its own:
 desktop windowing on external displays, with freeform windows; the tablet's
-own display stays a tablet.
+own display stays a tablet. The kernel's MSM display driver is a module,
+loaded early in init (to be tested).
 
 See also: the kernel tree's bringup-notes/display.md, for the other tree's side, where it has one.
 

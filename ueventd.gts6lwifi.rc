@@ -19,8 +19,8 @@ subsystem usbmisc
 
 /dev/sw_sync              0660   root       graphics
 
-# card0 is simpledrm (the bootloader's splash) until the MSM display driver
-# replaces it; the MSM driver is card1.
+# card0 is simpledrm (the early boot's display) until the MSM display driver
+# replaces it, as card0 too, or as card1 if simpledrm's is still open then.
 /dev/dri/card0            0660   system     graphics
 /dev/dri/card1            0660   system     graphics
 /dev/dri/renderD128       0666   system     graphics

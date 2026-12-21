@@ -13,7 +13,8 @@
 /dev/block/by-name/fsg			u:object_r:modem_block_device:s0
 /dev/block/by-name/fsc			u:object_r:modem_block_device:s0
 
-# The MSM display driver (simpledrm, the splash, is card0 until then)
+# The MSM display driver, or simpledrm until it loads, is card0 (in
+# dragonboard/file_contexts); card1 if simpledrm's is still open then
 /dev/dri/card1							u:object_r:graphics_device:s0
 
 # Loaded into SurfaceFlinger with Mesa's libEGL_mesa (sphal namespace).
