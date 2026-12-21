@@ -21,13 +21,13 @@ and the kernel tree has its own.
 | Area | State | Notes |
 | --- | --- | --- |
 | Storage (UFS, microSD) | Works. `/data` is encrypted by the UFS controller's inline crypto engine (ICE), as on stock; the microSD card, adoptable, is encrypted in software as it has none (AES-256-XTS and AES-256-CTS, v2 policies). `/data` needs the features Android formats it with (project quotas, extended attributes, case folding, compression): see [Installing](#installing) | [storage](bringup-notes/storage.md) |
-| USB (adb, MTP) and USB-C | Device and host (OTG, USB DACs), USB 3, fast charging (see Battery), DisplayPort out on all four lanes with the plug one way (the other way is to be tested), and the display's speakers, through AOSP's USB HAL over the kernel's Type-C port. A display on USB-C mirrors the tablet, or is a desktop of its own (Settings, Connected devices, External display). Role swaps need a USB PD partner: with a PC, "USB controlled by" can't switch, as on stock | [USB-C and DisplayPort](bringup-notes/usb-c-and-displayport.md) |
+| USB (adb, MTP) and USB-C | Device and host (OTG, USB DACs), USB 3, fast charging (see Battery), DisplayPort out on all four lanes with the plug one way (the other way is to be tested), and the display's speakers, through AOSP's USB HAL over the kernel's Type-C port. USB headphones and DACs play through AOSP's USB audio module. A display on USB-C mirrors the tablet, or is a desktop of its own (Settings, Connected devices, External display). Role swaps need a USB PD partner: with a PC, "USB controlled by" can't switch, as on stock | [USB-C and DisplayPort](bringup-notes/usb-c-and-displayport.md) |
 | Display (AMSA05RB06) | Works, through drm_hwcomposer, which also sets the brightness. Brightness is stock's: Samsung's 256 levels, stock's nits, default, thermal limits and automatic brightness curve, and the high brightness mode in bright light, up to 500 nits, or at full brightness with Settings, Display, Sunlight boost. Colour modes (Settings, Display, Colors): Natural and Boosted (sRGB) and Saturated (the panel's native gamut, stock's Vivid). Wide-gamut content shows in sRGB, and HDR video tone-mapped: drm_hwcomposer reports no other colour modes | [display](bringup-notes/display.md) |
 | GPU (Adreno 640) | Works: upstream Mesa's main branch, built with the tree. Occasional GPU hangs | [GPU](bringup-notes/gpu.md) |
 | Touchscreen | Works, double tap to wake included, and stock's game mode (faster reports) while a game is in front. After most boots it senses nothing until the screen has been off and on: under investigation in the kernel | [touchscreen](bringup-notes/touchscreen.md) |
 | Wi-Fi (WCN3998) | Station (Passpoint included), hotspot (2.4 and 5 GHz, WPA3) and Wi-Fi Direct, through wpa_supplicant and hostapd over nl80211, with AOSP's Wi-Fi HAL and this device's library for it, which also keeps the tablet connected while it sleeps (wake on WLAN: for its own traffic, a disconnection or a magic packet). See [Known issues](#known-issues) | [Wi-Fi](bringup-notes/wifi.md) |
 | Bluetooth (WCN3998) | Works, A2DP included: the default Bluetooth HAL over the kernel's HCI user channel | [Bluetooth](bringup-notes/bluetooth.md) |
-| Speakers (four CS35L41) | Stereo on all four, following the screen's rotation, with stock's speaker protection, calibration, volume steps and Sound Booster tuning, on a fast output for low-latency apps and a deep buffer one for media (see [Audio](#audio)). No compressed offload: it would skip the speakers' routing and tuning | [audio](bringup-notes/audio.md) |
+| Speakers (four CS35L41) | Stereo on all four, following the screen's rotation, with stock's speaker protection, calibration, volume steps and Sound Booster tuning, on a fast output for low-latency apps and a deep buffer one for media (see [Audio](#audio)). Compressed offload is for a display's speakers only: on the tablet's, it would skip their routing and tuning | [audio](bringup-notes/audio.md) |
 | Microphones (CS48L33) | Work: the main microphone for mono, both for stereo, with stock's routing, filter and gains | [audio](bringup-notes/audio.md) |
 | Video codecs (Venus) | The hardware decoders (H.264, HEVC, VP8, VP9) and encoders (H.264, VP8), through v4l2_codec2, with stock's limits, ahead of the software ones; the encoders' input buffers can be read by the CPU, which converts screen recordings' RGB. Venus's firmware refused every decoding session ("insufficient resources"): the kernel now declares its buffers as stock does. To be tested | [video codecs](bringup-notes/video-codecs.md) |
 | Cameras | Not yet: stock's ISP tuning is decoded for libcamera's software ISP; no camera HAL yet | [cameras](bringup-notes/cameras.md) |
@@ -321,7 +321,9 @@ channel. Android reports the screen's rotation to the HAL
 The HAL is AOSP's service (`hardware/interfaces/audio/aidl/default`) with
 that module in place of AOSP's primary one, installed in `/vendor`: it runs
 in place of the core service of AOSP's audio APEX, which provides the
-effects. The Bluetooth and remote submix modules are AOSP's.
+effects. The Bluetooth, USB and remote submix modules are AOSP's: Bluetooth
+and USB headphones play Android's audio as it is, without the speakers'
+tuning.
 
 The speakers have two outputs, each one of the ADSP's streams, which it mixes
 into the speakers' TDM port ([`SoundCard.h`](audio/SoundCard.h)): the
@@ -340,6 +342,18 @@ Android mixes it, to the ADSP's DisplayPort port. Android connects it as its
 line out while the display has audio: the kernel's DisplayPort controller
 reports the display's speakers as a jack, and Android takes wired audio
 from input switches here (`config_useDevInputEventForAudioJack`).
+
+Music to the display can be decoded by the ADSP, as Android's compressed
+offload ([`StreamOutDisplayPortOffload.cpp`](audio/StreamOutDisplayPortOffload.cpp)):
+MP3 goes to the sound card's compressed playback device as the file has
+it, into a 256 KiB buffer, seconds of music, so the processor sleeps
+between writes rather than decoding and mixing every 20 ms. The ADSP
+applies the volume (`MultiMedia5 Playback Volume`), as Android has none to
+apply to compressed data, and counts the frames played; tracks follow each
+other without a gap. The speakers have no offload output: their tuning and
+rotation run on the processor, every period, and the ADSP's firmware is
+signed, so they can't run there instead. Music to the speakers is decoded
+by Android, on the deep buffer output.
 
 Samsung names the amplifiers for the portrait tablet, front (bottom) and
 rear, left and right; turned to the landscape screen, FL is at the bottom
@@ -474,7 +488,8 @@ depended on, and the AIDL HALs that replace them here.
 * **Untested on the tablet** so far: fast charging, the charge limit, the
   ageing compensation, heat throttling of the charging, wake on WLAN,
   sensor batching and direct channels, Lift to wake, the colour modes,
-  Sunlight boost, the display's speakers and the fast audio output.
+  Sunlight boost, the display's speakers, music decoded by the ADSP for
+  them, USB headphones, and the fast audio output.
 * **Bluetooth** can't wake the tablet from suspend.
 * No cameras, S Pen, fingerprint sensor or GNSS yet.
 
