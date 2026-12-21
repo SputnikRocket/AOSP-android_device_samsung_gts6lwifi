@@ -238,9 +238,8 @@ for its modules: build again with the files from the new run.
   by `/dev/block/by-name` (the kernel command line names the boot device,
   `soc@0/1d84000.ufshc`).
 * **`on init`** loads the MSM display and GPU driver (`msm`), for Android and
-  the charging screen. Until then the display is the one the kernel's early
-  display setup shows the console on; the screen goes dark for about a second
-  as the driver takes it over (to be tested).
+  the charging screen. Until then simpledrm shows the kernel's console on
+  the bootloader's splash (to be tested).
 * **`on fs`** mounts the rest of the fstab, the firmware partition
   (`apnhlos`) included. `/vendor/firmware/qcom/sm8150/samsung/gts6lwifi`
   is a link to its `image/` directory.

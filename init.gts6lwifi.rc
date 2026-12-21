@@ -28,8 +28,8 @@ on init
     write /dev/cpuset/top-app/cpus 0-7
 
 on init
-    # The MSM display and GPU driver, which takes the display over from the
-    # kernel's early display setup, and DisplayPort's audio codec. Here
+    # The MSM display and GPU driver, which takes the display over from
+    # simpledrm (the bootloader's splash), and DisplayPort's audio codec. Here
     # rather than with the other modules below, for the charging screen too,
     # which comes without the triggers that mount the file systems. /vendor is
     # mounted already (first stage), and the GPU's firmware loads later.

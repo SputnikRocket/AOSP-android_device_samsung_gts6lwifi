@@ -50,8 +50,8 @@ BOARD_PREBUILT_DTBOIMAGE := $(TARGET_KERNEL_DIR)/dtbo.img
 # firmware from /vendor when they probe. init.gts6lwifi.rc loads them once
 # /vendor is mounted.
 #  - the MSM display and GPU driver (msm, with the DRM helpers it needs, and
-#    DisplayPort's audio codec): until it loads, the display is that of the
-#    kernel's early display setup
+#    DisplayPort's audio codec): until it loads, simpledrm shows the
+#    kernel's console on the bootloader's splash
 #  - the firmware loader (mdt_loader), which the display's, the remote
 #    processors' and the video codec's drivers share
 #  - the remote processors' loader (qcom_q6v5_pas and what it needs): the

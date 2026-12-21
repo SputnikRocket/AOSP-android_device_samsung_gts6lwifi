@@ -162,6 +162,11 @@ PRODUCT_COPY_FILES += \
 # chasing GPU faults: setprop persist.vendor.gts6lwifi.ubwc 0, then reboot
 # (init.gts6lwifi.rc)
 
+# The MSM display driver takes over from simpledrm (the bootloader's splash)
+# but keeps DRM minor 1: there is no card0 for drm_hwcomposer to start from.
+PRODUCT_VENDOR_PROPERTIES += \
+    vendor.hwc.drm.device=/dev/dri/card1
+
 # 2560x1600 on 10.5": 287 dpi
 PRODUCT_VENDOR_PROPERTIES += \
     ro.sf.lcd_density=320
