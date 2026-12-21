@@ -253,8 +253,9 @@ PRODUCT_PACKAGES += \
 # Audio: AOSP's AIDL audio HAL, with this device's primary module (audio/):
 # the four speakers, which play stereo as the screen is turned. Android
 # reports the screen's rotation to the HAL when ro.audio.monitorRotation is
-# set. The Bluetooth and remote submix modules, and the effects (in AOSP's
-# audio APEX, whose core service this device's replaces), are AOSP's.
+# set. The Bluetooth, USB and remote submix modules, and the effects (in
+# AOSP's audio APEX, whose core service this device's replaces), are AOSP's:
+# headphones play Android's audio as it is, without the speakers' tuning.
 PRODUCT_PACKAGES += \
     com.android.hardware.audio \
     com.android.hardware.audio.gts6lwifi \
@@ -275,6 +276,7 @@ PRODUCT_COPY_FILES += \
     hardware/interfaces/audio/aidl/default/audio_effects_config.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_effects_config.xml \
     frameworks/av/services/audiopolicy/config/bluetooth_audio_policy_configuration_7_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/bluetooth_audio_policy_configuration_7_0.xml \
     frameworks/av/services/audiopolicy/config/r_submix_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/r_submix_audio_policy_configuration.xml \
+    frameworks/av/services/audiopolicy/config/usb_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/usb_audio_policy_configuration.xml \
     frameworks/av/services/audiopolicy/config/default_volume_tables.xml:$(TARGET_COPY_OUT_VENDOR)/etc/default_volume_tables.xml \
     $(LOCAL_PATH)/audio/audio_policy_volumes.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_volumes.xml
 
