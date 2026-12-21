@@ -4,7 +4,9 @@ The AIDL audio HAL with this device's primary module: the four speakers with
 stereo that follows the rotation, stock's Sound Booster tuning (reimplemented
 from its decoded values), the amplifiers' calibration and protection settings,
 and the two microphones; a fast output for low-latency tracks beside a deep
-buffer one for music, and a display's speakers over DisplayPort.
+buffer one for music, and a display's speakers over DisplayPort, with music to
+them decoded by the ADSP (compressed offload, untested). Bluetooth and USB
+headphones play through AOSP's modules, without the speakers' tuning.
 
 See also: the kernel tree's bringup-notes/audio.md, for the other tree's side, where it has one.
 
@@ -288,3 +290,23 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   The lower bass caps at steps 13, 14 and 15 did not help: step 14 still
   strains with bass-heavy music. Go back to stock's caps there; the -3 dB
   limiter at steps 14 and 15 stays.
+
+- 2026-12-21 `01245a2` **audio: Separate the speakers' route's sources with a comma**
+  A route's sources are a list separated by commas, in the 7.0 format as
+  before it, as port names have spaces: the HAL read "primary output deep
+  buffer output" as one port, which it doesn't have, and stopped at start.
+
+- 2026-12-21 `a82e180` **audio: Music to an external display, decoded by the ADSP**
+  Android's compressed offload, for an external display's speakers over
+  DisplayPort: MP3 goes to the sound card's compressed playback device (the
+  ADSP's MultiMedia5 stream) as the file has it, into a buffer of 256 KiB, and
+  the ADSP decodes it and plays it to its DisplayPort port. The processor
+  sleeps between writes, seconds apart, rather than decoding and mixing every
+  20 ms. The ADSP applies the volume, as Android has none to apply to
+  compressed data, and counts the frames played.
+
+- 2026-12-21 `893bfe0` **audio: USB headphones and DACs, with AOSP's USB module**
+  AOSP's default HAL serves the USB module from the audio policy's
+  configuration: include AOSP's, so that Android plays to USB headsets,
+  headphones and DACs as it connects them, as it does to Bluetooth ones,
+  without the speakers' tuning.
