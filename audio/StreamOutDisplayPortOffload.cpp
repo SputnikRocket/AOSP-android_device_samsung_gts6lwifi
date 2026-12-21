@@ -132,7 +132,7 @@ StreamOutDisplayPortOffload::~StreamOutDisplayPortOffload() {
 // From a pause: the data written goes, with the device
 ::android::status_t StreamOutDisplayPortOffload::flush() {
     cancel();
-    close();
+    closeDevice();
     mPaused = false;
     return ::android::OK;
 }
@@ -149,7 +149,7 @@ StreamOutDisplayPortOffload::~StreamOutDisplayPortOffload() {
 
 ::android::status_t StreamOutDisplayPortOffload::standby() {
     cancel();
-    close();
+    closeDevice();
     return ::android::OK;
 }
 
@@ -188,13 +188,13 @@ StreamOutDisplayPortOffload::~StreamOutDisplayPortOffload() {
     }
     if (drained == Drained::STREAM) {
         cancel();
-        close();
+        closeDevice();
     } else if (drained == Drained::TRACK) {
         mStarted = false;
         mWritten = false;
     }
     if (mCompress == nullptr) {
-        if (::android::status_t status = open(); status != ::android::OK) return status;
+        if (::android::status_t status = openDevice(); status != ::android::OK) return status;
     }
 
     const size_t frameSize = getContext().getFrameSize();
@@ -234,7 +234,7 @@ StreamOutDisplayPortOffload::~StreamOutDisplayPortOffload() {
 
 void StreamOutDisplayPortOffload::shutdown() {
     cancel();
-    close();
+    closeDevice();
     stopNotifier();
 }
 
@@ -262,7 +262,7 @@ ndk::ScopedAStatus StreamOutDisplayPortOffload::updateOffloadMetadata(
     return ndk::ScopedAStatus::ok();
 }
 
-::android::status_t StreamOutDisplayPortOffload::open() {
+::android::status_t StreamOutDisplayPortOffload::openDevice() {
     struct snd_codec codec = {};
     codec.id = SND_AUDIOCODEC_MP3;
     codec.ch_in = static_cast<__u32>(mChannelCount);
@@ -308,7 +308,7 @@ ndk::ScopedAStatus StreamOutDisplayPortOffload::updateOffloadMetadata(
 }
 
 // With the notifier idle
-void StreamOutDisplayPortOffload::close() {
+void StreamOutDisplayPortOffload::closeDevice() {
     if (mCompress != nullptr) {
         compress_close(mCompress);
         mCompress = nullptr;

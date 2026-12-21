@@ -95,8 +95,8 @@ class StreamOutDisplayPortOffload final : public StreamOut,
             const ::aidl::android::hardware::audio::common::AudioOffloadMetadata& in_offloadMetadata)
             override;
 
-    ::android::status_t open();
-    void close();
+    ::android::status_t openDevice();
+    void closeDevice();
     bool startDevice();
     void post(Wait wait, struct compress* compress);
     void cancel();
