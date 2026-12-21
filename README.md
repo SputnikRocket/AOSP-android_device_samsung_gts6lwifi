@@ -327,8 +327,9 @@ The speakers have two outputs, each one of the ADSP's streams, which it mixes
 into the speakers' TDM port ([`SoundCard.h`](audio/SoundCard.h)): the
 primary output, with three 5 ms periods, where AudioFlinger's fast mixer plays
 the tracks apps ask low latency for (about 31 ms with the tuning's lookahead,
-before the ADSP's share), and a deep buffer output for media, with two 20 ms
-periods, which wakes the processor 50 times a second rather than 200. The
+before the ADSP's share), and a deep buffer output for music, with two 20 ms
+periods, which wakes the processor 50 times a second rather than 200 (the
+audio policy puts music there with `audio.deep_buffer.media`). The
 microphones are recorded in 20 ms periods too. AudioFlinger mixes (and reads)
 a period at a time. Android's low-latency audio feature isn't declared until
 the round trip is measured on the tablet.
@@ -405,10 +406,9 @@ The dynamics follow the volume step: AudioFlinger gives the HAL each track's
 volume in the stream's metadata, and the step is the loudest track's, by
 stock's volume table. At steps 1 and 2 the bands do nothing; from step 3
 they hold loud sounds down, more at each step, and from step 4 they also
-lift quiet ones a little. Two departures from stock, as this tablet's
+lift quiet ones a little. One departure from stock, as this tablet's
 speakers strain with bass at the top steps where stock's protection holds
-them back: the limiter is at -3 dB at steps 14 and 15, and the bass bands'
-caps go on falling from step 13, where stock's stop at step 11. The
+them back: the limiter is at -3 dB at steps 14 and 15. The
 processing delays the speakers by 16 ms (768 frames, in the latency and the
 position the HAL reports). For the four speakers it takes about 90 million
 instructions per second of sound, counted on a PC: the four speakers'
