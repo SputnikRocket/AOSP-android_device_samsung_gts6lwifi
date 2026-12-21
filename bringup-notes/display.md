@@ -89,6 +89,10 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   The panel showed the stock calibration's sRGB mode only, with no choice of
   colour modes in Settings.
 
+- 2026-12-16 `b7f09a6` **settings: Sunlight boost and charge limit, in Settings**
+  The panel's sunlight boost and the health HAL's charge limit had no switch
+  in Settings: Android has none for either.
+
 - 2026-12-20 `b1a9bca` **audio: Play an external display's speakers over DisplayPort**
   A display on the USB-C port played no sound: the audio HAL had no output for
   it, and Android didn't know it was there.

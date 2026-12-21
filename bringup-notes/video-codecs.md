@@ -1,8 +1,9 @@
 # Video codecs
 
 Codec2's V4L2 components (external/v4l2_codec2) as the AIDL component store,
-with stock's codec limits; the hardware encoders rank after the software ones,
-as they can't take screen recordings.
+with stock's codec limits, ahead of the software codecs; the store lets the
+CPU read the encoders' input, which they convert from RGB for screen
+recordings.
 
 See also: the kernel tree's bringup-notes/video-codecs.md, for the other tree's side, where it has one.
 
@@ -66,3 +67,15 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   Comments in the build files, the HALs, sepolicy, the fstab and the media
   configuration now give the reason for each choice, without the history of
   how it was found. Comments only.
+
+- 2026-12-20 `b0681fc` **media: Let the CPU read the hardware encoders' input**
+  The V4L2 encoders convert RGB input, as SurfaceFlinger gives a screen
+  recording, to NV12 on the CPU, but report an input usage for the video
+  encoder alone: minigbm then refuses to map the buffers, and screen
+  recordings came out empty. The store now adds CPU reads to the input usage
+  the encoders' interfaces report.
+
+- 2026-12-20 `047a9ab` **media: The hardware encoders first again**
+  The encoders ranked after the software ones because they couldn't map screen
+  recordings' input; the store now lets them. Rank them by default, first, as
+  the decoders.

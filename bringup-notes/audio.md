@@ -4,7 +4,7 @@ The AIDL audio HAL with this device's primary module: the four speakers with
 stereo that follows the rotation, stock's Sound Booster tuning (reimplemented
 from its decoded values), the amplifiers' calibration and protection settings,
 and the two microphones; a fast output for low-latency tracks beside a deep
-buffer one for media, and a display's speakers over DisplayPort.
+buffer one for music, and a display's speakers over DisplayPort.
 
 See also: the kernel tree's bringup-notes/audio.md, for the other tree's side, where it has one.
 
@@ -273,3 +273,18 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   The speakers had one output, with 20 ms periods: too long for AudioFlinger's
   fast mixer, so apps asking for low latency (games, instruments, AAudio and
   Oboe) got the normal mixer's.
+
+- 2026-12-20 `442ec06` **audio: Size AudioFlinger's buffer from the stream's flags**
+  Module::calculateBufferSizeFrames() takes the stream's I/O flags as well, so
+  the override no longer built. Pick the period from the flags, as the streams
+  do, instead of telling the outputs apart by latency.
+
+- 2026-12-20 `7be642c` **audio: Play music from the deep buffer output**
+  The audio policy puts music on the deep buffer output only with
+  audio.deep_buffer.media set; without it, music played from the primary
+  output in 5 ms periods, four times the wakeups of the deep buffer's.
+
+- 2026-12-20 `126e631` **audio: Stock's equalizer caps again at the top three volume steps**
+  The lower bass caps at steps 13, 14 and 15 did not help: step 14 still
+  strains with bass-heavy music. Go back to stock's caps there; the -3 dB
+  limiter at steps 14 and 15 stays.
