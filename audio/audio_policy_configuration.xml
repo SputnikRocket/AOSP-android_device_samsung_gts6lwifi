@@ -32,7 +32,10 @@
              stereo. The tablet has no headphone jack: its line out is an
              external display's speakers, over DisplayPort on the USB-C
              port, which Android connects from the DisplayPort controller's
-             jack while the display has audio. -->
+             jack while the display has audio. Music to the display can be
+             decoded by the ADSP (compressed offload), which lets the
+             processor sleep; music to the speakers is decoded by Android,
+             as their tuning runs on the processor. -->
         <module name="primary" halVersion="3.0">
             <attachedDevices>
                 <item>Speaker</item>
@@ -53,6 +56,13 @@
                 <mixPort name="display port output" role="source">
                     <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
                              samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+                </mixPort>
+                <mixPort name="display port compressed offload" role="source"
+                         flags="AUDIO_OUTPUT_FLAG_DIRECT AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD AUDIO_OUTPUT_FLAG_NON_BLOCKING AUDIO_OUTPUT_FLAG_GAPLESS_OFFLOAD"
+                         maxOpenCount="1" maxActiveCount="1">
+                    <profile name="" format="AUDIO_FORMAT_MP3"
+                             samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000"
+                             channelMasks="AUDIO_CHANNEL_OUT_MONO AUDIO_CHANNEL_OUT_STEREO"/>
                 </mixPort>
                 <mixPort name="primary input" role="sink">
                     <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
@@ -75,7 +85,8 @@
             </devicePorts>
             <routes>
                 <route type="mix" sink="Speaker" sources="primary output,deep buffer output"/>
-                <route type="mix" sink="Line Out" sources="display port output"/>
+                <route type="mix" sink="Line Out"
+                       sources="display port output,display port compressed offload"/>
                 <route type="mix" sink="primary input" sources="Built-In Mic"/>
             </routes>
         </module>

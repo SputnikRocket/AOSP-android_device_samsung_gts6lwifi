@@ -26,6 +26,7 @@
 #include "SoundCard.h"
 #include "StreamInMics.h"
 #include "StreamOutDisplayPort.h"
+#include "StreamOutDisplayPortOffload.h"
 
 using aidl::android::hardware::audio::common::SinkMetadata;
 using aidl::android::hardware::audio::common::SourceMetadata;
@@ -93,8 +94,12 @@ ndk::ScopedAStatus PrimaryModule::createOutputStream(
         LOG(ERROR) << __func__ << ": MMAP streams are not supported";
         return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
     }
-    // The primary and deep buffer outputs play the speakers; the other, an
+    // The primary and deep buffer outputs play the speakers; the others, an
     // external display's (audio_policy_configuration.xml)
+    if (hasOutputFlag(context.getFlags(), AudioOutputFlags::COMPRESS_OFFLOAD)) {
+        return createStreamInstance<StreamOutDisplayPortOffload>(result, std::move(context),
+                                                                 sourceMetadata, offloadInfo);
+    }
     const SpeakerPcm* pcm = speakerPcmFor(context.getFlags());
     if (pcm == nullptr) {
         return createStreamInstance<StreamOutDisplayPort>(result, std::move(context),
@@ -118,11 +123,16 @@ int32_t PrimaryModule::getNominalLatencyMs(const AudioPortConfig& portConfig) {
 // writes, and its record thread reads, a period at a time: 5 ms for the
 // primary output, where its fast mixer runs. AOSP's default rounds the
 // nominal latency up to a power of two: here more than the sound card's
-// whole buffer, so that each write would wait out every period.
+// whole buffer, so that each write would wait out every period. For
+// compressed data, a fragment of the ADSP's buffer, in bytes.
 ndk::ScopedAStatus PrimaryModule::calculateBufferSizeFrames(const AudioFormatDescription& format,
                                                             const AudioIoFlags& flags,
                                                             int32_t latencyMs, int32_t sampleRateHz,
                                                             int32_t* bufferSizeFrames) {
+    if (StreamOutDisplayPortOffload::isSupported(format)) {
+        *bufferSizeFrames = static_cast<int32_t>(StreamOutDisplayPortOffload::kFragmentSize);
+        return ndk::ScopedAStatus::ok();
+    }
     if (format.type != AudioFormatType::PCM) {
         return Module::calculateBufferSizeFrames(format, flags, latencyMs, sampleRateHz,
                                                  bufferSizeFrames);

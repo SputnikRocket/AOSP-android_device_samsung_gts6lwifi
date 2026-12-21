@@ -21,11 +21,14 @@ package {
 // AOSP's default audio HAL service, with this device's primary module: the
 // four speakers, which play stereo as the screen is turned
 // (StreamOutSpeakers.cpp), with the stock firmware's tuning for them
-// (SpeakerDsp.h), protected by their amplifiers' DSPs (SpeakerAmps.h), and
-// the two microphones (StreamInMics.cpp). The other modules (Bluetooth,
-// remote submix) are AOSP's. It runs in place of the core service of AOSP's audio APEX
-// (com.android.hardware.audio), which provides the rest: the effects, their
-// service, and the VINTF declarations (see the init script).
+// (SpeakerDsp.h), protected by their amplifiers' DSPs (SpeakerAmps.h); the
+// two microphones (StreamInMics.cpp); and an external display's speakers,
+// over DisplayPort (StreamOutDisplayPort.cpp), with music decoded by the
+// ADSP (StreamOutDisplayPortOffload.cpp). The other modules (Bluetooth,
+// USB, remote submix) are AOSP's. It runs in place of the core service of
+// AOSP's audio APEX (com.android.hardware.audio), which provides the rest:
+// the effects, their service, and the VINTF declarations (see the init
+// script).
 //
 // It is installed in an APEX of its own, as AOSP's is in its APEX, with the
 // libraries it links: on /vendor, AOSP's Bluetooth audio provider
@@ -71,6 +74,7 @@ cc_binary {
         "liblog",
         "libmedia_helper",
         "libstagefright_foundation",
+        "libtinycompress",
     ],
     srcs: [
         "PrimaryModule.cpp",
@@ -81,6 +85,7 @@ cc_binary {
         "SpeakerTuning.cpp",
         "StreamInMics.cpp",
         "StreamOutDisplayPort.cpp",
+        "StreamOutDisplayPortOffload.cpp",
         "StreamOutSpeakers.cpp",
         "main.cpp",
     ],
