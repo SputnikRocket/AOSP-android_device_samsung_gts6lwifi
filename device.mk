@@ -306,6 +306,23 @@ PRODUCT_VENDOR_PROPERTIES += \
     ro.vendor.v4l2_codec2.encode_concurrent_instances=16 \
     debug.stagefright.c2-poolmask=0xf50000
 
+# Cameras: upstream libcamera, with its software ISP for the camera
+# subsystem's raw frames and stock's ISP tuning (camera/), built once its
+# checkout is set up (camera/libcamera/README.md). No camera HAL yet: `cam`
+# (userdebug) captures from the shell. libcamera logs to logcat with
+# LIBCAMERA_LOG_FILE=syslog.
+ifneq ($(wildcard external/libcamera-upstream/Android.bp),)
+PRODUCT_SOONG_NAMESPACES += external/libcamera-upstream
+PRODUCT_PACKAGES += \
+    libcamera \
+    ipa_softisp \
+    libcamera_softisp_uncalibrated.yaml \
+    gts6lwifi_libcamera_tuning_s5k3m5 \
+    gts6lwifi_libcamera_tuning_s5k4ha \
+    gts6lwifi_libcamera_tuning_s5k5e9
+PRODUCT_PACKAGES_DEBUG += cam
+endif
+
 #
 # Remote processors: the kernel has the protection domain mapper and the
 # QRTR name service built in; the modem (which also runs the WLAN firmware)

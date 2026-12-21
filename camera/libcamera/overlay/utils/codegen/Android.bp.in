@@ -1,0 +1,28 @@
+// libcamera's code generators for controls, properties and formats, as
+// Soong host tools (setup.sh installs this as utils/codegen/Android.bp)
+
+python_library_host {
+    name: "libcamera_controls_lib",
+    srcs: ["controls.py"],
+}
+
+python_binary_host {
+    name: "libcamera_gen_controls",
+    main: "gen-controls.py",
+    srcs: ["gen-controls.py"],
+    libs: [
+        "libcamera_controls_lib",
+        "py-jinja",
+        "pyyaml",
+    ],
+}
+
+python_binary_host {
+    name: "libcamera_gen_formats",
+    main: "gen-formats.py",
+    srcs: ["gen-formats.py"],
+    libs: [
+        "py-jinja",
+        "pyyaml",
+    ],
+}

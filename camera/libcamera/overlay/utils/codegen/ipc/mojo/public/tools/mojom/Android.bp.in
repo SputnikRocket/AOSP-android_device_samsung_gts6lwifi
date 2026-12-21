@@ -1,0 +1,39 @@
+// The mojom package, at the top of the tools' zip, where the scripts import
+// it from (setup.sh installs this as
+// utils/codegen/ipc/mojo/public/tools/mojom/Android.bp)
+
+python_library_host {
+    name: "libcamera_mojom",
+    srcs: [
+        "mojom/__init__.py",
+        "mojom/error.py",
+        "mojom/fileutil.py",
+        "mojom/generate/__init__.py",
+        "mojom/generate/check.py",
+        "mojom/generate/generator.py",
+        "mojom/generate/module.py",
+        "mojom/generate/pack.py",
+        "mojom/generate/template_expander.py",
+        "mojom/generate/translate.py",
+        "mojom/parse/__init__.py",
+        "mojom/parse/ast.py",
+        "mojom/parse/conditional_features.py",
+        "mojom/parse/lexer.py",
+        "mojom/parse/parser.py",
+    ],
+    libs: [
+        "py-jinja",
+        "py-ply",
+    ],
+}
+
+// The parser, where parser.py imports it from
+python_library_host {
+    name: "libcamera_mojom_parser_lib",
+    pkg_path: "mojo/public/tools/mojom",
+    srcs: [
+        "__init__.py",
+        "mojom_parser.py",
+    ],
+    libs: ["libcamera_mojom"],
+}

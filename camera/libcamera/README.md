@@ -1,0 +1,77 @@
+# libcamera for the cameras
+
+The camera subsystem (CAMSS) gives raw Bayer frames: the IFEs' own image
+pipeline, and the offline ISP, have no mainline driver. Upstream libcamera
+turns them into images with its simple pipeline handler and software ISP
+(debayering, black level, white balance, colour correction, lens shading,
+exposure and gain), tuned with stock's decoded tuning (`../tuning`).
+
+AOSP's `external/libcamera` is ChromeOS's, without the software ISP, so the
+device builds upstream's, v0.8.0, from a checkout of its own, with build
+files from here, in a Soong namespace of its own.
+
+## Setup
+
+1. Copy [`local_manifest.xml`](local_manifest.xml) to
+   `.repo/local_manifests/`, and `repo sync external/libcamera-upstream`.
+2. From the top of the tree, after each sync of it:
+
+   ```bash
+   device/samsung/gts6lwifi/camera/libcamera/setup.sh
+   ```
+
+   It copies [`overlay`](overlay) into the checkout: the `Android.bp` files
+   (`Android.bp.in` here, so that Soong doesn't read them in this tree), the
+   device's sources, and the files Soong's packaging of libcamera's code
+   generators needs. Upstream's own files stay as they are.
+
+`device.mk` builds libcamera, the software ISP's IPA, the tuning, and
+`cam` (userdebug) only once the checkout has its `Android.bp`.
+
+## What the build has
+
+As meson would build it with `-Dpipelines=simple -Dipas=simple
+-Dsoftisp-gpu=disabled -Dudev=disabled -Dtracing=disabled`:
+
+* `libcamera-base`, `libcamera` (`/vendor/lib64`): the simple pipeline
+  handler, which takes `qcom-camss` with the software ISP on the CPU.
+* `ipa_softisp` (`/vendor/lib64/libcamera`): the software ISP's IPA, with
+  sensor helpers for the S5K3M5, S5K4HA and S5K5E9
+  ([`overlay/gts6lwifi/camera_sensor_helpers.cpp`](overlay/gts6lwifi/camera_sensor_helpers.cpp)):
+  analogue gain code over 32, as their drivers take it.
+* The tuning, in `/vendor/etc/libcamera/ipa/softisp/<sensor>.yaml`.
+* `cam`, libcamera's capture tool.
+
+Device specifics:
+
+* **IPA modules run in the camera's process.** libcamera only does that for
+  a module signed at build time with OpenSSL, which Android's build doesn't
+  have; it runs any other in a process of its own. The modules here are on
+  the vendor partition, which verified boot protects:
+  [`overlay/gts6lwifi/ipa_trust.cpp`](overlay/gts6lwifi/ipa_trust.cpp)
+  takes the place of the signature check.
+* **The code generators** (controls, formats, and the IPC interfaces from
+  `.mojom` files) run as Soong host tools. The mojo tools find Jinja's
+  precompiled templates from their own path, which is inside a zip in a
+  Soong tool: [`precompile_templates.py`](overlay/utils/codegen/ipc/precompile_templates.py)
+  precompiles them from the templates' paths instead, as upstream's
+  `precompile` does. `version.h`, `version.cpp` and the tracepoints header
+  (no tracing) are filled in with `sed`.
+* **Logging**: libcamera logs to stderr, or to logcat with
+  `LIBCAMERA_LOG_FILE=syslog` (bionic's `syslog()`).
+
+## Trying it
+
+As root (`adb root`):
+
+```bash
+cam -l
+LIBCAMERA_LOG_LEVELS='*:INFO' cam -c 1 -C10 -s width=1920,height=1080,pixelformat=RGB888 -F/data/local/tmp/cam-#.ppm
+```
+
+## Not yet
+
+An Android camera HAL. libcamera's own (`src/android`) needs a YUV stream
+for each Android stream, and more than one stream per camera, while the
+software ISP gives one RGB stream; Android's camera apps ask for a preview
+and a full size JPEG at once.

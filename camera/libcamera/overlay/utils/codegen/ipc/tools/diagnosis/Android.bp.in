@@ -1,0 +1,7 @@
+// The bindings generator's diagnosis helper, at the top of the tools' zip
+// (setup.sh installs this as utils/codegen/ipc/tools/diagnosis/Android.bp)
+
+python_library_host {
+    name: "libcamera_mojom_diagnosis",
+    srcs: ["crbug_1001171.py"],
+}
