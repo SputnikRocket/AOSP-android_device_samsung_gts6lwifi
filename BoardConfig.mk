@@ -92,7 +92,6 @@ BOARD_DTBOIMG_PARTITION_SIZE := 10485760
 BOARD_KERNEL_CMDLINE := \
     androidboot.hardware=gts6lwifi \
     androidboot.boot_devices=soc@0/1d84000.ufshc \
-    androidboot.usbcontroller=a600000.usb \
     androidboot.memcg=1 \
     androidboot.verifiedbootstate=orange \
     firmware_class.path=/vendor/firmware \
