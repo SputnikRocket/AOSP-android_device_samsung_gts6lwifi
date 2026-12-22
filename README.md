@@ -535,7 +535,7 @@ it from the `boot` partition, will choose one:
 
 | Part | State |
 | --- | --- |
-| `super` | In use, with one copy of `system` and `vendor` (below). It has room for two slots of up to 3.6 GiB each, so updates need neither space on `/data` nor snapshots |
+| `super` | Built by default, with one copy of `system` and `vendor` (below). It has room for two slots of up to 3.6 GiB each, so updates need neither space on `/data` nor snapshots |
 | Kernel | Has what logical partitions and updates use (device-mapper's linear, verity and user targets, ublk) |
 | U-Boot on this tablet | To do. Upstream has SM8150's clocks, pins, UFS PHY and regulators, and is made to be started by Qualcomm's bootloaders as this tablet's starts a kernel |
 | `boot_a` and `boot_b` | To do: U-Boot finds partitions by the tablet's partition table only, and has to learn to read `super`'s |
