@@ -94,13 +94,14 @@ uint32_t CodedFormat(const std::string& mediaType) {
     return 0;
 }
 
-// GRALLOC_USAGE_SW_READ_OFTEN (BufferUsage::CPU_READ_OFTEN)
-constexpr uint64_t kUsageCpuReadOften = 0x3;
+// CPU reads, as Codec2 has them: Android makes that gralloc's frequent CPU
+// reads. Gralloc's own bits differ: its bit 1 is Codec2's protected memory.
+constexpr uint64_t kUsageCpuRead = C2MemoryUsage::CPU_READ;
 
 // Adds CPU reads to the input usage an encoder's interface reports
 void AddCpuRead(C2Param* param) {
     if (param && param->index() == C2StreamUsageTuning::input::PARAM_TYPE) {
-        static_cast<C2StreamUsageTuning::input*>(param)->value |= kUsageCpuReadOften;
+        static_cast<C2StreamUsageTuning::input*>(param)->value |= kUsageCpuRead;
     }
 }
 
