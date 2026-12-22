@@ -118,3 +118,7 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-22 `f8f79f1` **settings: Keep the pages clear of the title bar**
   The switches for the sunlight boost and the charge limit were behind it.
+
+- 2026-12-22 `af62299` **settings: Start the pages below the title bar**
+  The insets a page is given leave room for the status bar only, and the title
+  bar lies on top of the page: measure where it ends.
