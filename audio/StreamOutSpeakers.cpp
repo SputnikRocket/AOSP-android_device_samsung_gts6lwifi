@@ -186,6 +186,10 @@ void StreamOutSpeakers::updateVolumeStep(const SourceMetadata& sourceMetadata) {
         mDiscard = true;
         return ::android::OK;
     }
+    if (pcm_get_buffer_size(mPcm) != config.stop_threshold) {
+        LOG(ERROR) << __func__ << ": the sound card's buffer has " << pcm_get_buffer_size(mPcm)
+                   << " frames, not " << config.stop_threshold;
+    }
 
     // Preparing the PCM turns the amplifiers on, and runs their DSPs
     if (pcm_prepare(mPcm) != 0) {

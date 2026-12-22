@@ -26,7 +26,7 @@
 
     <modules>
         <!-- The speakers play stereo, mapped onto all four by the screen's
-             rotation, from two outputs: the primary one, with 5 ms periods,
+             rotation, from two outputs: the primary one, with 10 ms periods,
              where AudioFlinger's fast mixer plays low-latency tracks, and
              a deep buffer one for media, which wakes the processor less. The two microphones record mono (the main one) or
              stereo. The tablet has no headphone jack: its line out is an

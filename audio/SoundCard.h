@@ -26,8 +26,13 @@ namespace aidl::android::hardware::audio::core::gts6lwifi {
 inline constexpr unsigned int kPeriodFrames = 960;
 inline constexpr unsigned int kPeriodCount = 2;
 
+// The ADSP takes periods in steps of 10 ms. The kernel rounds others up, and
+// gives a larger buffer than asked for: a stop threshold for the smaller one
+// then stops the PCM as soon as it starts.
+inline constexpr unsigned int kPeriodStepFrames = 480;
+
 // The speakers' two playback streams, two of the ADSP's, which it mixes into
-// the speakers' TDM port: the primary output's, with 5 ms periods, for the
+// the speakers' TDM port: the primary output's, with 10 ms periods, for the
 // low-latency tracks AudioFlinger's fast mixer plays; and the deep buffer
 // output's, with the periods above, for media, which wakes the processor
 // less. Three periods for the first: its worker thread isn't real time.
@@ -42,9 +47,9 @@ struct SpeakerPcm {
 inline constexpr SpeakerPcm kSpeakerPcmFast = {
         .device = 0,
         .routeControl = "SEC_TDM_RX_0 Audio Mixer MultiMedia1",
-        .periodFrames = 240,
+        .periodFrames = 480,
         .periodCount = 3,
-        .startFrames = 240,
+        .startFrames = 480,
 };
 
 inline constexpr SpeakerPcm kSpeakerPcmDeep = {
@@ -54,5 +59,9 @@ inline constexpr SpeakerPcm kSpeakerPcmDeep = {
         .periodCount = kPeriodCount,
         .startFrames = kPeriodFrames * kPeriodCount / 2,
 };
+
+static_assert(kPeriodFrames % kPeriodStepFrames == 0);
+static_assert(kSpeakerPcmFast.periodFrames % kPeriodStepFrames == 0);
+static_assert(kSpeakerPcmDeep.periodFrames % kPeriodStepFrames == 0);
 
 }  // namespace aidl::android::hardware::audio::core::gts6lwifi

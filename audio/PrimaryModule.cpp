@@ -120,7 +120,7 @@ int32_t PrimaryModule::getNominalLatencyMs(const AudioPortConfig& portConfig) {
 }
 
 // AudioFlinger's buffer: a period of the output's PCM, so that its mixer
-// writes, and its record thread reads, a period at a time: 5 ms for the
+// writes, and its record thread reads, a period at a time: 10 ms for the
 // primary output, where its fast mixer runs. AOSP's default rounds the
 // nominal latency up to a power of two: here more than the sound card's
 // whole buffer, so that each write would wait out every period. For

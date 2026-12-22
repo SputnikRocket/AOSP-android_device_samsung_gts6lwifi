@@ -330,12 +330,12 @@ tuning.
 
 The speakers have two outputs, each one of the ADSP's streams, which it mixes
 into the speakers' TDM port ([`SoundCard.h`](audio/SoundCard.h)): the
-primary output, with three 5 ms periods, where AudioFlinger's fast mixer plays
-the tracks apps ask low latency for (about 31 ms with the tuning's lookahead,
-before the ADSP's share), and a deep buffer output for music, with two 20 ms
-periods, which wakes the processor 50 times a second rather than 200 (the
-audio policy puts music there with `audio.deep_buffer.media`). The
-microphones are recorded in 20 ms periods too. AudioFlinger mixes (and reads)
+primary output, with three 10 ms periods, the shortest the ADSP takes, where
+AudioFlinger's fast mixer plays the tracks apps ask low latency for (about
+46 ms with the tuning's lookahead, before the ADSP's share), and a deep buffer
+output for music, with two 20 ms periods, which wakes the processor 50 times a
+second rather than 100 (the audio policy puts music there with
+`audio.deep_buffer.media`). The microphones are recorded in 20 ms periods too. AudioFlinger mixes (and reads)
 a period at a time. Android's low-latency audio feature isn't declared until
 the round trip is measured on the tablet.
 
