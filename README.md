@@ -29,7 +29,7 @@ and the kernel tree has its own.
 | Bluetooth (WCN3998) | Works, A2DP included: the default Bluetooth HAL over the kernel's HCI user channel | [Bluetooth](bringup-notes/bluetooth.md) |
 | Speakers (four CS35L41) | Stereo on all four, following the screen's rotation, with stock's speaker protection, calibration, volume steps and Sound Booster tuning, on a fast output for low-latency apps and a deep buffer one for media (see [Audio](#audio)). Compressed offload is for a display's speakers only: on the tablet's, it would skip their routing and tuning | [audio](bringup-notes/audio.md) |
 | Microphones (CS48L33) | Work: the main microphone for mono, both for stereo, with stock's routing, filter and gains | [audio](bringup-notes/audio.md) |
-| Video codecs (Venus) | The hardware decoders (H.264, HEVC, VP8, VP9) and encoders (H.264, VP8), through v4l2_codec2, with stock's limits, ahead of the software ones; the encoders' input buffers can be read by the CPU, which converts screen recordings' RGB. Screen recording works, but a damaged frame may be in it (open). Playback still shows no picture: fixes in the kernel, to be tested | [video codecs](bringup-notes/video-codecs.md) |
+| Video codecs (Venus) | The hardware decoders (H.264, HEVC, VP8, VP9) and encoders (H.264, VP8), through v4l2_codec2, with stock's limits, ahead of the software ones; the encoders' input buffers can be read by the CPU, which converts screen recordings' RGB. Screen recording works, but a frame or two may be damaged in it: fix in the kernel, to be tested. Playback still shows no picture: the service now gives the decoders the surface's buffers in a form they know, to be tested. HEVC doesn't start at all (open) | [video codecs](bringup-notes/video-codecs.md) |
 | Cameras | Not yet: stock's ISP tuning is decoded for libcamera's software ISP; no camera HAL yet | [cameras](bringup-notes/cameras.md) |
 | Sensors | Accelerometer, gyroscope, magnetometer, light, and the sensor core's virtual sensors, through this device's sensors sub-HAL and hexagonrpcd, with batching in the sensor core, direct channels for apps, and the lift gesture as Android's Lift to wake (off until turned on in Settings) | [sensors](bringup-notes/sensors.md) |
 | Battery | Level, temperature, health (the measured capacity's share of the design's), charge left and charge cycles, through AOSP's health HAL with a cycle counter; stock's charge currents, temperature limits and ageing compensation (a lower full voltage as the cycles add up). Fast charging as stock: Samsung AFC and Quick Charge 2.0 at 9 V, and a USB Type-C or Power Delivery charger's current, up to 15 W, less when the tablet or the charger is hot. Settings, Battery, Protect battery charges to 85%, as stock's battery protection | [battery and charging](bringup-notes/battery-and-charging.md) |
@@ -535,7 +535,7 @@ it from the `boot` partition, will choose one:
 
 | Part | State |
 | --- | --- |
-| `super` | Built by default, with one copy of `system` and `vendor` (below). It has room for two slots of up to 3.6 GiB each, so updates need neither space on `/data` nor snapshots |
+| `super` | In use, with one copy of `system` and `vendor` (below). It has room for two slots of up to 3.6 GiB each, so updates need neither space on `/data` nor snapshots |
 | Kernel | Has what logical partitions and updates use (device-mapper's linear, verity and user targets, ublk) |
 | U-Boot on this tablet | To do. Upstream has SM8150's clocks, pins, UFS PHY and regulators, and is made to be started by Qualcomm's bootloaders as this tablet's starts a kernel |
 | `boot_a` and `boot_b` | To do: U-Boot finds partitions by the tablet's partition table only, and has to learn to read `super`'s |
@@ -558,7 +558,7 @@ First, the tablet has to show:
 `system` and `vendor` are logical partitions. They share the space of the two
 stock partitions, 7.4 GiB, through a table at the start of the stock `system`
 partition. They take about 1 GiB of it. The tablet's own partition table does
-not change, and `/data` is kept. Not tested on the tablet yet.
+not change, and `/data` is kept.
 
 Their names have no `_a` or `_b`, unlike on tablets with slots: the build
 adds those with `AB_OTA_UPDATER`, and init then needs the slot from the

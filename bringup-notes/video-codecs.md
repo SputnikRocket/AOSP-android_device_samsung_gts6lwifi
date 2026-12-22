@@ -3,7 +3,9 @@
 Codec2's V4L2 components (external/v4l2_codec2) as the AIDL component store,
 with stock's codec limits, ahead of the software codecs; the store lets the
 CPU read the encoders' input, which they convert from RGB for screen
-recordings.
+recordings. The decoders don't know the allocator that a surface's buffers
+come from with an AIDL service, and stopped there: the service now presents
+the buffers as BufferQueue's, which they do know (to be tested).
 
 See also: the kernel tree's bringup-notes/video-codecs.md, for the other tree's side, where it has one.
 
@@ -83,3 +85,8 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-22 `7703aa2` **media: Ask for CPU reads, not protected memory, for the encoders**
   The usage added to the encoders' input was gralloc's value, which Codec2
   reads as protected memory: SurfaceFlinger got no buffer for a recording.
+
+- 2026-12-22 `77db85c` **media: Let the decoders take the surface's buffers**
+  The decoders tell the picture buffers apart by the pool's allocator, and
+  didn't know the one that AIDL services get a surface's buffers from: playback
+  stopped at the first. The service wraps the pool, without a patch to AOSP.
