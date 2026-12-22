@@ -16,7 +16,6 @@
 
 package org.gts6lwifi.settings;
 
-import android.app.Activity;
 import android.hardware.health.BatteryChargingPolicy;
 import android.hardware.health.IHealth;
 import android.os.Bundle;
@@ -24,30 +23,26 @@ import android.os.IBinder;
 import android.os.RemoteException;
 import android.os.ServiceManager;
 import android.os.ServiceSpecificException;
-import android.preference.Preference;
-import android.preference.PreferenceFragment;
-import android.preference.SwitchPreference;
 import android.util.Log;
+
+import androidx.fragment.app.Fragment;
+import androidx.preference.Preference;
+
+import com.android.settingslib.widget.MainSwitchPreference;
+import com.android.settingslib.widget.SettingsBasePreferenceFragment;
 
 /**
  * The charge limit: Android's long life charging policy, which the health
  * HAL keeps, and implements as stock's battery protection (85%, again
  * below 80%).
  */
-public class BatterySettingsActivity extends Activity {
+public class BatterySettingsActivity extends PageActivity {
     private static final String TAG = "Gts6lwifiSettings";
     private static final String HEALTH_SERVICE = IHealth.DESCRIPTOR + "/default";
 
     @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        PageInsets.apply(this);
-        if (savedInstanceState == null) {
-            getFragmentManager()
-                    .beginTransaction()
-                    .replace(android.R.id.content, new BatteryFragment())
-                    .commit();
-        }
+    Fragment createPage() {
+        return new BatteryFragment();
     }
 
     /** The health HAL, or null if it isn't there */
@@ -56,26 +51,32 @@ public class BatterySettingsActivity extends Activity {
         return binder != null ? IHealth.Stub.asInterface(binder) : null;
     }
 
-    public static class BatteryFragment extends PreferenceFragment
+    public static class BatteryFragment extends SettingsBasePreferenceFragment
             implements Preference.OnPreferenceChangeListener {
+        private MainSwitchPreference mLimit;
         private IHealth mHealth;
 
         @Override
-        public void onCreate(Bundle savedInstanceState) {
-            super.onCreate(savedInstanceState);
-            addPreferencesFromResource(R.xml.battery_settings);
+        public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
+            setPreferencesFromResource(R.xml.battery_settings, rootKey);
+            mLimit = findPreference("charge_limit");
+            mLimit.setOnPreferenceChangeListener(this);
+        }
 
-            SwitchPreference limit = (SwitchPreference) findPreference("charge_limit");
+        @Override
+        public void onResume() {
+            super.onResume();
             mHealth = getHealth();
             try {
                 if (mHealth == null) throw new UnsupportedOperationException();
-                limit.setChecked(mHealth.getChargingPolicy() == BatteryChargingPolicy.LONG_LIFE);
-                limit.setOnPreferenceChangeListener(this);
+                mLimit.setChecked(mHealth.getChargingPolicy() == BatteryChargingPolicy.LONG_LIFE);
+                mLimit.setEnabled(true);
+                mLimit.setSummary(null);
             } catch (RemoteException | ServiceSpecificException
                     | UnsupportedOperationException e) {
                 Log.w(TAG, "No charging policy", e);
-                limit.setEnabled(false);
-                limit.setSummary(R.string.charge_limit_unavailable);
+                mLimit.setEnabled(false);
+                mLimit.setSummary(R.string.charge_limit_unavailable);
             }
         }
 

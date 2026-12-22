@@ -14,11 +14,23 @@
      See the License for the specific language governing permissions and
      limitations under the License.
 -->
-<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
-    <SwitchPreference
+<PreferenceScreen
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <com.android.settingslib.widget.IllustrationPreference
+        android:key="sunlight_boost_illustration"
+        android:selectable="false"
+        android:persistent="false"
+        app:lottie_rawRes="@drawable/sunlight_boost_illustration" />
+
+    <com.android.settingslib.widget.MainSwitchPreference
         android:key="sunlight_boost"
-        android:title="@string/sunlight_boost_title"
-        android:summary="@string/sunlight_boost_details"
-        android:defaultValue="false"
+        android:title="@string/sunlight_boost_switch"
+        android:persistent="false" />
+
+    <com.android.settingslib.widget.FooterPreference
+        android:key="sunlight_boost_footer"
+        android:title="@string/sunlight_boost_details"
         android:persistent="false" />
 </PreferenceScreen>

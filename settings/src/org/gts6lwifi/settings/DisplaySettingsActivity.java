@@ -16,43 +16,43 @@
 
 package org.gts6lwifi.settings;
 
-import android.app.Activity;
 import android.os.Bundle;
 import android.os.SystemProperties;
-import android.preference.Preference;
-import android.preference.PreferenceFragment;
-import android.preference.SwitchPreference;
+
+import androidx.fragment.app.Fragment;
+import androidx.preference.Preference;
+
+import com.android.settingslib.widget.MainSwitchPreference;
+import com.android.settingslib.widget.SettingsBasePreferenceFragment;
 
 /**
  * The sunlight boost: a property that init hands to the panel's driver
  * (its sunlight_boost attribute), which then shows full brightness at its
  * high brightness mode's top.
  */
-public class DisplaySettingsActivity extends Activity {
+public class DisplaySettingsActivity extends PageActivity {
     static final String SUNLIGHT_BOOST_PROPERTY = "persist.sys.gts6lwifi.sunlight_boost";
 
     @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        PageInsets.apply(this);
-        if (savedInstanceState == null) {
-            getFragmentManager()
-                    .beginTransaction()
-                    .replace(android.R.id.content, new DisplayFragment())
-                    .commit();
-        }
+    Fragment createPage() {
+        return new DisplayFragment();
     }
 
-    public static class DisplayFragment extends PreferenceFragment
+    public static class DisplayFragment extends SettingsBasePreferenceFragment
             implements Preference.OnPreferenceChangeListener {
-        @Override
-        public void onCreate(Bundle savedInstanceState) {
-            super.onCreate(savedInstanceState);
-            addPreferencesFromResource(R.xml.display_settings);
+        private MainSwitchPreference mBoost;
 
-            SwitchPreference boost = (SwitchPreference) findPreference("sunlight_boost");
-            boost.setChecked(SystemProperties.getBoolean(SUNLIGHT_BOOST_PROPERTY, false));
-            boost.setOnPreferenceChangeListener(this);
+        @Override
+        public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
+            setPreferencesFromResource(R.xml.display_settings, rootKey);
+            mBoost = findPreference("sunlight_boost");
+            mBoost.setOnPreferenceChangeListener(this);
+        }
+
+        @Override
+        public void onResume() {
+            super.onResume();
+            mBoost.setChecked(SystemProperties.getBoolean(SUNLIGHT_BOOST_PROPERTY, false));
         }
 
         @Override

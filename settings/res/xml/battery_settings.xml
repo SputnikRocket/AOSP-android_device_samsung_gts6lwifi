@@ -14,11 +14,23 @@
      See the License for the specific language governing permissions and
      limitations under the License.
 -->
-<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
-    <SwitchPreference
+<PreferenceScreen
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <com.android.settingslib.widget.IllustrationPreference
+        android:key="charge_limit_illustration"
+        android:selectable="false"
+        android:persistent="false"
+        app:lottie_rawRes="@drawable/charge_limit_illustration" />
+
+    <com.android.settingslib.widget.MainSwitchPreference
         android:key="charge_limit"
-        android:title="@string/charge_limit_title"
-        android:summary="@string/charge_limit_details"
-        android:defaultValue="false"
+        android:title="@string/charge_limit_switch"
+        android:persistent="false" />
+
+    <com.android.settingslib.widget.FooterPreference
+        android:key="charge_limit_footer"
+        android:title="@string/charge_limit_details"
         android:persistent="false" />
 </PreferenceScreen>

@@ -19,10 +19,12 @@
 
     <string name="sunlight_boost_title">Sunlight boost</string>
     <string name="sunlight_boost_summary">Full brightness at up to 500 nits, for the outdoors</string>
+    <string name="sunlight_boost_switch">Use sunlight boost</string>
     <string name="sunlight_boost_details">At full brightness, the screen goes on to its high brightness mode, as automatic brightness does in bright light. It uses more power and warms the tablet; the brightness comes down as usual when the tablet is hot.</string>
 
     <string name="charge_limit_title">Protect battery</string>
     <string name="charge_limit_summary" formatted="false">Charge to 85%, for a longer battery life</string>
+    <string name="charge_limit_switch">Use battery protection</string>
     <string name="charge_limit_details" formatted="false">The tablet stops charging at 85% and charges again below 80%, as Samsung\'s battery protection does. Keeping the battery from full slows its ageing.</string>
     <string name="charge_limit_unavailable">The battery service doesn\'t offer this</string>
 </resources>
