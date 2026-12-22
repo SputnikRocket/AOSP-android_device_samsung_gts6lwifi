@@ -491,10 +491,13 @@ depended on, and the AIDL HALs that replace them here.
   to it a few seconds after each connection. drm_hwcomposer gives the
   tablet's backlight to an external display as well, so that Android may
   take its brightness for the display's (not patched here); with automatic
-  brightness off, the slider sets the tablet's only. A desktop of its own at
-  3840 pixels wide flashes dark blue while its picture changes (fixes in the
-  kernel, to be tested); mirroring doesn't. A 5120x1440 display drops the
-  connection after some seconds.
+  brightness off, the slider sets the tablet's only. A desktop of its own
+  flashes dark blue at times while its picture changes (fixes in the kernel,
+  to be tested); mirroring doesn't. A 5120x1440 display drops the connection
+  after some seconds. The launcher or System UI may crash and restart as a
+  display is plugged in or out, or mirroring is switched: they set up or take
+  down the display's taskbar and status bar at the wrong time (AOSP's own, not
+  patched here).
 * **Untested on the tablet** so far: fast charging, the charge limit, the
   ageing compensation, heat throttling of the charging, wake on WLAN,
   sensor batching and direct channels, Lift to wake, the display's
