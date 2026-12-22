@@ -118,10 +118,11 @@ BOARD_KERNEL_CMDLINE += androidboot.selinux=permissive
 BOARD_AVB_ENABLE := false
 
 #
-# Partitions: the stock (non-dynamic) layout. system holds system_ext and
-# product; the erofs images are sized to their contents. Stock sizes:
-# system 6534725632, vendor 1379926016, cache 419430400 (unused by AOSP: the
-# metadata partition), userdata 245737959424 on a 256 GB tablet.
+# Partitions: the stock (non-dynamic) layout, unless TARGET_USES_SUPER (below)
+# is set. system holds system_ext and product; the erofs images are sized to
+# their contents. Stock sizes: system 6534725632, vendor 1379926016, cache
+# 419430400 (unused by AOSP: the metadata partition), userdata 245737959424
+# on a 256 GB tablet.
 #
 BOARD_FLASH_BLOCK_SIZE := 4096
 BOARD_SYSTEMIMAGE_FILE_SYSTEM_TYPE := erofs
@@ -134,6 +135,28 @@ BOARD_F2FS_BLOCKSIZE := 4096
 # Raw images, to write them with dd or TWRP's "Install Image"
 TARGET_USERIMAGES_SPARSE_EROFS_DISABLED := true
 TARGET_USERIMAGES_SPARSE_EXT_DISABLED := true
+
+#
+# Towards seamless updates: TARGET_USES_SUPER=true makes system and vendor
+# logical partitions, in a "super" that spans the two stock partitions. Its
+# own table, at the start of the stock system partition, says where each is;
+# the tablet's partition table stays as it is. The build adds
+# androidboot.super_partition=system to the command line (34 bytes, which
+# leaves no room for the diagnostic options). See README.md, Seamless updates.
+#
+# The group is a little under half of super: a second copy of both has to fit.
+#
+TARGET_USES_SUPER ?= false
+ifeq ($(TARGET_USES_SUPER),true)
+BOARD_SUPER_PARTITION_METADATA_DEVICE := system
+BOARD_SUPER_PARTITION_BLOCK_DEVICES := system vendor
+BOARD_SUPER_PARTITION_SYSTEM_DEVICE_SIZE := 6534725632
+BOARD_SUPER_PARTITION_VENDOR_DEVICE_SIZE := 1379926016
+BOARD_SUPER_PARTITION_SIZE := 7914651648
+BOARD_SUPER_PARTITION_GROUPS := gts6lwifi_dynamic_partitions
+BOARD_GTS6LWIFI_DYNAMIC_PARTITIONS_SIZE := 3953131520
+BOARD_GTS6LWIFI_DYNAMIC_PARTITIONS_PARTITION_LIST := system vendor
+endif
 
 #
 # Graphics

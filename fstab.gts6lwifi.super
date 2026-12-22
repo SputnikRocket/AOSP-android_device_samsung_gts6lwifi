@@ -1,0 +1,18 @@
+# Android fstab for a build with TARGET_USES_SUPER=true (see BoardConfig.mk):
+# system and vendor are logical partitions, by name, which init finds in the
+# table at the start of the stock system partition. The other entries are
+# those of fstab.gts6lwifi, which explains them: change both together.
+#
+#<src>                                             <mnt_point>          <type> <mnt_flags and options>                                                                                <fs_mgr_flags>
+system                                             /system              erofs  ro                                                                                                     wait,logical,first_stage_mount
+vendor                                             /vendor              erofs  ro                                                                                                     wait,logical,first_stage_mount
+/dev/block/by-name/cache                           /metadata            ext4   noatime,nosuid,nodev,discard,data=journal,commit=1                                                     wait,formattable,first_stage_mount,check
+/dev/block/by-name/userdata                        /data                f2fs   nodev,noatime,nosuid,discard,inlinecrypt,reserve_root=32768,resgid=1065,fsync_mode=nobarrier           latemount,wait,formattable,fileencryption=aes-256-xts:aes-256-cts:v2+inlinecrypt_optimized,keydirectory=/metadata/vold/metadata_encryption,quota,reservedsize=128M,check,fscompress
+/dev/block/by-name/userdata                        /data                ext4   discard,noatime,noauto_da_alloc,data=ordered,user_xattr,barrier=1,inlinecrypt                          latemount,wait,formattable,fileencryption=aes-256-xts:aes-256-cts:v2+inlinecrypt_optimized,keydirectory=/metadata/vold/metadata_encryption,quota,reservedsize=128M,check
+/dev/block/by-name/misc                            /misc                emmc   defaults                                                                                               defaults
+/dev/block/by-name/vbmeta                          /vbmeta              emmc   defaults                                                                                               first_stage_mount
+/dev/block/by-name/apnhlos                         /vendor/firmware_mnt vfat   ro,shortname=lower,uid=0,gid=1000,dmask=227,fmask=337,context=u:object_r:gts6lwifi_apnhlos_file:s0     wait
+/dev/block/by-name/persist                         /mnt/vendor/persist  ext4   ro,nosuid,nodev,noatime,noload,context=u:object_r:gts6lwifi_persist_file:s0                             wait
+/dev/block/by-name/sec_efs                         /mnt/vendor/sec_efs  ext4   ro,nosuid,nodev,noexec,noatime,noload,context=u:object_r:gts6lwifi_efs_file:s0                       wait,nofail
+/devices/platform/soc@0/8804000.mmc/mmc_host/mmc*  auto                 auto   defaults                                                                                               voldmanaged=sdcard1:auto,encryptable=userdata
+/dev/block/zram0                                   none                 swap   defaults                                                                                               zramsize=50%

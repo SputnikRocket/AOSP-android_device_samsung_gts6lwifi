@@ -36,9 +36,12 @@ $(call inherit-product, $(SRC_TARGET_DIR)/product/emulated_storage.mk)
 # for it
 $(call inherit-product, frameworks/native/build/phone-xhdpi-6144-dalvik-heap.mk)
 
-# Launched with Android 9 and non-dynamic partitions; keep the stock layout
+# Launched with Android 9 and non-dynamic partitions; keep the stock layout,
+# or with TARGET_USES_SUPER=true, logical partitions within it (see
+# BoardConfig.mk)
 PRODUCT_SHIPPING_API_LEVEL := 28
-PRODUCT_USE_DYNAMIC_PARTITIONS := false
+TARGET_USES_SUPER ?= false
+PRODUCT_USE_DYNAMIC_PARTITIONS := $(TARGET_USES_SUPER)
 # Size system.img and vendor.img to their contents
 PRODUCT_USE_DYNAMIC_PARTITION_SIZE := true
 PRODUCT_OTA_ENFORCE_VINTF_KERNEL_REQUIREMENTS := false
@@ -90,10 +93,15 @@ endif
 #
 # Kernel, boot and storage
 #
+ifeq ($(TARGET_USES_SUPER),true)
+GTS6LWIFI_FSTAB := fstab.gts6lwifi.super
+else
+GTS6LWIFI_FSTAB := fstab.gts6lwifi
+endif
 PRODUCT_COPY_FILES += \
     $(TARGET_KERNEL_DIR)/Image-dtb:kernel \
-    $(LOCAL_PATH)/fstab.gts6lwifi:$(TARGET_COPY_OUT_RAMDISK)/first_stage_ramdisk/fstab.$(TARGET_HARDWARE) \
-    $(LOCAL_PATH)/fstab.gts6lwifi:$(TARGET_COPY_OUT_VENDOR)/etc/fstab.$(TARGET_HARDWARE) \
+    $(LOCAL_PATH)/$(GTS6LWIFI_FSTAB):$(TARGET_COPY_OUT_RAMDISK)/first_stage_ramdisk/fstab.$(TARGET_HARDWARE) \
+    $(LOCAL_PATH)/$(GTS6LWIFI_FSTAB):$(TARGET_COPY_OUT_VENDOR)/etc/fstab.$(TARGET_HARDWARE) \
     $(LOCAL_PATH)/init.gts6lwifi.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.$(TARGET_HARDWARE).rc \
     $(LOCAL_PATH)/init.gts6lwifi.usb.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.$(TARGET_HARDWARE).usb.rc \
     $(LOCAL_PATH)/ueventd.gts6lwifi.rc:$(TARGET_COPY_OUT_VENDOR)/etc/ueventd.rc

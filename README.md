@@ -61,7 +61,8 @@ keeps the stock layout:
 
 `system.img` and `vendor.img` are sized to their contents and written raw,
 not sparse. The stock partitions have room: `system` is 6.1 GiB and `vendor`
-1.3 GiB.
+1.3 GiB. A build can also make them logical partitions within the same two,
+a step towards [seamless updates](#seamless-updates).
 
 ## Building
 
@@ -496,6 +497,61 @@ Then restart from the notification. The GSI uses this build's kernel and
 vendor partition, and `vbmeta` has to be the one from
 [Installing](#installing): init opens it to see that verification is
 disabled, and doesn't start the GSI if it can't.
+
+## Seamless updates
+
+Not there yet: a new build is written from TWRP, as in
+[Installing](#installing). Android updates itself in the background when
+there are two copies ("slots", A and B) of what it starts from: it writes
+the one not in use, tries it at the next restart, and goes back to the other
+if it doesn't start. Samsung's bootloader has no slots, so this needs a
+scheme of its own. What there is of it:
+
+| Part | State |
+| --- | --- |
+| Two copies of `system` and `vendor` | A build can put both into a `super` partition (below). It has room for two copies of up to 3.6 GiB, so updates need neither space on `/data` nor snapshots |
+| Kernel | Has what logical partitions and updates use (device-mapper's linear, verity and user targets, ublk) |
+| Two copies of `boot` | The bootloader starts one of two partitions: `boot`, or `recovery`. With the kernel and ramdisk on both, `recovery` can be slot B. TWRP then has to go from it |
+| Choosing the slot | To do: a boot control HAL. A restart with the reason "recovery" starts the `recovery` partition once, which suits a first try: the next restart is back in slot A. "boot-recovery" in `misc` would make slot B permanent |
+| The updates | To do: `AB_OTA_UPDATER`, update_engine, and builds signed with keys of their own |
+
+Before the boot control HAL can be written, the tablet has to show:
+
+* whether the bootloader starts `recovery` at every power-on while `misc`
+  says "boot-recovery", and not only after a restart;
+* that it forgets a restart reason once it has acted on it, also when the
+  kernel it started then crashes or hangs;
+* what tells a kernel started from `recovery` that it was: init needs the
+  slot from the command line (`androidboot.slot_suffix`), and both slots
+  get the same image;
+* that `recovery` is as large as `boot`, and that the bootloader applies the
+  `dtbo` partition's overlay to a kernel started from it.
+
+### The super partition
+
+`TARGET_USES_SUPER=true` makes `system` and `vendor` logical partitions. They
+share the space of the two stock partitions, 7.4 GiB, through a table at the
+start of the stock `system` partition. The tablet's own partition table does
+not change, and `/data` is kept. It is off by default, and not tested on the
+tablet yet.
+
+```bash
+export TARGET_USES_SUPER=true
+m
+mkdir -p $ANDROID_PRODUCT_OUT/super.img
+m superimage-nodeps
+```
+
+The last command writes an image for each of the two stock partitions into
+the directory `super.img`, which has to exist: `super_system.img` and
+`super_vendor.img`, raw and as large as the partitions, so a microSD card
+needs a file system that takes files over 4 GiB (exFAT). Write them from TWRP
+to `system` and `vendor`, together with the same build's `boot.img`: a
+`boot.img` finds only the kind of partitions it was built for. To go back,
+write `boot.img`, `system.img` and `vendor.img` of a build without it.
+
+[HALS.md](HALS.md) lists the stock vendor partition's HALs, what they
+depended on, and the AIDL HALs that replace them here.
 
 ## Known issues
 
