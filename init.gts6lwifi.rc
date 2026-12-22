@@ -27,20 +27,6 @@ on init
     write /dev/cpuset/system-background/cpus 0-7
     write /dev/cpuset/top-app/cpus 0-7
 
-on init
-    # The MSM display and GPU driver, which takes the display over from
-    # simpledrm (the bootloader's splash), and DisplayPort's audio codec. Here
-    # rather than with the other modules below, for the charging screen too,
-    # which comes without the triggers that mount the file systems. /vendor is
-    # mounted already (first stage), and the GPU's firmware loads later.
-    exec u:r:vendor_modprobe:s0 -- /vendor/bin/modprobe -a -d /vendor/lib/modules snd-soc-hdmi-codec msm
-
-on init && property:ro.boot.mode=charger
-    # The charging screen's program, which starts next, looks for a display
-    # once. modprobe returns before the driver above has set the display up, so
-    # wait for it: card1, as simpledrm's card0 is still there when it starts.
-    wait /dev/dri/card1 5
-
 on early-fs
     mkdir /mnt/vendor/sec_efs 0755 root root
     mkdir /mnt/vendor/persist 0755 root root
