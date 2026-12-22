@@ -124,3 +124,17 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   a filesystem type only.
 
 - 2026-12-08 `a3822cf` **README: Double tap to wake, and the hardware encoders**
+
+- 2026-12-22 `e502249` **storage: Build system and vendor as logical partitions by default**
+  Build for the super that spans the stock system and vendor partitions unless
+  TARGET_USES_SUPER=false, whose fstab is now fstab.gts6lwifi.static. m makes
+  one image to write, super_system.img: AOSP's super.img target can't, for a
+  super of two partitions. lpmake writes an image as large as each partition;
+  the logical partitions fit the first, so trim-super.sh cuts that after the
+  last one, and stops the build if anything but zeros would be lost. A boot
+  image finds only the kind of partitions it was built for: boot, dtbo and
+  super_system.img of one build go together. /data is kept. The fstab now also
+  takes an ext4 /system: a GSI's is, so that one written in place of system
+  could not be mounted. A dynamic system update adds that entry itself. The
+  two stock partitions get super's SELinux label, which the system's policy
+  lets gsid, lpdump and update_engine open.

@@ -70,3 +70,8 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   what is in it. When init gives up, it restarts into the bootloader by
   default, which is download mode on Samsung's. Restart into TWRP instead,
   where there is adb and a way to restart into the installed system.
+
+- 2026-12-22 `6cb438e` **usb: Name the USB controller in the init script, not on the command line**
+  The bootloader reads 511 bytes of the boot image's command line, and logical
+  partitions add 34 to it: with a diagnostic build's options, it no longer
+  fits. Only this script reads the controller's name.

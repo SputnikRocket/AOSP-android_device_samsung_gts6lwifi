@@ -53,3 +53,8 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   configuration: include AOSP's, so that Android plays to USB headsets,
   headphones and DACs as it connects them, as it does to Bluetooth ones,
   without the speakers' tuning.
+
+- 2026-12-22 `6cb438e` **usb: Name the USB controller in the init script, not on the command line**
+  The bootloader reads 511 bytes of the boot image's command line, and logical
+  partitions add 34 to it: with a diagnostic build's options, it no longer
+  fits. Only this script reads the controller's name.
