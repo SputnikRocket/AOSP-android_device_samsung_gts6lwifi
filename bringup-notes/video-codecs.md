@@ -79,3 +79,7 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   The encoders ranked after the software ones because they couldn't map screen
   recordings' input; the store now lets them. Rank them by default, first, as
   the decoders.
+
+- 2026-12-22 `7703aa2` **media: Ask for CPU reads, not protected memory, for the encoders**
+  The usage added to the encoders' input was gralloc's value, which Codec2
+  reads as protected memory: SurfaceFlinger got no buffer for a recording.

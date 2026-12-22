@@ -29,7 +29,7 @@ and the kernel tree has its own.
 | Bluetooth (WCN3998) | Works, A2DP included: the default Bluetooth HAL over the kernel's HCI user channel | [Bluetooth](bringup-notes/bluetooth.md) |
 | Speakers (four CS35L41) | Stereo on all four, following the screen's rotation, with stock's speaker protection, calibration, volume steps and Sound Booster tuning, on a fast output for low-latency apps and a deep buffer one for media (see [Audio](#audio)). Compressed offload is for a display's speakers only: on the tablet's, it would skip their routing and tuning | [audio](bringup-notes/audio.md) |
 | Microphones (CS48L33) | Work: the main microphone for mono, both for stereo, with stock's routing, filter and gains | [audio](bringup-notes/audio.md) |
-| Video codecs (Venus) | The hardware decoders (H.264, HEVC, VP8, VP9) and encoders (H.264, VP8), through v4l2_codec2, with stock's limits, ahead of the software ones; the encoders' input buffers can be read by the CPU, which converts screen recordings' RGB. Venus's firmware refused every decoding session ("insufficient resources"): the kernel now declares its buffers as stock does. To be tested | [video codecs](bringup-notes/video-codecs.md) |
+| Video codecs (Venus) | The hardware decoders (H.264, HEVC, VP8, VP9) and encoders (H.264, VP8), through v4l2_codec2, with stock's limits, ahead of the software ones; the encoders' input buffers can be read by the CPU, which converts screen recordings' RGB. Both still failed at the first buffer, playback in the kernel's driver and screen recording for asking for protected memory: fixed, to be tested | [video codecs](bringup-notes/video-codecs.md) |
 | Cameras | Not yet: stock's ISP tuning is decoded for libcamera's software ISP; no camera HAL yet | [cameras](bringup-notes/cameras.md) |
 | Sensors | Accelerometer, gyroscope, magnetometer, light, and the sensor core's virtual sensors, through this device's sensors sub-HAL and hexagonrpcd, with batching in the sensor core, direct channels for apps, and the lift gesture as Android's Lift to wake (off until turned on in Settings) | [sensors](bringup-notes/sensors.md) |
 | Battery | Level, temperature, health (the measured capacity's share of the design's), charge left and charge cycles, through AOSP's health HAL with a cycle counter; stock's charge currents, temperature limits and ageing compensation (a lower full voltage as the cycles add up). Fast charging as stock: Samsung AFC and Quick Charge 2.0 at 9 V, and a USB Type-C or Power Delivery charger's current, up to 15 W, less when the tablet or the charger is hot. Settings, Battery, Protect battery charges to 85%, as stock's battery protection | [battery and charging](bringup-notes/battery-and-charging.md) |
@@ -484,14 +484,16 @@ depended on, and the AIDL HALs that replace them here.
   out 165, where hostapd can't set up a 40 MHz channel. wpa_supplicant's
   driver command library ([`wifi/wpa_supplicant_8_lib`](wifi/wpa_supplicant_8_lib))
   passes Android's country on to the driver.
-* **External displays**: all four DisplayPort lanes are untested. With an
-  adapter or dock that also carries USB 3, the display gets two lanes, and
-  one whose native mode needs four gets a smaller mode, which Android may
-  stretch to correct for non-square pixels.
+* **External displays**: with an adapter or dock that also carries USB 3,
+  the display gets two lanes, and one whose native mode needs four gets a
+  smaller mode, which Android may stretch to correct for non-square pixels.
+  Android remembers the resolution last chosen for a display, and goes back
+  to it a few seconds after each connection. drm_hwcomposer gives the
+  tablet's backlight to an external display as well, so that Android may
+  take its brightness for the display's (not patched here).
 * **Untested on the tablet** so far: fast charging, the charge limit, the
   ageing compensation, heat throttling of the charging, wake on WLAN,
-  sensor batching and direct channels, Lift to wake, the colour modes,
-  Sunlight boost, the display's speakers, music decoded by the ADSP for
+  sensor batching and direct channels, Lift to wake, the display's speakers, music decoded by the ADSP for
   them, USB headphones, and the fast audio output.
 * **Bluetooth** can't wake the tablet from suspend.
 * No cameras, S Pen, fingerprint sensor or GNSS yet.

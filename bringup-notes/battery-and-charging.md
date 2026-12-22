@@ -115,3 +115,6 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-16 `b7f09a6` **settings: Sunlight boost and charge limit, in Settings**
   The panel's sunlight boost and the health HAL's charge limit had no switch
   in Settings: Android has none for either.
+
+- 2026-12-22 `f8f79f1` **settings: Keep the pages clear of the title bar**
+  The switches for the sunlight boost and the charge limit were behind it.

@@ -97,3 +97,6 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-20 `b1a9bca` **audio: Play an external display's speakers over DisplayPort**
   A display on the USB-C port played no sound: the audio HAL had no output for
   it, and Android didn't know it was there.
+
+- 2026-12-22 `f8f79f1` **settings: Keep the pages clear of the title bar**
+  The switches for the sunlight boost and the charge limit were behind it.
