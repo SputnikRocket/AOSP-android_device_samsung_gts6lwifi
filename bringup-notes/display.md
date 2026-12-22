@@ -6,8 +6,7 @@ sunlight boost in Settings, Android's colour modes (Natural, Boosted,
 Saturated) on Samsung's, and the display's own configuration
 (display_port_0.xml). A display over USB-C can be a desktop of its own:
 desktop windowing on external displays, with freeform windows; the tablet's
-own display stays a tablet. The kernel's MSM display driver is a module,
-loaded early in init (to be tested).
+own display stays a tablet.
 
 See also: the kernel tree's bringup-notes/display.md, for the other tree's side, where it has one.
 
@@ -109,9 +108,3 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   The two pages had the framework's old preference list, next to Settings' own
   Material 3 Expressive ones. Build them of SettingsLib's parts, as Settings
   does its own.
-
-- 2026-12-22 `8540aa1` **graphics: Wait for the display before the charging screen**
-  Plugged in while off, the tablet showed the kernel's log and no battery. The
-  charger looks for a display once, as it starts, and started before the MSM
-  display driver, a module, had registered. Wait for it, in charger mode only
-  (to be tested).
