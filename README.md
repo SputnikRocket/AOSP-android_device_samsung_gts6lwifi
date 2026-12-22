@@ -493,8 +493,9 @@ depended on, and the AIDL HALs that replace them here.
   take its brightness for the display's (not patched here).
 * **Untested on the tablet** so far: fast charging, the charge limit, the
   ageing compensation, heat throttling of the charging, wake on WLAN,
-  sensor batching and direct channels, Lift to wake, the display's speakers, music decoded by the ADSP for
-  them, USB headphones, and the fast audio output.
+  sensor batching and direct channels, Lift to wake, the display's
+  speakers, music decoded by the ADSP for them, USB headphones, and the
+  fast audio output.
 * **Bluetooth** can't wake the tablet from suspend.
 * No cameras, S Pen, fingerprint sensor or GNSS yet.
 
