@@ -1,6 +1,7 @@
-# UFS partitions (the cache partition holds /metadata)
-/dev/block/by-name/system		u:object_r:system_block_device:s0
-/dev/block/by-name/vendor		u:object_r:system_block_device:s0
+# UFS partitions (system and vendor hold the logical partitions, cache
+# /metadata)
+/dev/block/by-name/system		u:object_r:super_block_device:s0
+/dev/block/by-name/vendor		u:object_r:super_block_device:s0
 /dev/block/by-name/userdata		u:object_r:userdata_block_device:s0
 /dev/block/by-name/cache		u:object_r:metadata_block_device:s0
 /dev/block/by-name/boot			u:object_r:boot_block_device:s0

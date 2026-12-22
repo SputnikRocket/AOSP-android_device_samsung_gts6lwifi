@@ -117,11 +117,14 @@ BOARD_KERNEL_CMDLINE += androidboot.selinux=permissive
 BOARD_AVB_ENABLE := false
 
 #
-# Partitions: the stock (non-dynamic) layout, unless TARGET_USES_SUPER (below)
-# is set. system holds system_ext and product; the erofs images are sized to
-# their contents. Stock sizes: system 6534725632, vendor 1379926016, cache
-# 419430400 (unused by AOSP: the metadata partition), userdata 245737959424
-# on a 256 GB tablet.
+# Partitions. system (with system_ext and product inside) and vendor are
+# logical partitions, in a "super" that spans the stock system and vendor
+# partitions: its own table, at the start of the stock system partition, says
+# where each is, and the tablet's partition table stays as it is. The erofs
+# images are sized to their contents.
+#
+# Stock sizes: system 6534725632, vendor 1379926016, cache 419430400 (unused
+# by AOSP: the metadata partition), userdata 245737959424 on a 256 GB tablet.
 #
 BOARD_FLASH_BLOCK_SIZE := 4096
 BOARD_SYSTEMIMAGE_FILE_SYSTEM_TYPE := erofs
@@ -135,17 +138,13 @@ BOARD_F2FS_BLOCKSIZE := 4096
 TARGET_USERIMAGES_SPARSE_EROFS_DISABLED := true
 TARGET_USERIMAGES_SPARSE_EXT_DISABLED := true
 
+# The group is a little under half of super: for seamless updates, a second
+# copy of both has to fit (see README.md). The build adds
+# androidboot.super_partition=system to the command line (34 bytes).
 #
-# Towards seamless updates: TARGET_USES_SUPER=true makes system and vendor
-# logical partitions, in a "super" that spans the two stock partitions. Its
-# own table, at the start of the stock system partition, says where each is;
-# the tablet's partition table stays as it is. The build adds
-# androidboot.super_partition=system to the command line (34 bytes, which
-# leaves no room for the diagnostic options). See README.md, Seamless updates.
-#
-# The group is a little under half of super: a second copy of both has to fit.
-#
-TARGET_USES_SUPER ?= false
+# TARGET_USES_SUPER=false builds for the stock layout instead: system.img and
+# vendor.img, each for its own partition.
+TARGET_USES_SUPER ?= true
 ifeq ($(TARGET_USES_SUPER),true)
 BOARD_SUPER_PARTITION_METADATA_DEVICE := system
 BOARD_SUPER_PARTITION_BLOCK_DEVICES := system vendor

@@ -21,6 +21,7 @@ ifeq ($(TARGET_DEVICE),gts6lwifi)
 $(eval $(call declare-1p-copy-files,device/samsung/gts6lwifi,.rc))
 $(eval $(call declare-1p-copy-files,device/samsung/gts6lwifi,.xml))
 $(eval $(call declare-1p-copy-files,device/samsung/gts6lwifi,fstab.gts6lwifi))
+$(eval $(call declare-1p-copy-files,device/samsung/gts6lwifi,fstab.gts6lwifi.static))
 $(eval $(call declare-1p-copy-files,device/samsung/gts6lwifi,.conf))
 
 # /vendor/firmware_mnt, where init mounts the firmware partition (fstab), as
@@ -31,6 +32,40 @@ GTS6LWIFI_FIRMWARE_MOUNT_POINT := $(TARGET_OUT_VENDOR)/firmware_mnt
 ALL_DEFAULT_INSTALLED_MODULES += $(GTS6LWIFI_FIRMWARE_MOUNT_POINT)
 $(GTS6LWIFI_FIRMWARE_MOUNT_POINT):
 	@mkdir -p $@
+
+# super_system.img: the table of the logical partitions, system.img and
+# vendor.img, to write to the stock system partition (see BoardConfig.mk).
+# AOSP's own super.img is one file, for a super that is one partition.
+# gts6lwifi-super-nodeps makes it of the system.img and vendor.img that are
+# there, a GSI for example.
+ifeq ($(TARGET_USES_SUPER),true)
+
+GTS6LWIFI_SUPER_IMAGE := $(PRODUCT_OUT)/super_system.img
+GTS6LWIFI_SUPER_DIR := $(call intermediates-dir-for,PACKAGING,gts6lwifi_super)
+GTS6LWIFI_SUPER_PARTS := $(PRODUCT_OUT)/system.img $(PRODUCT_OUT)/vendor.img
+GTS6LWIFI_TRIM_SUPER := $(LOCAL_PATH)/trim-super.sh
+
+# lpmake writes into the directory, but doesn't make it
+define gts6lwifi-build-super
+  rm -rf $(GTS6LWIFI_SUPER_DIR)/images
+  mkdir -p $(GTS6LWIFI_SUPER_DIR)/images
+  $(call build-superimage-target,$(GTS6LWIFI_SUPER_DIR)/images,$(GTS6LWIFI_SUPER_DIR)/misc_info.txt)
+  $(GTS6LWIFI_TRIM_SUPER) $(GTS6LWIFI_SUPER_DIR)/images $(GTS6LWIFI_SUPER_IMAGE) $(GTS6LWIFI_SUPER_PARTS)
+endef
+
+$(GTS6LWIFI_SUPER_IMAGE): $(GTS6LWIFI_SUPER_PARTS) $(LPMAKE) $(BUILD_SUPER_IMAGE) $(GTS6LWIFI_TRIM_SUPER)
+	$(call pretty,"Target super image: $@")
+	$(call gts6lwifi-build-super)
+
+.PHONY: gts6lwifi-super gts6lwifi-super-nodeps
+gts6lwifi-super: $(GTS6LWIFI_SUPER_IMAGE)
+gts6lwifi-super-nodeps: | $(LPMAKE) $(BUILD_SUPER_IMAGE)
+	$(call pretty,"make $(GTS6LWIFI_SUPER_IMAGE): ignoring dependencies")
+	$(call gts6lwifi-build-super)
+
+droidcore-unbundled: $(GTS6LWIFI_SUPER_IMAGE)
+
+endif
 
 # With TARGET_BUILD_MESA=false (BoardConfig.mk), Mesa (freedreno and turnip)
 # from the Linaro vendor package, the build that db845c ships, in place of

@@ -43,14 +43,16 @@ and the kernel tree has its own.
 ## Partitions
 
 The device launched with Android 9 and has no `super` partition. This tree
-keeps the stock layout:
+leaves the tablet's partition table as it is, and makes one out of the stock
+`system` and `vendor` partitions: a table at the start of `system` says where
+the [logical partitions](#the-super-partition) are.
 
 | Partition | Contents |
 | --- | --- |
 | `boot` | Kernel (`Image-dtb`: the DTBs appended, as the bootloader wants them) and AOSP's first stage ramdisk, boot image header v1 |
 | `dtbo` | The kernel's overlay (the bootloader requires one that applies) |
-| `system` | erofs: system, with system_ext and product inside |
-| `vendor` | erofs, with the kernel modules |
+| `system` | The table of the logical partitions, then the partitions: `system` (erofs, with system_ext and product inside) and `vendor` (erofs, with the kernel modules) |
+| `vendor` | Part of the same space, not used yet: the logical partitions fit into `system` |
 | `cache` | `/metadata` (ext4, formatted on the first boot). It holds the keys of `/data`: never wipe it on its own (a recovery's "Wipe cache"), or `/data` can't be read any more and has to be formatted. Wiping both together, as a factory reset does, is fine |
 | `userdata` | `/data` (f2fs, or ext4) |
 | `apnhlos` | The stock firmware partition, mounted read-only at `/vendor/firmware_mnt`, as on stock |
@@ -59,10 +61,9 @@ keeps the stock layout:
 | `modem`, `modemst1`, `modemst2`, `fsg`, `fsc` | The modem's firmware and file system, read only (rmtfs `-r`): never written |
 | `vbmeta` | Must be one with verification disabled. Only read when a [dynamic system update](#trying-a-gsi-first-dsu) starts |
 
-`system.img` and `vendor.img` are sized to their contents and written raw,
-not sparse. The stock partitions have room: `system` is 6.1 GiB and `vendor`
-1.3 GiB. A build can also make them logical partitions within the same two,
-a step towards [seamless updates](#seamless-updates).
+The logical partitions are sized to their contents. `super_system.img` holds
+the table and both of them, to be written raw to the stock `system`
+partition.
 
 ## Building
 
@@ -174,7 +175,8 @@ and 64 GB of RAM.
    under `[wsl2]`), then run `wsl --shutdown` and start the build again.
 
    The images are in `out/target/product/gts6lwifi/`: `boot.img`,
-   `dtbo.img`, `system.img` and `vendor.img`.
+   `dtbo.img` and `super_system.img`, which holds `system.img` and
+   `vendor.img`.
 
 ## Installing
 
@@ -199,21 +201,25 @@ Then, from TWRP:
    ```
 
    Then copy the images to the microSD card (TWRP's `/tmp` is in RAM, too
-   small for `system.img`):
+   small for `super_system.img`):
 
    ```bash
    adb shell mkdir -p /external_sd/aosp
    ```
 
    ```bash
-   adb push boot.img dtbo.img system.img vendor.img /external_sd/aosp/
+   adb push boot.img dtbo.img super_system.img /external_sd/aosp/
    ```
 
-2. Write them:
+2. Write them, `super_system.img` to `system`:
 
    ```bash
-   adb shell 'cd /external_sd/aosp && for p in boot dtbo system vendor; do dd if=$p.img of=/dev/block/by-name/$p bs=4M || exit 1; done; sync'
+   adb shell 'cd /external_sd/aosp && for p in boot dtbo; do dd if=$p.img of=/dev/block/by-name/$p bs=4M || exit 1; done; dd if=super_system.img of=/dev/block/by-name/system bs=4M && sync'
    ```
+
+   Never write `system.img` or `vendor.img` themselves: `system.img` would
+   replace the table, and `boot.img` looks for both partitions in it. TWRP
+   can't mount them any more, nor make backups of them.
 
 3. Blank `userdata` and `cache` (the metadata partition). The stock data is
    encrypted with keys AOSP does not have, and with metadata encryption
@@ -230,14 +236,18 @@ Then, from TWRP:
 4. Reboot. The first boot takes longer: it formats `/metadata` and `/data`.
    To go back to stock, flash the stock firmware with Odin.
 
-A new kernel needs a new `boot.img` and `dtbo.img`, and a new `vendor.img`
-for its modules: build again with the files from the new run.
+An update is steps 1, 2 and 4: `/data` is kept, also from a build from
+before the logical partitions. Always write the images of one build together.
+A new kernel needs all of them, for its modules are in `vendor`: build again
+with the files from the new run.
 
 ## How it starts
 
-* **First stage** (the ramdisk) mounts `system`, `vendor` and `/metadata`,
-  by `/dev/block/by-name` (the kernel command line names the boot device,
-  `soc@0/1d84000.ufshc`).
+* **First stage** (the ramdisk) mounts `/metadata`, by `/dev/block/by-name`
+  (the kernel command line names the boot device, `soc@0/1d84000.ufshc`),
+  then sets up the logical partitions from the table in the stock `system`
+  partition (`androidboot.super_partition`), and mounts `system` and
+  `vendor`.
 * **`on fs`** mounts the rest of the fstab, the firmware partition
   (`apnhlos`) included. `/vendor/firmware/qcom/sm8150/samsung/gts6lwifi`
   is a link to its `image/` directory.
@@ -443,7 +453,7 @@ it splits with IIR filters, done on the same spectra.
 ## GSI
 
 Everything for this hardware is on the vendor partition, so that a generic
-system image can replace `system`:
+system image can take the place of `system`:
 
 * the HALs: drm_hwcomposer and minigbm, Mesa (EGL, GLES, Vulkan), audio,
   the Wi-Fi, Bluetooth and USB HALs, KeyMint and Gatekeeper (software),
@@ -468,13 +478,23 @@ vendor's SELinux policy is Android 17's (202604), and init stops on a system
 without a mapping for it. One that is a `user` build ignores
 `androidboot.selinux=permissive`: what is only logged here is denied there.
 
-To install one, write it raw to `system`, as `system.img` above; it has to
-fit its 6.1 GiB.
+To install one, put it into the `super` image in place of this build's
+system. It has to be raw, not sparse, and has 3.6 GiB together with `vendor`:
+
+```bash
+cp gsi-system.img $ANDROID_PRODUCT_OUT/system.img
+m gts6lwifi-super-nodeps
+rm $ANDROID_PRODUCT_OUT/system.img
+```
+
+Then write `super_system.img` as in [Installing](#installing), with blank
+`userdata` and `cache`. The next `m` makes this build's `system.img` again.
 
 ### Trying a GSI first (DSU)
 
 A dynamic system update starts a GSI from files on `/data`, with an empty
-`/data` of its own, and leaves the installed system and its data alone. It
+`/data` of its own, and leaves the installed system and its data alone: the
+logical partitions stay as they are, and `vendor` is used from there. It
 starts once: the next restart is back in the installed system, whether the
 GSI started or not. If init can't start it, the tablet restarts into TWRP;
 "Reboot, System" there leads back to the installed system.
@@ -509,7 +529,7 @@ scheme of its own. What there is of it:
 
 | Part | State |
 | --- | --- |
-| Two copies of `system` and `vendor` | A build can put both into a `super` partition (below). It has room for two copies of up to 3.6 GiB, so updates need neither space on `/data` nor snapshots |
+| Two copies of `system` and `vendor` | Both are logical partitions, in a `super` (below) with room for two copies of up to 3.6 GiB, so updates need neither space on `/data` nor snapshots |
 | Kernel | Has what logical partitions and updates use (device-mapper's linear, verity and user targets, ublk) |
 | Two copies of `boot` | The bootloader starts one of two partitions: `boot`, or `recovery`. With the kernel and ramdisk on both, `recovery` can be slot B. TWRP then has to go from it |
 | Choosing the slot | To do: a boot control HAL. A restart with the reason "recovery" starts the `recovery` partition once, which suits a first try: the next restart is back in slot A. "boot-recovery" in `misc` would make slot B permanent |
@@ -529,26 +549,26 @@ Before the boot control HAL can be written, the tablet has to show:
 
 ### The super partition
 
-`TARGET_USES_SUPER=true` makes `system` and `vendor` logical partitions. They
-share the space of the two stock partitions, 7.4 GiB, through a table at the
-start of the stock `system` partition. The tablet's own partition table does
-not change, and `/data` is kept. It is off by default, and not tested on the
-tablet yet.
+`system` and `vendor` are logical partitions. They share the space of the two
+stock partitions, 7.4 GiB, through a table at the start of the stock `system`
+partition. The tablet's own partition table does not change, and `/data` is
+kept. Not tested on the tablet yet.
 
-```bash
-export TARGET_USES_SUPER=true
-m
-mkdir -p $ANDROID_PRODUCT_OUT/super.img
-m superimage-nodeps
-```
+Their names have no `_a` or `_b`, as on tablets with slots: the build adds
+those with `AB_OTA_UPDATER`, and init then needs the slot from the command
+line. When there are two copies, `super` has to be written once more, with
+`/data` kept.
 
-The last command writes an image for each of the two stock partitions into
-the directory `super.img`, which has to exist: `super_system.img` and
-`super_vendor.img`, raw and as large as the partitions, so a microSD card
-needs a file system that takes files over 4 GiB (exFAT). Write them from TWRP
-to `system` and `vendor`, together with the same build's `boot.img`: a
-`boot.img` finds only the kind of partitions it was built for. To go back,
-write `boot.img`, `system.img` and `vendor.img` of a build without it.
+`m` makes `super_system.img` ([`Android.mk`](Android.mk)): what AOSP's
+`lpmake` writes for the stock `system` partition, cut off after the last
+logical partition ([`trim-super.sh`](trim-super.sh)). The stock `vendor`
+partition's part is empty, and isn't written. AOSP's own `super.img` target
+is for a `super` that is one partition, and does not work here.
+
+`export TARGET_USES_SUPER=false` before `m` builds for the stock layout
+instead. Write that build's `system.img` and `vendor.img` to the partitions
+of the same name, together with its `boot.img`: each `boot.img` finds only
+the kind of partitions it was built for.
 
 [HALS.md](HALS.md) lists the stock vendor partition's HALs, what they
 depended on, and the AIDL HALs that replace them here.
@@ -596,7 +616,7 @@ depended on, and the AIDL HALs that replace them here.
 
 For a kernel that doesn't boot: run the kernel's CI with `diagnostics`, and
 add the boot diagnostics' options to `BOARD_KERNEL_CMDLINE` (at most 511
-bytes in all):
+bytes in all, with the 34 that the build adds for the logical partitions):
 
 ```
 gts6lwifi_diag.save_every=15 gts6lwifi_diag.reboot_after=60

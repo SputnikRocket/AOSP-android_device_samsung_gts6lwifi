@@ -36,11 +36,11 @@ $(call inherit-product, $(SRC_TARGET_DIR)/product/emulated_storage.mk)
 # for it
 $(call inherit-product, frameworks/native/build/phone-xhdpi-6144-dalvik-heap.mk)
 
-# Launched with Android 9 and non-dynamic partitions; keep the stock layout,
-# or with TARGET_USES_SUPER=true, logical partitions within it (see
-# BoardConfig.mk)
+# Launched with Android 9 and non-dynamic partitions. This build has logical
+# partitions within the stock ones, or with TARGET_USES_SUPER=false, the stock
+# layout (see BoardConfig.mk)
 PRODUCT_SHIPPING_API_LEVEL := 28
-TARGET_USES_SUPER ?= false
+TARGET_USES_SUPER ?= true
 PRODUCT_USE_DYNAMIC_PARTITIONS := $(TARGET_USES_SUPER)
 # Size system.img and vendor.img to their contents
 PRODUCT_USE_DYNAMIC_PARTITION_SIZE := true
@@ -94,9 +94,9 @@ endif
 # Kernel, boot and storage
 #
 ifeq ($(TARGET_USES_SUPER),true)
-GTS6LWIFI_FSTAB := fstab.gts6lwifi.super
-else
 GTS6LWIFI_FSTAB := fstab.gts6lwifi
+else
+GTS6LWIFI_FSTAB := fstab.gts6lwifi.static
 endif
 PRODUCT_COPY_FILES += \
     $(TARGET_KERNEL_DIR)/Image-dtb:kernel \
