@@ -35,6 +35,12 @@ on init
     # mounted already (first stage), and the GPU's firmware loads later.
     exec u:r:vendor_modprobe:s0 -- /vendor/bin/modprobe -a -d /vendor/lib/modules snd-soc-hdmi-codec msm
 
+on init && property:ro.boot.mode=charger
+    # The charging screen's program, which starts next, looks for a display
+    # once. modprobe returns before the driver above has set the display up, so
+    # wait for it: card1, as simpledrm's card0 is still there when it starts.
+    wait /dev/dri/card1 5
+
 on early-fs
     mkdir /mnt/vendor/sec_efs 0755 root root
     mkdir /mnt/vendor/persist 0755 root root
