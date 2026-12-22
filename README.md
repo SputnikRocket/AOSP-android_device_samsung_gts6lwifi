@@ -200,21 +200,22 @@ Then, from TWRP:
    printf SEANDROIDENFORCE >> out/target/product/gts6lwifi/boot.img
    ```
 
-   Then copy the images to the microSD card (TWRP's `/tmp` is in RAM, too
-   small for `super_system.img`):
+   Then copy the images to TWRP's `/tmp`, which is in RAM. They take about
+   1.1 GiB of its 3.2; with less RAM or larger images, use the microSD card
+   (`/external_sd`) instead:
 
    ```bash
-   adb shell mkdir -p /external_sd/aosp
+   adb shell mkdir -p /tmp/aosp
    ```
 
    ```bash
-   adb push boot.img dtbo.img super_system.img /external_sd/aosp/
+   adb push boot.img dtbo.img super_system.img /tmp/aosp/
    ```
 
 2. Write them, `super_system.img` to `system`:
 
    ```bash
-   adb shell 'cd /external_sd/aosp && for p in boot dtbo; do dd if=$p.img of=/dev/block/by-name/$p bs=4M || exit 1; done; dd if=super_system.img of=/dev/block/by-name/system bs=4M && sync'
+   adb shell 'cd /tmp/aosp && for p in boot dtbo; do dd if=$p.img of=/dev/block/by-name/$p bs=4M || exit 1; done; dd if=super_system.img of=/dev/block/by-name/system bs=4M && sync'
    ```
 
    Never write `system.img` or `vendor.img` themselves: `system.img` would
@@ -544,20 +545,22 @@ Before the boot control HAL can be written, the tablet has to show:
 * what tells a kernel started from `recovery` that it was: init needs the
   slot from the command line (`androidboot.slot_suffix`), and both slots
   get the same image;
-* that `recovery` is as large as `boot`, and that the bootloader applies the
-  `dtbo` partition's overlay to a kernel started from it.
+* that the bootloader applies the `dtbo` partition's overlay to a kernel
+  started from `recovery` (which is large enough: 79 MiB, `boot` is 64).
 
 ### The super partition
 
 `system` and `vendor` are logical partitions. They share the space of the two
 stock partitions, 7.4 GiB, through a table at the start of the stock `system`
-partition. The tablet's own partition table does not change, and `/data` is
-kept. Not tested on the tablet yet.
+partition. They take about 1 GiB of it. The tablet's own partition table does
+not change, and `/data` is kept. Not tested on the tablet yet.
 
-Their names have no `_a` or `_b`, as on tablets with slots: the build adds
-those with `AB_OTA_UPDATER`, and init then needs the slot from the command
-line. When there are two copies, `super` has to be written once more, with
-`/data` kept.
+Their names have no `_a` or `_b`, unlike on tablets with slots: the build
+adds those with `AB_OTA_UPDATER`, and init then needs the slot from the
+command line. The build takes that for on when it isn't set, so
+[`BoardConfig.mk`](BoardConfig.mk) turns it off, and `trim-super.sh` stops
+the build when the names aren't those in the fstab. When there are two
+copies, `super` has to be written once more, with `/data` kept.
 
 `m` makes `super_system.img` ([`Android.mk`](Android.mk)): what AOSP's
 `lpmake` writes for the stock `system` partition, cut off after the last

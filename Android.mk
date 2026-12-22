@@ -44,22 +44,24 @@ GTS6LWIFI_SUPER_IMAGE := $(PRODUCT_OUT)/super_system.img
 GTS6LWIFI_SUPER_DIR := $(call intermediates-dir-for,PACKAGING,gts6lwifi_super)
 GTS6LWIFI_SUPER_PARTS := $(PRODUCT_OUT)/system.img $(PRODUCT_OUT)/vendor.img
 GTS6LWIFI_TRIM_SUPER := $(LOCAL_PATH)/trim-super.sh
+GTS6LWIFI_LPDUMP := $(HOST_OUT_EXECUTABLES)/lpdump$(HOST_EXECUTABLE_SUFFIX)
+GTS6LWIFI_SUPER_TOOLS := $(LPMAKE) $(BUILD_SUPER_IMAGE) $(GTS6LWIFI_LPDUMP)
 
 # lpmake writes into the directory, but doesn't make it
 define gts6lwifi-build-super
   rm -rf $(GTS6LWIFI_SUPER_DIR)/images
   mkdir -p $(GTS6LWIFI_SUPER_DIR)/images
   $(call build-superimage-target,$(GTS6LWIFI_SUPER_DIR)/images,$(GTS6LWIFI_SUPER_DIR)/misc_info.txt)
-  $(GTS6LWIFI_TRIM_SUPER) $(GTS6LWIFI_SUPER_DIR)/images $(GTS6LWIFI_SUPER_IMAGE) $(GTS6LWIFI_SUPER_PARTS)
+  $(GTS6LWIFI_TRIM_SUPER) $(GTS6LWIFI_LPDUMP) $(GTS6LWIFI_SUPER_DIR)/images $(GTS6LWIFI_SUPER_IMAGE) $(GTS6LWIFI_SUPER_PARTS)
 endef
 
-$(GTS6LWIFI_SUPER_IMAGE): $(GTS6LWIFI_SUPER_PARTS) $(LPMAKE) $(BUILD_SUPER_IMAGE) $(GTS6LWIFI_TRIM_SUPER)
+$(GTS6LWIFI_SUPER_IMAGE): $(GTS6LWIFI_SUPER_PARTS) $(GTS6LWIFI_SUPER_TOOLS) $(GTS6LWIFI_TRIM_SUPER)
 	$(call pretty,"Target super image: $@")
 	$(call gts6lwifi-build-super)
 
 .PHONY: gts6lwifi-super gts6lwifi-super-nodeps
 gts6lwifi-super: $(GTS6LWIFI_SUPER_IMAGE)
-gts6lwifi-super-nodeps: | $(LPMAKE) $(BUILD_SUPER_IMAGE)
+gts6lwifi-super-nodeps: | $(GTS6LWIFI_SUPER_TOOLS)
 	$(call pretty,"make $(GTS6LWIFI_SUPER_IMAGE): ignoring dependencies")
 	$(call gts6lwifi-build-super)
 

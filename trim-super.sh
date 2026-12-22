@@ -18,15 +18,17 @@
 # writes for super: an image for each stock partition super spans, as large
 # as the partition. The logical partitions follow each other from 1 MiB on,
 # aligned to 1 MiB, and fit into the first: cut that after the last one, and
-# stop if anything but zeros would be lost.
+# stop if anything but zeros would be lost, or if the table doesn't have the
+# names that the fstab gives init (each image's, without .img).
 #
-# trim-super.sh <lpmake's output directory> <image to make> <system.img> <vendor.img>
+# trim-super.sh <lpdump> <lpmake's output directory> <image to make> <system.img> <vendor.img>
 
 set -e
 
-dir=$1
-out=$2
-shift 2
+lpdump=$1
+dir=$2
+out=$3
+shift 3
 
 mib=1048576
 
@@ -36,10 +38,19 @@ zeros_from() {
 }
 
 end=1
+expected=
 for image; do
     end=$((end + ($(stat -c %s "$image") + mib - 1) / mib))
+    expected="$expected$(basename "$image" .img) "
 done
 end=$((end * mib))
+
+names=$("$lpdump" "$dir/super_system.img" |
+    sed -n '/^Partition table:/,/^Super partition layout:/s/^  Name: //p' | tr '\n' ' ')
+if [ "$names" != "$expected" ]; then
+    echo "$0: the logical partitions are called ${names:-nothing}, not $expected" >&2
+    exit 1
+fi
 
 if [ "$(stat -c %s "$dir/super_system.img")" -lt "$end" ]; then
     echo "$0: the logical partitions don't fit the stock system partition" >&2

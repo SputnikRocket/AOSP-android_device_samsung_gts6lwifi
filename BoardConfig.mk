@@ -156,6 +156,11 @@ BOARD_GTS6LWIFI_DYNAMIC_PARTITIONS_SIZE := 3953131520
 BOARD_GTS6LWIFI_DYNAMIC_PARTITIONS_PARTITION_LIST := system vendor
 endif
 
+# No slots yet (see README.md). Left unset, the build takes this for true and
+# calls the logical partitions system_a and vendor_a, but the bootloader has
+# no slot suffix for init to find them by.
+AB_OTA_UPDATER := false
+
 #
 # Graphics
 #
