@@ -122,3 +122,8 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-22 `af62299` **settings: Start the pages below the title bar**
   The insets a page is given leave room for the status bar only, and the title
   bar lies on top of the page: measure where it ends.
+
+- 2026-12-22 `2198e85` **settings: Material 3 Expressive pages**
+  The two pages had the framework's old preference list, next to Settings' own
+  Material 3 Expressive ones. Build them of SettingsLib's parts, as Settings
+  does its own.

@@ -459,7 +459,8 @@ system image can replace `system`:
 One part is on `system_ext`: the tablet's settings app
 ([`settings`](settings)), for Settings' Sunlight boost and Protect battery
 switches, which sets a system property and calls the health HAL as a system
-app. Under a GSI it is absent, and both stay off.
+app. Its pages are made of SettingsLib's parts, in Material 3 Expressive as
+Settings' own. Under a GSI it is absent, and both stay off.
 
 A GSI has not been tried on the tablet yet. It has to fit the 6.1 GiB
 `system` partition and be written raw, as `system.img` above.
