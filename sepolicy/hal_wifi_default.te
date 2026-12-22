@@ -2,5 +2,7 @@
 set_prop(hal_wifi_default, vendor_gts6lwifi_wlan_version_prop)
 
 # Wake on WLAN follows the interface's MAC and IPv4 addresses over rtnetlink
-# (RTM_GETLINK needs nlmsg_readpriv)
-allow hal_wifi_default self:netlink_route_socket { create_socket_perms_no_ioctl nlmsg_read nlmsg_readpriv };
+# (RTM_GETLINK needs nlmsg_readpriv). From Linux 6.13 on, the messages
+# themselves are checked instead.
+allow hal_wifi_default self:netlink_route_socket { create_socket_perms_no_ioctl nlmsg_read nlmsg_readpriv nlmsg };
+allowxperm hal_wifi_default self:netlink_route_socket nlmsg { RTM_GETLINK RTM_GETADDR };
