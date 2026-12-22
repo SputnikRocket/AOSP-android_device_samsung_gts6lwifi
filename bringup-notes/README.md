@@ -12,7 +12,7 @@ each. Commits that only edit the documentation are left out.
 | [GPU](gpu.md) | 5 |
 | [Video codecs](video-codecs.md) | 10 |
 | [Cameras](cameras.md) | 3 |
-| [Audio](audio.md) | 41 |
+| [Audio](audio.md) | 42 |
 | [USB-C and DisplayPort](usb-c-and-displayport.md) | 7 |
 | [Battery and charging](battery-and-charging.md) | 18 |
 | [Wi-Fi](wifi.md) | 16 |

@@ -24,12 +24,12 @@ and the kernel tree has its own.
 | USB (adb, MTP) and USB-C | Device and host (OTG, USB DACs), USB 3, fast charging (see Battery), DisplayPort out with the plug both ways, and the display's speakers, through AOSP's USB HAL over the kernel's Type-C port. USB headphones and DACs play through AOSP's USB audio module. A display on USB-C mirrors the tablet, or is a desktop of its own (Settings, Connected devices, External display). Role swaps need a USB PD partner: with a PC, "USB controlled by" can't switch, as on stock | [USB-C and DisplayPort](bringup-notes/usb-c-and-displayport.md) |
 | Display (AMSA05RB06) | Works, through drm_hwcomposer, which also sets the brightness. Brightness is stock's: Samsung's 256 levels, stock's nits, default, thermal limits and automatic brightness curve, and the high brightness mode in bright light, up to 500 nits, or at full brightness with Settings, Display, Sunlight boost. Colour modes (Settings, Display, Colors): Natural and Boosted (sRGB) and Saturated (the panel's native gamut, stock's Vivid). Wide-gamut content shows in sRGB, and HDR video tone-mapped: drm_hwcomposer reports no other colour modes | [display](bringup-notes/display.md) |
 | GPU (Adreno 640) | Works: upstream Mesa's main branch, built with the tree | [GPU](bringup-notes/gpu.md) |
-| Touchscreen | Works, double tap to wake included, and stock's game mode (faster reports) while a game is in front. After most boots it senses nothing until the screen has been off and on: under investigation in the kernel | [touchscreen](bringup-notes/touchscreen.md) |
+| Touchscreen | Works, double tap to wake included, and stock's game mode (faster reports) while a game is in front. After most boots it sensed nothing until the screen had been off and on: the kernel now sends the panel's setting for it again once the panel is on, and it has worked after each boot since | [touchscreen](bringup-notes/touchscreen.md) |
 | Wi-Fi (WCN3998) | Station (Passpoint included), hotspot (2.4 and 5 GHz, WPA3) and Wi-Fi Direct, through wpa_supplicant and hostapd over nl80211, with AOSP's Wi-Fi HAL and this device's library for it, which also keeps the tablet connected while it sleeps (wake on WLAN: for its own traffic, a disconnection or a magic packet). See [Known issues](#known-issues) | [Wi-Fi](bringup-notes/wifi.md) |
 | Bluetooth (WCN3998) | Works, A2DP included: the default Bluetooth HAL over the kernel's HCI user channel | [Bluetooth](bringup-notes/bluetooth.md) |
 | Speakers (four CS35L41) | Stereo on all four, following the screen's rotation, with stock's speaker protection, calibration, volume steps and Sound Booster tuning, on a fast output for low-latency apps and a deep buffer one for media (see [Audio](#audio)). Compressed offload is for a display's speakers only: on the tablet's, it would skip their routing and tuning | [audio](bringup-notes/audio.md) |
 | Microphones (CS48L33) | Work: the main microphone for mono, both for stereo, with stock's routing, filter and gains | [audio](bringup-notes/audio.md) |
-| Video codecs (Venus) | The hardware decoders (H.264, HEVC, VP8, VP9) and encoders (H.264, VP8), through v4l2_codec2, with stock's limits, ahead of the software ones; the encoders' input buffers can be read by the CPU, which converts screen recordings' RGB. Playback and screen recording still failed at the first compressed buffer, over its size: fixed in the kernel, to be tested | [video codecs](bringup-notes/video-codecs.md) |
+| Video codecs (Venus) | The hardware decoders (H.264, HEVC, VP8, VP9) and encoders (H.264, VP8), through v4l2_codec2, with stock's limits, ahead of the software ones; the encoders' input buffers can be read by the CPU, which converts screen recordings' RGB. Screen recording works, but a damaged frame may be in it (open). Playback still shows no picture: fixes in the kernel, to be tested | [video codecs](bringup-notes/video-codecs.md) |
 | Cameras | Not yet: stock's ISP tuning is decoded for libcamera's software ISP; no camera HAL yet | [cameras](bringup-notes/cameras.md) |
 | Sensors | Accelerometer, gyroscope, magnetometer, light, and the sensor core's virtual sensors, through this device's sensors sub-HAL and hexagonrpcd, with batching in the sensor core, direct channels for apps, and the lift gesture as Android's Lift to wake (off until turned on in Settings) | [sensors](bringup-notes/sensors.md) |
 | Battery | Level, temperature, health (the measured capacity's share of the design's), charge left and charge cycles, through AOSP's health HAL with a cycle counter; stock's charge currents, temperature limits and ageing compensation (a lower full voltage as the cycles add up). Fast charging as stock: Samsung AFC and Quick Charge 2.0 at 9 V, and a USB Type-C or Power Delivery charger's current, up to 15 W, less when the tablet or the charger is hot. Settings, Battery, Protect battery charges to 85%, as stock's battery protection | [battery and charging](bringup-notes/battery-and-charging.md) |
@@ -474,7 +474,6 @@ depended on, and the AIDL HALs that replace them here.
   frame protection required); ath10k restarts it and Wi-Fi comes back, but
   once the restart didn't complete, and Wi-Fi had to be turned off and on.
   The kernel's README has the details.
-* **Touchscreen** after boot: see [Status](#status).
 * **5 GHz hotspot**: Android needs a country for it, which a tablet without
   telephony only has from the access points around: right after the
   station stops, it may have none. The Wi-Fi HAL's library tells Android
@@ -501,8 +500,9 @@ depended on, and the AIDL HALs that replace them here.
 * **Untested on the tablet** so far: fast charging, the charge limit, the
   ageing compensation, heat throttling of the charging, wake on WLAN,
   sensor batching and direct channels, Lift to wake, the display's
-  speakers, music decoded by the ADSP for them, USB headphones, and the
-  fast audio output.
+  speakers, music decoded by the ADSP for them, and USB headphones. The
+  fast audio output (touch sounds, notifications, games) was silent: fixed,
+  to be tested.
 * **Bluetooth** can't wake the tablet from suspend.
 * No cameras, S Pen, fingerprint sensor or GNSS yet.
 

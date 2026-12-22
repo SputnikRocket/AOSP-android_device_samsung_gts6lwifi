@@ -310,3 +310,9 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   configuration: include AOSP's, so that Android plays to USB headsets,
   headphones and DACs as it connects them, as it does to Bluetooth ones,
   without the speakers' tuning.
+
+- 2026-12-22 `68365ef` **audio: 10 ms periods for the primary output**
+  The primary output (touch sounds, notifications, games) was silent: the
+  kernel only gives the ADSP's streams periods in steps of 10 ms, and the 5 ms
+  asked for left the HAL with the wrong buffer size, which stopped the PCM
+  right after each start.
