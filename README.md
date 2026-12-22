@@ -525,28 +525,33 @@ Not there yet: a new build is written from TWRP, as in
 [Installing](#installing). Android updates itself in the background when
 there are two copies ("slots", A and B) of what it starts from: it writes
 the one not in use, tries it at the next restart, and goes back to the other
-if it doesn't start. Samsung's bootloader has no slots, so this needs a
-scheme of its own. What there is of it:
+if it doesn't start. Samsung's bootloader has no slots, so U-Boot, started by
+it from the `boot` partition, will choose one:
+
+* `super` holds `boot_a`, `system_a` and `vendor_a`, and the same three for
+  slot B: each slot has its own kernel, which goes with its `vendor`;
+* the stock `boot` partition holds only U-Boot, which updates never write;
+* `recovery` keeps TWRP, to repair things from.
 
 | Part | State |
 | --- | --- |
-| Two copies of `system` and `vendor` | Both are logical partitions, in a `super` (below) with room for two copies of up to 3.6 GiB, so updates need neither space on `/data` nor snapshots |
+| `super` | In use, with one copy of `system` and `vendor` (below). It has room for two slots of up to 3.6 GiB each, so updates need neither space on `/data` nor snapshots |
 | Kernel | Has what logical partitions and updates use (device-mapper's linear, verity and user targets, ublk) |
-| Two copies of `boot` | The bootloader starts one of two partitions: `boot`, or `recovery`. With the kernel and ramdisk on both, `recovery` can be slot B. TWRP then has to go from it |
-| Choosing the slot | To do: a boot control HAL. A restart with the reason "recovery" starts the `recovery` partition once, which suits a first try: the next restart is back in slot A. "boot-recovery" in `misc` would make slot B permanent |
+| U-Boot on this tablet | To do. Upstream has SM8150's clocks, pins, UFS PHY and regulators, and is made to be started by Qualcomm's bootloaders as this tablet's starts a kernel |
+| `boot_a` and `boot_b` | To do: U-Boot finds partitions by the tablet's partition table only, and has to learn to read `super`'s |
+| Choosing the slot | U-Boot has it: which slot is active, and how many tries it has left, is in `misc`, where Android's reference boot control HAL keeps it as well. To do: that HAL |
+| Starting Android | To do: U-Boot has to pass on what Samsung's bootloader tells a kernel (the memory layout, the serial number), and the slot (`androidboot.slot_suffix`). The command line it writes isn't held to the 511 bytes of Samsung's |
 | The updates | To do: `AB_OTA_UPDATER`, update_engine, and builds signed with keys of their own |
 
-Before the boot control HAL can be written, the tablet has to show:
+First, the tablet has to show:
 
-* whether the bootloader starts `recovery` at every power-on while `misc`
-  says "boot-recovery", and not only after a restart;
-* that it forgets a restart reason once it has acted on it, also when the
-  kernel it started then crashes or hangs;
-* what tells a kernel started from `recovery` that it was: init needs the
-  slot from the command line (`androidboot.slot_suffix`), and both slots
-  get the same image;
-* that the bootloader applies the `dtbo` partition's overlay to a kernel
-  started from `recovery` (which is large enough: 79 MiB, `boot` is 64).
+* that U-Boot starts from `boot`, with the `dtbo` partition's overlay applied
+  to its device tree, shows text on the bootloader's framebuffer, and reads
+  the UFS storage;
+* that Samsung's bootloader leaves the slots' place in `misc` alone, 2 KiB
+  from its start;
+* that a kernel that hangs restarts the tablet (the watchdog): without a
+  restart, a slot doesn't run out of tries.
 
 ### The super partition
 
@@ -559,8 +564,8 @@ Their names have no `_a` or `_b`, unlike on tablets with slots: the build
 adds those with `AB_OTA_UPDATER`, and init then needs the slot from the
 command line. The build takes that for on when it isn't set, so
 [`BoardConfig.mk`](BoardConfig.mk) turns it off, and `trim-super.sh` stops
-the build when the names aren't those in the fstab. When there are two
-copies, `super` has to be written once more, with `/data` kept.
+the build when the names aren't those in the fstab. When there are slots,
+`super` has to be written once more, with `/data` kept.
 
 `m` makes `super_system.img` ([`Android.mk`](Android.mk)): what AOSP's
 `lpmake` writes for the stock `system` partition, cut off after the last
