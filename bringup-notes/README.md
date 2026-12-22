@@ -7,14 +7,14 @@ each. Commits that only edit the documentation are left out.
 
 | Feature | Commits |
 | --- | --- |
-| [Display](display.md) | 15 |
+| [Display](display.md) | 16 |
 | [Touchscreen](touchscreen.md) | 3 |
 | [GPU](gpu.md) | 5 |
 | [Video codecs](video-codecs.md) | 10 |
 | [Cameras](cameras.md) | 3 |
 | [Audio](audio.md) | 42 |
 | [USB-C and DisplayPort](usb-c-and-displayport.md) | 7 |
-| [Battery and charging](battery-and-charging.md) | 19 |
+| [Battery and charging](battery-and-charging.md) | 20 |
 | [Wi-Fi](wifi.md) | 16 |
 | [Bluetooth](bluetooth.md) | 8 |
 | [Remote processors](remote-processors.md) | 7 |

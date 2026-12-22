@@ -127,3 +127,9 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   The two pages had the framework's old preference list, next to Settings' own
   Material 3 Expressive ones. Build them of SettingsLib's parts, as Settings
   does its own.
+
+- 2026-12-22 `8540aa1` **graphics: Wait for the display before the charging screen**
+  Plugged in while off, the tablet showed the kernel's log and no battery. The
+  charger looks for a display once, as it starts, and started before the MSM
+  display driver, a module, had registered. Wait for it, in charger mode only
+  (to be tested).
