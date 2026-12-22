@@ -21,7 +21,7 @@ each. Commits that only edit the documentation are left out.
 | [Sensors](sensors.md) | 20 |
 | [Vibrator](vibrator.md) | 9 |
 | [Keys and cover](keys-and-cover.md) | 6 |
-| [Storage](storage.md) | 16 |
+| [Storage](storage.md) | 17 |
 | [Power and thermal](power-and-thermal.md) | 20 |
 | [Boot and diagnostics](boot-and-diagnostics.md) | 9 |
-| [Build and CI](build-and-ci.md) | 17 |
+| [Build and CI](build-and-ci.md) | 18 |

@@ -138,3 +138,12 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   could not be mounted. A dynamic system update adds that entry itself. The
   two stock partitions get super's SELinux label, which the system's policy
   lets gsid, lpdump and update_engine open.
+
+- 2026-12-22 `9088270` **storage: Name the logical partitions as the fstab does**
+  The build takes AB_OTA_UPDATER for true unless a device sets it, and then
+  calls the logical partitions system_a and vendor_a. init looks for the names
+  in the fstab, system and vendor, and would have given up the boot: the
+  bootloader has no slot suffix to add to them. Turn it off, as there are no
+  slots yet. What Android has for slots is installed as before, and only
+  starts with a slot suffix. trim-super.sh now compares the names in the table
+  with the images', and stops the build if they differ.
