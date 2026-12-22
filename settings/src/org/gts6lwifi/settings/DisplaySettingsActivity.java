@@ -34,6 +34,8 @@ public class DisplaySettingsActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // Drawn edge to edge: keep the page clear of the system's and the title bar
+        findViewById(android.R.id.content).setFitsSystemWindows(true);
         if (savedInstanceState == null) {
             getFragmentManager()
                     .beginTransaction()
