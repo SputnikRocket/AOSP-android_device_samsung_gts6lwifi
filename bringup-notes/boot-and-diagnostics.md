@@ -58,3 +58,15 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   sits behind Android's display from then on, but kept drawing every message,
   init's and the kernel's, a whole screen for each line it scrolled. An oops
   or a panic still prints in full, and dmesg keeps everything.
+
+- 2026-12-22 `3021d85` **boot: Let a dynamic system update start, and restart into TWRP on failure**
+  Restarting into a dynamic system update (DSU) ended in download mode. For a
+  DSU's system, init opens vbmeta, to check the image against it or to see
+  that verification is disabled, and gives up the boot if it can't. In its
+  first stage it makes device nodes only for the partitions the fstab names
+  and, with a partition that has the avb flag, for vbmeta; none has it here,
+  so there was no node to open. List vbmeta in the fstab, as a partition that
+  isn't mounted: a normal boot doesn't read it, and doesn't come to depend on
+  what is in it. When init gives up, it restarts into the bootloader by
+  default, which is download mode on Samsung's. Restart into TWRP instead,
+  where there is adb and a way to restart into the installed system.

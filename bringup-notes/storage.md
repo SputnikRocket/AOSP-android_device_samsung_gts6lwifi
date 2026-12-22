@@ -2,7 +2,8 @@
 
 The fstab: UFS partitions, file-based and metadata encryption on the inline
 crypto engine, the stock firmware, persist and sec_efs partitions read-only,
-and the microSD card as adoptable storage.
+and the microSD card as adoptable storage. Optionally, system and vendor as
+logical partitions, towards seamless updates (see README.md).
 
 See also: the kernel tree's bringup-notes/storage.md, for the other tree's side, where it has one.
 
@@ -107,3 +108,23 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   Comments in the build files, the HALs, sepolicy, the fstab and the media
   configuration now give the reason for each choice, without the history of
   how it was found. Comments only.
+
+- 2026-12-22 `3021d85` **boot: Let a dynamic system update start, and restart into TWRP on failure**
+  Restarting into a dynamic system update (DSU) ended in download mode. For a
+  DSU's system, init opens vbmeta, to check the image against it or to see
+  that verification is disabled, and gives up the boot if it can't. In its
+  first stage it makes device nodes only for the partitions the fstab names
+  and, with a partition that has the avb flag, for vbmeta; none has it here,
+  so there was no node to open. List vbmeta in the fstab, as a partition that
+  isn't mounted: a normal boot doesn't read it, and doesn't come to depend on
+  what is in it. When init gives up, it restarts into the bootloader by
+  default, which is download mode on Samsung's. Restart into TWRP instead,
+  where there is adb and a way to restart into the installed system.
+
+- 2026-12-22 `1b2e6cc` **storage: Optionally build system and vendor as logical partitions**
+  Seamless updates need two copies of system and vendor, and the stock
+  partition table has one partition for each. With TARGET_USES_SUPER=true,
+  both become logical partitions in a super that spans the two stock
+  partitions, 7.4 GiB, whose table is at the start of system: room for two
+  copies without a change to the tablet's partition table or to /data. Off by
+  default, so the default build's images and command line don't change.

@@ -117,3 +117,11 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   (and stops an access point), so the tablet reconnected at every wake and
   missed what came in between. ath10k's firmware for the WCN3998 supports wake
   on WLAN, but nothing set it.
+
+- 2026-12-22 `af939a6` **sepolicy: Let the Wi-Fi HAL ask for its interface on Linux 6.13 and later**
+  Since Linux 6.13, SELinux checks the messages on a netlink route socket
+  themselves (the "nlmsg" permission, by message type), no longer nlmsg_read
+  and nlmsg_readpriv. The Wi-Fi HAL's library follows the interface's MAC and
+  IPv4 addresses for wake on WLAN, and its question for the interface
+  (RTM_GETLINK) was denied: only logged while SELinux is permissive, but a
+  user build of a GSI enforces it. Allow the two messages it sends.
