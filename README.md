@@ -57,7 +57,7 @@ keeps the stock layout:
 | `persist` | Mounted read-only at `/mnt/vendor/persist`, without replaying its journal: the sensors' registry. Never written |
 | `sec_efs` | Samsung's `/efs`, mounted the same way at `/mnt/vendor/sec_efs`: the speakers' calibration. Never written |
 | `modem`, `modemst1`, `modemst2`, `fsg`, `fsc` | The modem's firmware and file system, read only (rmtfs `-r`): never written |
-| `vbmeta` | Must be one with verification disabled |
+| `vbmeta` | Must be one with verification disabled. Only read when a [dynamic system update](#trying-a-gsi-first-dsu) starts |
 
 `system.img` and `vendor.img` are sized to their contents and written raw,
 not sparse. The stock partitions have room: `system` is 6.1 GiB and `vendor`
@@ -274,6 +274,9 @@ for its modules: build again with the files from the new run.
   then on, and drawing each message would only cost power.
 * The kernel command line has `reboot=warm`: the bootloader acts on a
   restart reason (recovery, bootloader) only after a warm reset.
+* When init can't go on, it restarts into TWRP
+  (`androidboot.init_fatal_reboot_target`). Its default is the bootloader,
+  Samsung's download mode ("Odin mode"), where there is no adb.
 
 ## Firmware
 
@@ -459,11 +462,40 @@ switches, which sets a system property and calls the health HAL as a system
 app. Its pages are made of SettingsLib's parts, in Material 3 Expressive as
 Settings' own. Under a GSI it is absent, and both stay off.
 
-A GSI has not been tried on the tablet yet. It has to fit the 6.1 GiB
-`system` partition and be written raw, as `system.img` above.
+A GSI has not run on the tablet yet. It has to be Android 17 or newer: the
+vendor's SELinux policy is Android 17's (202604), and init stops on a system
+without a mapping for it. One that is a `user` build ignores
+`androidboot.selinux=permissive`: what is only logged here is denied there.
 
-[HALS.md](HALS.md) lists the stock vendor partition's HALs, what they
-depended on, and the AIDL HALs that replace them here.
+To install one, write it raw to `system`, as `system.img` above; it has to
+fit its 6.1 GiB.
+
+### Trying a GSI first (DSU)
+
+A dynamic system update starts a GSI from files on `/data`, with an empty
+`/data` of its own, and leaves the installed system and its data alone. It
+starts once: the next restart is back in the installed system, whether the
+GSI started or not. If init can't start it, the tablet restarts into TWRP;
+"Reboot, System" there leads back to the installed system.
+
+Settings, System, Developer options, DSU Loader offers Google's. For an
+image of your own, on the computer (`system.img` raw, not sparse):
+
+```bash
+gzip -c system.img > system.img.gz
+adb push system.img.gz /sdcard/Download/
+adb shell am start-activity \
+    -n com.android.dynsystem/com.android.dynsystem.VerificationActivity \
+    -a android.os.image.action.START_INSTALL \
+    -d file:///storage/emulated/0/Download/system.img.gz \
+    --el KEY_SYSTEM_SIZE $(stat -c %s system.img) \
+    --el KEY_USERDATA_SIZE 8589934592
+```
+
+Then restart from the notification. The GSI uses this build's kernel and
+vendor partition, and `vbmeta` has to be the one from
+[Installing](#installing): init opens it to see that verification is
+disabled, and doesn't start the GSI if it can't.
 
 ## Known issues
 

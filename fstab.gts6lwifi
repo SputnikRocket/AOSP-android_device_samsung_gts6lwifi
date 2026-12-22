@@ -22,6 +22,11 @@
 # The bootloader message (BCB): init writes "boot-recovery" there for a
 # restart into recovery, and gives up the restart if it cannot
 /dev/block/by-name/misc                            /misc                emmc   defaults                                                                                               defaults
+# Never mounted: listed for init's first stage to make its device node, which
+# it does for the fstab's partitions only. A GSI started as a dynamic system
+# update (DSU) is checked against vbmeta, and init gives up the boot if it
+# can't be opened, though verification is disabled in it.
+/dev/block/by-name/vbmeta                          /vbmeta              emmc   defaults                                                                                               first_stage_mount
 # Signed remote processor firmware and the GPU zap shader (see Android.bp),
 # where stock mounts it: the kernel's firmware loader reads it, and the
 # platform, the kernel included, may not look into /mnt/vendor. Owned by

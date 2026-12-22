@@ -108,6 +108,9 @@ BOARD_KERNEL_CMDLINE += sec_log=0x200000@0xC1600000
 # bootloader") after a warm reset: PSCI SYSTEM_RESET2, not mainline's cold
 # SYSTEM_RESET
 BOARD_KERNEL_CMDLINE += reboot=warm
+# Where init restarts to when it can't go on: TWRP, with adb and one step from
+# the next boot, rather than the bootloader, which is Samsung's download mode
+BOARD_KERNEL_CMDLINE += androidboot.init_fatal_reboot_target=recovery
 # Bring-up: SELinux denials are logged, not enforced (userdebug and eng only)
 BOARD_KERNEL_CMDLINE += androidboot.selinux=permissive
 
