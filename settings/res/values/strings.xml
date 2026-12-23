@@ -27,4 +27,18 @@
     <string name="charge_limit_switch">Use battery protection</string>
     <string name="charge_limit_details" formatted="false">The tablet stops charging at 85% and charges again below 80%, as Samsung\'s battery protection does. Keeping the battery from full slows its ageing.</string>
     <string name="charge_limit_unavailable">The battery service doesn\'t offer this</string>
+
+    <string name="surround_title">Surround sound</string>
+    <string name="surround_summary">Wider sound and clearer voices, on the speakers and Bluetooth</string>
+    <string name="surround_switch">Use surround sound</string>
+    <string name="surround_modes">Mode</string>
+    <string name="surround_auto">Auto</string>
+    <string name="surround_auto_summary">Follows what is playing</string>
+    <string name="surround_movie">Movie</string>
+    <string name="surround_movie_summary">Sound around you, and voices that stand out</string>
+    <string name="surround_music">Music</string>
+    <string name="surround_music_summary">A little wider, and closer to the recording</string>
+    <string name="surround_voice">Voice</string>
+    <string name="surround_voice_summary">For podcasts, audiobooks and talks</string>
+    <string name="surround_details">Surround sound places a video\'s or a song\'s sound around you, and evens out quiet and loud parts. It works with the tablet\'s speakers, and with Bluetooth headphones and speakers. On the tablet\'s speakers, games and system sounds stay as they are, without the short delay it needs.</string>
 </resources>

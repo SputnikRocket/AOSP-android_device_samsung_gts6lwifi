@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     Copyright (C) 2026 The Android Open Source Project
+
+     Licensed under the Apache License, Version 2.0 (the "License");
+     you may not use this file except in compliance with the License.
+     You may obtain a copy of the License at
+
+          http://www.apache.org/licenses/LICENSE-2.0
+
+     Unless required by applicable law or agreed to in writing, software
+     distributed under the License is distributed on an "AS IS" BASIS,
+     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+     See the License for the specific language governing permissions and
+     limitations under the License.
+-->
+<PreferenceScreen
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <com.android.settingslib.widget.IllustrationPreference
+        android:key="surround_illustration"
+        android:selectable="false"
+        android:persistent="false"
+        app:lottie_rawRes="@drawable/surround_illustration" />
+
+    <com.android.settingslib.widget.MainSwitchPreference
+        android:key="surround"
+        android:title="@string/surround_switch"
+        android:persistent="false" />
+
+    <PreferenceCategory
+        android:key="surround_modes"
+        android:title="@string/surround_modes"
+        android:persistent="false">
+
+        <com.android.settingslib.widget.SelectorWithWidgetPreference
+            android:key="auto"
+            android:title="@string/surround_auto"
+            android:summary="@string/surround_auto_summary"
+            android:persistent="false" />
+
+        <com.android.settingslib.widget.SelectorWithWidgetPreference
+            android:key="movie"
+            android:title="@string/surround_movie"
+            android:summary="@string/surround_movie_summary"
+            android:persistent="false" />
+
+        <com.android.settingslib.widget.SelectorWithWidgetPreference
+            android:key="music"
+            android:title="@string/surround_music"
+            android:summary="@string/surround_music_summary"
+            android:persistent="false" />
+
+        <com.android.settingslib.widget.SelectorWithWidgetPreference
+            android:key="voice"
+            android:title="@string/surround_voice"
+            android:summary="@string/surround_voice_summary"
+            android:persistent="false" />
+    </PreferenceCategory>
+
+    <com.android.settingslib.widget.FooterPreference
+        android:key="surround_footer"
+        android:title="@string/surround_details"
+        android:persistent="false" />
+</PreferenceScreen>

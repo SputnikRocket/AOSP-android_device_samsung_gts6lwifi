@@ -14,7 +14,8 @@
      See the License for the specific language governing permissions and
      limitations under the License.
 -->
-<!-- Settings injects the activities into its Display and Battery pages -->
+<!-- Settings injects the activities into its Display, Battery
+     and Sound pages -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.gts6lwifi.settings"
     android:sharedUserId="android.uid.system">
@@ -52,6 +53,21 @@
             <meta-data
                 android:name="com.android.settings.summary"
                 android:resource="@string/charge_limit_summary" />
+        </activity>
+
+        <activity
+            android:name=".SoundSettingsActivity"
+            android:exported="true"
+            android:label="@string/surround_title">
+            <intent-filter>
+                <action android:name="com.android.settings.action.IA_SETTINGS" />
+            </intent-filter>
+            <meta-data
+                android:name="com.android.settings.category"
+                android:value="com.android.settings.category.ia.sound" />
+            <meta-data
+                android:name="com.android.settings.summary"
+                android:resource="@string/surround_summary" />
         </activity>
     </application>
 </manifest>
