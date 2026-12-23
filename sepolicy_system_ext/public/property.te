@@ -1,0 +1,4 @@
+# The user's choices in the tablet's settings app (settings/), which vendor
+# processes follow: the sunlight boost (init.gts6lwifi.rc) and the surround
+# sound (audio/)
+system_restricted_prop(gts6lwifi_settings_prop)

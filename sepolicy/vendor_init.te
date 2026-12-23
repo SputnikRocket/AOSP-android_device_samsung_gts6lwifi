@@ -5,3 +5,4 @@ allow vendor_init { proc_gts6lwifi_swappiness proc_gts6lwifi_printk }:file w_fil
 
 # The panel's colour mode and sunlight boost (init.gts6lwifi.rc)
 allow vendor_init sysfs_gts6lwifi_panel_control:file w_file_perms;
+get_prop(vendor_init, gts6lwifi_settings_prop)
