@@ -42,6 +42,7 @@ struct SpeakerPcm {
     unsigned int periodFrames;
     unsigned int periodCount;
     unsigned int startFrames;  // written before it plays
+    bool media;                // with the surround sound, which takes 16 ms
 };
 
 inline constexpr SpeakerPcm kSpeakerPcmFast = {
@@ -50,6 +51,7 @@ inline constexpr SpeakerPcm kSpeakerPcmFast = {
         .periodFrames = 480,
         .periodCount = 3,
         .startFrames = 480,
+        .media = false,
 };
 
 inline constexpr SpeakerPcm kSpeakerPcmDeep = {
@@ -58,6 +60,7 @@ inline constexpr SpeakerPcm kSpeakerPcmDeep = {
         .periodFrames = kPeriodFrames,
         .periodCount = kPeriodCount,
         .startFrames = kPeriodFrames * kPeriodCount / 2,
+        .media = true,
 };
 
 static_assert(kPeriodFrames % kPeriodStepFrames == 0);

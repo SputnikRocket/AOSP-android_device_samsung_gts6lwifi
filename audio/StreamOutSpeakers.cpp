@@ -18,9 +18,10 @@
  * The four speakers, as one stream. The sound card (one of the ADSP's playback
  * streams, routed to the secondary TDM interface: SoundCard.h) has a channel
  * for each: each amplifier plays one TDM slot, in the order of the device
- * tree's sound card (FL, FR, RL, RR). Android plays stereo: this maps it onto the speakers by
- * the screen's rotation (SpeakerRouting.cpp), then applies the speakers'
- * tuning for the volume (SpeakerDsp.cpp).
+ * tree's sound card (FL, FR, RL, RR). Android plays stereo: this applies the
+ * surround sound to media, if the user turned it on (SurroundSound.cpp), maps
+ * the sound onto the speakers by the screen's rotation (SpeakerRouting.cpp),
+ * then applies the speakers' tuning for the volume (SpeakerDsp.cpp).
  */
 
 #define LOG_TAG "AHAL_StreamOutSpeakers"
@@ -91,6 +92,7 @@ StreamOutSpeakers::StreamOutSpeakers(StreamContext&& context, const SourceMetada
       mSampleRate(getContext().getSampleRate()),
       mRouter(currentRouting()) {
     updateVolumeStep(sourceMetadata);
+    mSurroundControl.setTracks(sourceMetadata);
 }
 
 StreamOutSpeakers::~StreamOutSpeakers() {
@@ -107,16 +109,20 @@ StreamOutSpeakers::~StreamOutSpeakers() {
     }
     mBuffer.resize(getContext().getBufferSizeInFrames() * kSpeakerCount);
     mTuner = std::make_unique<SpeakerTuner>(static_cast<float>(mSampleRate));
+    if (mPcmConfig.media) {
+        mSurround = std::make_unique<SurroundSound>(static_cast<float>(mSampleRate));
+    }
     return ::android::OK;
 }
 
 // AudioFlinger mixes the tracks at their volumes, and gives them in the
-// metadata, with each change: the tuning follows the loudest. With no
-// tracks, it keeps the last.
+// metadata, with each change: the tuning and the surround sound follow the
+// loudest. With no tracks, they keep the last.
 ndk::ScopedAStatus StreamOutSpeakers::updateMetadata(const SourceMetadata& sourceMetadata) {
     ndk::ScopedAStatus status = StreamOut::updateMetadata(sourceMetadata);
     if (status.isOk()) {
         updateVolumeStep(sourceMetadata);
+        mSurroundControl.setTracks(sourceMetadata);
     }
     return status;
 }
@@ -165,6 +171,11 @@ void StreamOutSpeakers::updateVolumeStep(const SourceMetadata& sourceMetadata) {
         LOG(INFO) << __func__ << ": speaker tuning " << (tuning ? "on" : "off");
         mTuningEnabled = tuning;
     }
+    if (mSurround != nullptr) {
+        // As the user has it now, from the first sound on
+        mSurroundControl.apply(*mSurround);
+        mSurround->reset();
+    }
 
     struct pcm_config config = {};
     config.channels = kSpeakerCount;
@@ -200,6 +211,19 @@ void StreamOutSpeakers::updateVolumeStep(const SourceMetadata& sourceMetadata) {
     return ::android::OK;
 }
 
+void StreamOutSpeakers::applySurround(int16_t* frames, size_t frameCount) {
+    if (mSurround == nullptr) {
+        return;
+    }
+    // The natural orientation is the wide one
+    const Rotation rotation = toRotation(mRotation->load(std::memory_order_relaxed));
+    const bool wide = rotation == Rotation::kDeg0 || rotation == Rotation::kDeg180;
+    mSurround->setOutput(wide ? SurroundSound::Output::kSpeakersWide
+                              : SurroundSound::Output::kSpeakersNarrow);
+    mSurroundControl.apply(*mSurround);
+    mSurround->process(frames, frameCount);
+}
+
 Routing StreamOutSpeakers::currentRouting() const {
     return routingFor(toRotation(mRotation->load(std::memory_order_relaxed)));
 }
@@ -220,6 +244,7 @@ Routing StreamOutSpeakers::currentRouting() const {
     if (mBuffer.size() < frameCount * kSpeakerCount) {
         mBuffer.resize(frameCount * kSpeakerCount);
     }
+    applySurround(static_cast<int16_t*>(buffer), frameCount);
     mRouter.route(static_cast<const int16_t*>(buffer), mBuffer.data(), frameCount, currentRouting());
     if (mTuningEnabled) {
         mTuner->process(mBuffer.data(), frameCount, mVolumeStep.load(std::memory_order_relaxed));
@@ -231,13 +256,13 @@ Routing StreamOutSpeakers::currentRouting() const {
         return ::android::INVALID_OPERATION;
     }
     *actualFrameCount = frameCount;
-    *latencyMs = static_cast<int32_t>((pcm_get_buffer_size(mPcm) + tuningLatencyFrames()) *
+    *latencyMs = static_cast<int32_t>((pcm_get_buffer_size(mPcm) + processingLatencyFrames()) *
                                       MILLIS_PER_SECOND / mSampleRate);
     return ::android::OK;
 }
 
 // The position counts the frames written: take off those not played yet,
-// in the sound card's buffer and in the tuning.
+// in the sound card's buffer and in the processing.
 ::android::status_t StreamOutSpeakers::refinePosition(StreamDescriptor::Position* position) {
     if (mPcm == nullptr) {
         return ::android::OK;
@@ -248,7 +273,7 @@ Routing StreamOutSpeakers::currentRouting() const {
         return ::android::OK;  // not running yet
     }
     const int64_t queued = static_cast<int64_t>(pcm_get_buffer_size(mPcm)) - avail +
-                           static_cast<int64_t>(tuningLatencyFrames());
+                           static_cast<int64_t>(processingLatencyFrames());
     position->frames = std::max<int64_t>(position->frames - queued, 0);
     position->timeNs = audio_utils_ns_from_timespec(&timestamp);
     return ::android::OK;
@@ -262,6 +287,9 @@ void StreamOutSpeakers::closePcm() {
     }
     if (mTuner != nullptr) {
         mTuner->reset();  // nothing of this playback in the next
+    }
+    if (mSurround != nullptr) {
+        mSurround->reset();
     }
     mDiscard = false;  // try again on the next start
 }

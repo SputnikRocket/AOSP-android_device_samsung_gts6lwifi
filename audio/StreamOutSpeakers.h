@@ -28,6 +28,8 @@
 #include "SpeakerAmps.h"
 #include "SpeakerDsp.h"
 #include "SpeakerRouting.h"
+#include "SurroundControl.h"
+#include "SurroundSound.h"
 #include "core-impl/Stream.h"
 
 struct pcm;
@@ -40,8 +42,9 @@ using ScreenRotation = IModule::ScreenRotation;
 // reports it to the module. The module writes it, its streams read it.
 using RotationState = std::atomic<ScreenRotation>;
 
-// The four speakers, as one stream: Android's stereo, mapped onto the
-// speakers by the screen's rotation, with their tuning for the volume.
+// The four speakers, as one stream: Android's stereo, with the surround sound
+// for media, mapped onto the speakers by the screen's rotation, with their
+// tuning for the volume.
 class StreamOutSpeakers final : public StreamOut, public StreamCommonImpl {
   public:
     friend class ndk::SharedRefBase;
@@ -75,17 +78,23 @@ class StreamOutSpeakers final : public StreamOut, public StreamCommonImpl {
 
     void closePcm();
     Routing currentRouting() const;
-    size_t tuningLatencyFrames() const { return mTuningEnabled ? SpeakerTuner::kLatencyFrames : 0; }
+    void applySurround(int16_t* frames, size_t frameCount);
+    size_t processingLatencyFrames() const {
+        return (mTuningEnabled ? SpeakerTuner::kLatencyFrames : 0) +
+               (mSurround != nullptr ? mSurround->latencyFrames() : 0);
+    }
 
     const SpeakerPcm mPcmConfig;
     const std::shared_ptr<const RotationState> mRotation;
     const std::shared_ptr<SpeakerAmps> mAmps;
     const int mSampleRate;
     std::atomic<int> mVolumeStep = static_cast<int>(kVolumeSteps) - 1;
+    SurroundControl mSurroundControl;
 
     // Used on the worker thread only
     struct pcm* mPcm = nullptr;
     bool mDiscard = false;  // no sound card: play nothing, in real time
+    std::unique_ptr<SurroundSound> mSurround;  // null but for media
     SpeakerRouter mRouter;
     std::unique_ptr<SpeakerTuner> mTuner;
     bool mTuningEnabled = true;  // vendor.audio.speaker_tuning, read at each start

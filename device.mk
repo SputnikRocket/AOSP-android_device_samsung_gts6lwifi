@@ -263,7 +263,8 @@ PRODUCT_PACKAGES += \
 # reports the screen's rotation to the HAL when ro.audio.monitorRotation is
 # set. The Bluetooth, USB and remote submix modules, and the effects (in
 # AOSP's audio APEX, whose core service this device's replaces), are AOSP's:
-# headphones play Android's audio as it is, without the speakers' tuning.
+# headphones play without the speakers' tuning; Bluetooth ones with the surround
+# sound, if the user turned it on.
 PRODUCT_PACKAGES += \
     com.android.hardware.audio \
     com.android.hardware.audio.gts6lwifi \

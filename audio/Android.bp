@@ -24,8 +24,10 @@ package {
 // (SpeakerDsp.h), protected by their amplifiers' DSPs (SpeakerAmps.h); the
 // two microphones (StreamInMics.cpp); and an external display's speakers,
 // over DisplayPort (StreamOutDisplayPort.cpp), with music decoded by the
-// ADSP (StreamOutDisplayPortOffload.cpp). The other modules (Bluetooth,
-// USB, remote submix) are AOSP's. It runs in place of the core service of
+// ADSP (StreamOutDisplayPortOffload.cpp). Its surround sound
+// (SurroundSound.h) is for media on the speakers and for Bluetooth, whose
+// module is AOSP's but for that (BluetoothModule.cpp). The other modules
+// (USB, remote submix) are AOSP's. It runs in place of the core service of
 // AOSP's audio APEX (com.android.hardware.audio), which provides the rest:
 // the effects, their service, and the VINTF declarations (see the init
 // script).
@@ -77,6 +79,7 @@ cc_binary {
         "libtinycompress",
     ],
     srcs: [
+        "BluetoothModule.cpp",
         "PrimaryModule.cpp",
         "SpeakerAmps.cpp",
         "SpeakerCalibration.cpp",
@@ -87,6 +90,8 @@ cc_binary {
         "StreamOutDisplayPort.cpp",
         "StreamOutDisplayPortOffload.cpp",
         "StreamOutSpeakers.cpp",
+        "SurroundControl.cpp",
+        "SurroundSound.cpp",
         "main.cpp",
     ],
     cflags: [
@@ -136,6 +141,24 @@ cc_test {
         "SpeakerDsp.cpp",
         "SpeakerDspTest.cpp",
         "SpeakerTuning.cpp",
+    ],
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+}
+
+// The surround sound: what it does to voices, the sides, the ambience and the
+// loudness, and how it is turned on and off
+cc_test {
+    name: "gts6lwifi_surround_sound_test",
+    host_supported: true,
+    srcs: [
+        "SpeakerDsp.cpp",
+        "SpeakerTuning.cpp",
+        "SurroundSound.cpp",
+        "SurroundSoundTest.cpp",
     ],
     cflags: [
         "-Wall",
