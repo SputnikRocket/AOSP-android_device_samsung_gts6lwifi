@@ -61,3 +61,7 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   It shows the battery level of Bluetooth LE devices (keyboards, mice,
   earbuds), and isn't LE Audio, which stays off: it was off only as part of
   db845c's set. LineageOS's tree for the LTE model turns it on too.
+
+- 2026-12-23 `81eb3ab` **audio: Surround sound, for media on the speakers and for Bluetooth**
+  See audio.md: it is applied to what goes to headphones and speakers over
+  A2DP.

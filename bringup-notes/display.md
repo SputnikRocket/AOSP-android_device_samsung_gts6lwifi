@@ -108,3 +108,7 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   The two pages had the framework's old preference list, next to Settings' own
   Material 3 Expressive ones. Build them of SettingsLib's parts, as Settings
   does its own.
+
+- 2026-12-23 `c90a10b` **sepolicy: A property type for the user's choices in the settings app**
+  Init's read of the sunlight boost's property was denied, and only went
+  through as SELinux is permissive.

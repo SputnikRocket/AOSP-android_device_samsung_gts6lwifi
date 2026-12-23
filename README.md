@@ -27,9 +27,9 @@ and the kernel tree has its own.
 | Touchscreen | Works, double tap to wake included, and stock's game mode (faster reports) while a game is in front. After most boots it sensed nothing until the screen had been off and on: the kernel now sends the panel's setting for it again once the panel is on, and it has worked after each boot since | [touchscreen](bringup-notes/touchscreen.md) |
 | Wi-Fi (WCN3998) | Station (Passpoint included), hotspot (2.4 and 5 GHz, WPA3) and Wi-Fi Direct, through wpa_supplicant and hostapd over nl80211, with AOSP's Wi-Fi HAL and this device's library for it, which also keeps the tablet connected while it sleeps (wake on WLAN: for its own traffic, a disconnection or a magic packet). See [Known issues](#known-issues) | [Wi-Fi](bringup-notes/wifi.md) |
 | Bluetooth (WCN3998) | Works, A2DP included: the default Bluetooth HAL over the kernel's HCI user channel | [Bluetooth](bringup-notes/bluetooth.md) |
-| Speakers (four CS35L41) | Stereo on all four, following the screen's rotation, with stock's speaker protection, calibration, volume steps and Sound Booster tuning, on a fast output for low-latency apps and a deep buffer one for media (see [Audio](#audio)). Compressed offload is for a display's speakers only: on the tablet's, it would skip their routing and tuning | [audio](bringup-notes/audio.md) |
+| Speakers (four CS35L41) | Stereo on all four, following the screen's rotation, with stock's speaker protection, calibration, volume steps and Sound Booster tuning, on a fast output for low-latency apps and a deep buffer one for media (see [Audio](#audio)). Compressed offload is for a display's speakers only: on the tablet's, it would skip their routing and tuning. A surround sound of the HAL's own, for media on the speakers and for Bluetooth, turned on in Settings (to be tested) | [audio](bringup-notes/audio.md) |
 | Microphones (CS48L33) | Work: the main microphone for mono, both for stereo, with stock's routing, filter and gains | [audio](bringup-notes/audio.md) |
-| Video codecs (Venus) | The hardware decoders (H.264, HEVC, VP8, VP9) and encoders (H.264, VP8), through v4l2_codec2, with stock's limits, ahead of the software ones; the encoders' input buffers can be read by the CPU, which converts screen recordings' RGB. H.264, VP8 and VP9 play, with seeking, and screen recording works, but the end of one may crash the video firmware, which then restarts within seconds. HEVC doesn't start. For both, fixes in the kernel are to be tested | [video codecs](bringup-notes/video-codecs.md) |
+| Video codecs (Venus) | The hardware decoders (H.264, HEVC, VP8, VP9) and encoders (H.264, VP8), through v4l2_codec2, with stock's limits, ahead of the software ones; the encoders' input buffers can be read by the CPU, which converts screen recordings' RGB. H.264, HEVC, VP8 and VP9 play, with seeking, and screen recording works. The first video after a restart may stay black in Gallery until it is opened again | [video codecs](bringup-notes/video-codecs.md) |
 | Cameras | Not yet: stock's ISP tuning is decoded for libcamera's software ISP; no camera HAL yet | [cameras](bringup-notes/cameras.md) |
 | Sensors | Accelerometer, gyroscope, magnetometer, light, and the sensor core's virtual sensors, through this device's sensors sub-HAL and hexagonrpcd, with batching in the sensor core, direct channels for apps, and the lift gesture as Android's Lift to wake (off until turned on in Settings) | [sensors](bringup-notes/sensors.md) |
 | Battery | Level, temperature, health (the measured capacity's share of the design's), charge left and charge cycles, through AOSP's health HAL with a cycle counter; stock's charge currents, temperature limits and ageing compensation (a lower full voltage as the cycles add up). Fast charging as stock: Samsung AFC and Quick Charge 2.0 at 9 V, and a USB Type-C or Power Delivery charger's current, up to 15 W, less when the tablet or the charger is hot. Settings, Battery, Protect battery charges to 85%, as stock's battery protection | [battery and charging](bringup-notes/battery-and-charging.md) |
@@ -336,9 +336,9 @@ channel. Android reports the screen's rotation to the HAL
 The HAL is AOSP's service (`hardware/interfaces/audio/aidl/default`) with
 that module in place of AOSP's primary one, installed in `/vendor`: it runs
 in place of the core service of AOSP's audio APEX, which provides the
-effects. The Bluetooth, USB and remote submix modules are AOSP's: Bluetooth
-and USB headphones play Android's audio as it is, without the speakers'
-tuning.
+effects. The Bluetooth module is AOSP's but for the surround sound (below);
+the USB and remote submix modules are AOSP's. Bluetooth and USB headphones
+play without the speakers' tuning.
 
 The speakers have two outputs, each one of the ADSP's streams, which it mixes
 into the speakers' TDM port ([`SoundCard.h`](audio/SoundCard.h)): the
@@ -451,6 +451,46 @@ Where the analysis left a choice, it is ours: the spectral bands' overlap (a
 third of an octave each side of a crossover), and stock's low bands, which
 it splits with IIR filters, done on the same spectra.
 
+### Surround sound
+
+Settings, Sound & vibration, Surround sound, turns on processing of the HAL's
+own for media on the speakers and for Bluetooth headphones and speakers
+(A2DP), off at first
+([`SurroundSound.cpp`](audio/SurroundSound.cpp)). On spectra of 256-sample
+blocks, in about 20 bands, it
+
+* takes the stereo apart: what both channels share, and of that what is in the
+  middle, where voices are; and the ambience, which is the rest;
+* places the sides further out and the ambience beside and behind the listener,
+  by a model of what a head does to sound from there. For the tablet's
+  speakers, some 14 degrees off the middle, it takes off what the head does to
+  their own sound (9 degrees with the tablet upright); the lowest frequencies
+  and the sum of the channels stay as they are;
+* lifts voices in the middle, while there are any;
+* moves the loudness part of the way to -16 LUFS, and the spectrum a little
+  towards a recording's typical one, over seconds. The volume that Android has
+  applied is taken into account, so it stays the user's;
+* keeps the peaks below full scale.
+
+Auto goes by what the app says it plays (a movie, music, speech), and by a
+detector for speech; Movie, Music and Voice are fixed. It delays the sound by
+16 ms, which the latency and position the HAL reports include. So the
+primary output, with games and touch sounds on the speakers, goes without.
+It takes about 37 million instructions per second of sound, counted on a PC.
+`atest gts6lwifi_surround_sound_test` checks it. The settings are
+`persist.sys.gts6lwifi.surround` (1 or 0) and `.surround_mode` (`auto`,
+`movie`, `music`, `voice`), which take effect at once.
+
+Stock has Dolby Atmos here: a library of Dolby's, licensed for this model, and
+decoders for Dolby's formats (AC-3, E-AC-3 with Atmos, AC-4). Neither is used.
+How the library is put together was studied for this one's structure (the
+stages and their order, the size of the blocks and bands, what follows what),
+but no code, filters or tables of it are here: the methods are published ones,
+listed in the source, and the code, the amounts and the detector are this
+device's own. It isn't Dolby Atmos, doesn't sound the same, and Android plays
+an Atmos track only if the app decodes it. Stock has no Dolby Vision: its HDR
+video is HDR10 and HDR10+.
+
 ## GSI
 
 Everything for this hardware is on the vendor partition, so that a generic
@@ -469,7 +509,7 @@ system image can take the place of `system`:
   `vendor/build.prop`.
 
 One part is on `system_ext`: the tablet's settings app
-([`settings`](settings)), for Settings' Sunlight boost and Protect battery
+([`settings`](settings)), for Settings' Sunlight boost, Surround sound and Protect battery
 switches, which sets a system property and calls the health HAL as a system
 app. Its pages are made of SettingsLib's parts, in Material 3 Expressive as
 Settings' own. Under a GSI it is absent, and both stay off.

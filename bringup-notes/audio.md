@@ -6,7 +6,11 @@ from its decoded values), the amplifiers' calibration and protection settings,
 and the two microphones; a fast output for low-latency tracks beside a deep
 buffer one for music, and a display's speakers over DisplayPort, with music to
 them decoded by the ADSP (compressed offload, untested). Bluetooth and USB
-headphones play through AOSP's modules, without the speakers' tuning.
+headphones play through AOSP's modules, without the speakers' tuning. A
+surround sound of the HAL's own, which Settings turns on, for media on the
+speakers and for Bluetooth, in place of stock's Dolby Atmos: written from
+published methods, with a structure like that of Dolby's library, of which it
+has no code or tables (to be tested; nobody has listened to it yet).
 
 See also: the kernel tree's bringup-notes/audio.md, for the other tree's side, where it has one.
 
@@ -316,3 +320,16 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   kernel only gives the ADSP's streams periods in steps of 10 ms, and the 5 ms
   asked for left the HAL with the wrong buffer size, which stopped the PCM
   right after each start.
+
+- 2026-12-23 `c90a10b` **sepolicy: A property type for the user's choices in the settings app**
+  Vendor processes may read what the settings app sets: the surround sound,
+  and the sunlight boost, whose read was denied.
+
+- 2026-12-23 `81eb3ab` **audio: Surround sound, for media on the speakers and for Bluetooth**
+  Processing of the HAL's own, where stock has Dolby Atmos: voices, sides and
+  ambience told apart and placed around the listener, an even loudness and
+  tone. On the speakers' deep buffer output, and in the Bluetooth module's
+  port to the Bluetooth stack.
+
+- 2026-12-23 `2359089` **settings: Surround sound, in Settings' sound page**
+  A switch, and Auto, Movie, Music and Voice.

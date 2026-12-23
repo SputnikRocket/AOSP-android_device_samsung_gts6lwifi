@@ -5,8 +5,9 @@ with stock's codec limits, ahead of the software codecs; the store lets the
 CPU read the encoders' input, which they convert from RGB for screen
 recordings. The decoders don't know the allocator that a surface's buffers
 come from with an AIDL service, and stopped there: the service now presents
-the buffers as BufferQueue's, which they do know. H.264, VP8 and VP9 play,
-with seeking; HEVC waits for a fix in the kernel (to be tested).
+the buffers as BufferQueue's, which they do know. H.264, HEVC, VP8 and VP9
+play, with seeking. The first video opened in Gallery after a restart may stay
+black until it is opened again (open).
 
 See also: the kernel tree's bringup-notes/video-codecs.md, for the other tree's side, where it has one.
 
