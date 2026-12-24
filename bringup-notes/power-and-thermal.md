@@ -5,7 +5,7 @@ for this tablet's CPU clusters, GPU and thermistors: stock's touch, launch and
 game loading boosts, sustained performance mode, the touchscreen's game mode,
 and the charger slowed for heat. The skin temperature is moderate from 41
 degrees and severe from 43, as on stock, and critical from 45, two above severe
-as on the Pixel 4: Android then halves the frame rate (to be tested).
+as on the Pixel 4: Android then halves the frame rate.
 
 See also: the kernel tree's bringup-notes/power-and-thermal.md, for the other tree's side, where it has one.
 

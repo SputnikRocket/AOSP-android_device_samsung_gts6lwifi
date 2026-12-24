@@ -12,7 +12,7 @@ The panel refreshes at 60.39 Hz. Android's default limit of 60 frames per second
 would have SurfaceFlinger draw for every other refresh, so it is 61, in the
 framework's overlay. In Battery Saver, and when the tablet is critically hot,
 from 45 degrees at the skin on, Android limits it to 60 as on any device, and
-the tablet draws at 30 (to be tested).
+the tablet draws at 30.
 
 See also: the kernel tree's bringup-notes/display.md, for the other tree's side, where it has one.
 
