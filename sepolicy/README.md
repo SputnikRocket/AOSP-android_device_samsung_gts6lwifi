@@ -2,9 +2,9 @@
 
 - `.` (this directory): the tablet's own labels and rules.
 - `dragonboard/`: `device/linaro/dragonboard/sepolicy` (android17-release,
-  57c0fe5; the same in android-17.0.0_r2), the policy for db845c's Qualcomm userspace (rmtfs, tqftpserv,
-  pd-mapper, qrtr) and graphics, without `tinymix.te` and the
-  `/system/bin/tinymix` label.
+  57c0fe5; the same in android-17.0.0_r2), the policy for db845c's Qualcomm
+  userspace (rmtfs, tqftpserv, pd-mapper, qrtr) and graphics, without
+  `tinymix.te` and the `/system/bin/tinymix` label.
 - `minigbm_msm/`: `device/linaro/dragonboard/shared/graphics/minigbm_msm/sepolicy`,
   without the label for `/system/lib*/libdrm.so`; `dragonboard/` labels the
   vendor copy.
