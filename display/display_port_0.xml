@@ -33,9 +33,7 @@
 
      Stock's level 125 (162 nits) by default; at most level 206 (270 nits)
      once the skin temperature is moderate (41 degrees, see the thermal HAL)
-     and level 140 (181 nits) once it is severe (43). Android's own limit
-     from critical on, 60 frames per second, is 61 here: the panel refreshes
-     at 60.39 Hz, and SurfaceFlinger would draw for every other refresh.
+     and level 140 (181 nits) once it is severe (43).
 
      Automatic brightness, from the light sensor (on the SLPI, see
      sensors/hal): stock's curve (its config_autoBrightnessLevels and
@@ -318,12 +316,6 @@
             <brightnessThrottlingPoint><thermalStatus>moderate</thermalStatus><brightness>0.5817</brightness></brightnessThrottlingPoint>
             <brightnessThrottlingPoint><thermalStatus>severe</thermalStatus><brightness>0.3958</brightness></brightnessThrottlingPoint>
         </brightnessThrottlingMap>
-        <refreshRateThrottlingMap>
-            <refreshRateThrottlingPoint>
-                <thermalStatus>critical</thermalStatus>
-                <refreshRateRange><minimum>0</minimum><maximum>61</maximum></refreshRateRange>
-            </refreshRateThrottlingPoint>
-        </refreshRateThrottlingMap>
     </thermalThrottling>
     <!--
          The high brightness mode, as stock: up to 500 nits, only with
