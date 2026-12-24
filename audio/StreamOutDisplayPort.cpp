@@ -130,7 +130,7 @@ StreamOutDisplayPort::~StreamOutDisplayPort() {
     config.period_size = kPeriodFrames;
     config.period_count = kPeriodCount;
     config.start_threshold = kPeriodFrames * kPeriodCount / 2;
-    config.stop_threshold = kPeriodFrames * kPeriodCount;
+    config.stop_threshold = stopThreshold(kPeriodFrames, kPeriodCount);
 
     setRoute(true);
     mPcm = pcm_open(kCard, kDevice, PCM_OUT | PCM_MONOTONIC, &config);

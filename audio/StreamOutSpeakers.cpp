@@ -241,7 +241,7 @@ void StreamOutSpeakers::applyHwVolume() {
     config.period_size = mPcmConfig.periodFrames;
     config.period_count = mPcmConfig.periodCount;
     config.start_threshold = mPcmConfig.startFrames;
-    config.stop_threshold = mPcmConfig.periodFrames * mPcmConfig.periodCount;
+    config.stop_threshold = stopThreshold(mPcmConfig.periodFrames, mPcmConfig.periodCount);
 
     mAmps->route(mPcmConfig.routeControl);
     mPcm = pcm_open(kCard, mPcmConfig.device, PCM_OUT | PCM_MONOTONIC, &config);
@@ -254,9 +254,10 @@ void StreamOutSpeakers::applyHwVolume() {
         mDiscard = true;
         return ::android::OK;
     }
-    if (pcm_get_buffer_size(mPcm) != config.stop_threshold) {
+    if (const unsigned int frames = config.period_size * config.period_count;
+        pcm_get_buffer_size(mPcm) != frames) {
         LOG(ERROR) << __func__ << ": the sound card's buffer has " << pcm_get_buffer_size(mPcm)
-                   << " frames, not " << config.stop_threshold;
+                   << " frames, not " << frames;
     }
 
     // Preparing the PCM turns the amplifiers on, and runs their DSPs

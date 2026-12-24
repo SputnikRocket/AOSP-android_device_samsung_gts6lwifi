@@ -31,6 +31,14 @@ inline constexpr unsigned int kPeriodCount = 2;
 // then stops the PCM as soon as it starts.
 inline constexpr unsigned int kPeriodStepFrames = 480;
 
+// When the kernel stops a playback stream: never, as no more than the whole
+// buffer can be free. One that runs empty is silent until the next write, and
+// plays on: the ADSP only plays whole periods that were written. Stopped, it
+// would have to be prepared again, with the amplifiers, for a longer gap.
+constexpr unsigned int stopThreshold(unsigned int periodFrames, unsigned int periodCount) {
+    return periodFrames * periodCount + 1;
+}
+
 // The speakers' three playback streams, three of the ADSP's, which it mixes
 // into the speakers' TDM port: the primary output's, with 10 ms periods, for
 // the low-latency tracks AudioFlinger's fast mixer plays; the deep buffer
