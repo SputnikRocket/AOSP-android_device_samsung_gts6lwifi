@@ -25,11 +25,12 @@
 namespace aidl::android::hardware::audio::core::gts6lwifi {
 
 // What one output's surround sound follows: the user's settings (the tablet's
-// settings app, settings/, keeps them in two system properties), and what
+// settings app, settings/, keeps them in system properties), and what
 // AudioFlinger says of the tracks it mixes.
 class SurroundControl {
   public:
-    SurroundControl();
+    // Sound with more channels than stereo has a setting of its own, besides
+    explicit SurroundControl(bool multichannel = false);
 
     // AudioFlinger gives the tracks with each change; on any thread
     void setTracks(const ::aidl::android::hardware::audio::common::SourceMetadata& metadata);
@@ -37,7 +38,11 @@ class SurroundControl {
     void apply(SurroundSound& surround);
 
   private:
+    bool isEnabled();
+
+    const bool mMultichannel;
     ::android::base::CachedProperty mEnabledProperty;
+    ::android::base::CachedProperty mMultichannelProperty;
     ::android::base::CachedProperty mModeProperty;
     std::atomic<SurroundSound::Content> mContent = SurroundSound::Content::kUnknown;
     std::atomic<float> mGain = 1;

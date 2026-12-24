@@ -30,9 +30,11 @@ namespace aidl::android::hardware::audio::core::gts6lwifi {
 
 namespace {
 
-// Off unless "1"; and "auto" (also for what isn't known), "movie", "music" or
-// "voice". SoundSettingsActivity.java sets them.
+// Off unless "1", the second for sound with more channels than stereo; and
+// "auto" (also for what isn't known), "movie", "music" or "voice".
+// SoundSettingsActivity.java sets them.
 constexpr char kEnabledProperty[] = "persist.sys.gts6lwifi.surround";
+constexpr char kMultichannelProperty[] = "persist.sys.gts6lwifi.surround_multichannel";
 constexpr char kModeProperty[] = "persist.sys.gts6lwifi.surround_mode";
 
 SurroundSound::Mode modeFor(std::string_view name) {
@@ -60,8 +62,18 @@ SurroundSound::Content contentFor(AudioUsage usage, AudioContentType type) {
 
 }  // namespace
 
-SurroundControl::SurroundControl()
-    : mEnabledProperty(std::string(kEnabledProperty)), mModeProperty(std::string(kModeProperty)) {}
+SurroundControl::SurroundControl(bool multichannel)
+    : mMultichannel(multichannel),
+      mEnabledProperty(std::string(kEnabledProperty)),
+      mMultichannelProperty(std::string(kMultichannelProperty)),
+      mModeProperty(std::string(kModeProperty)) {}
+
+bool SurroundControl::isEnabled() {
+    const auto isOn = [](::android::base::CachedProperty& property) {
+        return std::string_view(property.Get()) == "1";
+    };
+    return isOn(mEnabledProperty) && (!mMultichannel || isOn(mMultichannelProperty));
+}
 
 // The loudest track is what is heard: its volume is in the sound already.
 // With no tracks, the last one's stays.
@@ -82,7 +94,7 @@ void SurroundControl::apply(SurroundSound& surround) {
     surround.setMode(modeFor(mModeProperty.Get()));
     surround.setContent(mContent.load(std::memory_order_relaxed),
                         mGain.load(std::memory_order_relaxed));
-    surround.setEnabled(std::string_view(mEnabledProperty.Get()) == "1");
+    surround.setEnabled(isEnabled());
 }
 
 }  // namespace aidl::android::hardware::audio::core::gts6lwifi

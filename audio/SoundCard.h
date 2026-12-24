@@ -44,7 +44,7 @@ struct SpeakerPcm {
     unsigned int periodFrames;
     unsigned int periodCount;
     unsigned int startFrames;  // written before it plays
-    bool surround;             // with the surround sound from stereo, which takes 16 ms
+    bool surround;             // with the surround sound, which takes 16 ms
     bool direct;               // one app's sound, unmixed: the volume is left to do
 };
 
@@ -74,7 +74,7 @@ inline constexpr SpeakerPcm kSpeakerPcmMultichannel = {
         .periodFrames = kPeriodFrames,
         .periodCount = kPeriodCount,
         .startFrames = kPeriodFrames * kPeriodCount / 2,
-        .surround = false,
+        .surround = true,
         .direct = true,
 };
 

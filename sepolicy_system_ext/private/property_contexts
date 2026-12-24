@@ -1,3 +1,4 @@
 persist.sys.gts6lwifi.sunlight_boost	u:object_r:gts6lwifi_settings_prop:s0 exact bool
 persist.sys.gts6lwifi.surround		u:object_r:gts6lwifi_settings_prop:s0 exact bool
 persist.sys.gts6lwifi.surround_mode	u:object_r:gts6lwifi_settings_prop:s0 exact enum auto movie music voice
+persist.sys.gts6lwifi.surround_multichannel	u:object_r:gts6lwifi_settings_prop:s0 exact bool

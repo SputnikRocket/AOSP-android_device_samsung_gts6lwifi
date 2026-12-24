@@ -25,9 +25,9 @@
  * corners of the screen (ChannelBed.cpp), onto the speakers that are at those
  * corners by the screen's rotation (SpeakerRouting.cpp), and through the
  * speakers' tuning for the volume (SpeakerDsp.cpp). The surround sound
- * (SurroundSound.cpp) makes the four corners from stereo media instead, if the
- * user turned it on. Sound with more channels has its surround already, and
- * goes without.
+ * (SurroundSound.cpp) makes the four corners from media instead, if the user
+ * turned it on. Sound with more channels has its surround already, and goes
+ * without, unless the user turned it on for that as well.
  */
 
 #define LOG_TAG "AHAL_StreamOutSpeakers"
@@ -102,6 +102,7 @@ StreamOutSpeakers::StreamOutSpeakers(StreamContext&& context, const SourceMetada
       mRotation(std::move(rotation)),
       mAmps(std::move(amps)),
       mSampleRate(getContext().getSampleRate()),
+      mSurroundControl(pcm.direct),
       mBed(channelMask(getContext().getChannelLayout()),
            static_cast<float>(std::max(mSampleRate, 1))),
       mRouter(currentRouting()) {
@@ -143,7 +144,8 @@ bool StreamOutSpeakers::isSupported() const {
     }
     mTuner = std::make_unique<SpeakerTuner>(static_cast<float>(mSampleRate));
     if (mPcmConfig.surround) {
-        mSurround = std::make_unique<SurroundSound>(static_cast<float>(mSampleRate));
+        mSurround = std::make_unique<SurroundSound>(static_cast<float>(mSampleRate),
+                                                    mBed.channels());
     }
     return ::android::OK;
 }

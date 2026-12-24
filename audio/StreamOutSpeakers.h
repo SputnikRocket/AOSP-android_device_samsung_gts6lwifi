@@ -45,10 +45,10 @@ using ScreenRotation = IModule::ScreenRotation;
 // reports it to the module. The module writes it, its streams read it.
 using RotationState = std::atomic<ScreenRotation>;
 
-// The four speakers, as one stream: Android's stereo, with the surround sound
-// for media, or one app's sound with more channels, on the four corners of the
-// screen; mapped onto the speakers by the screen's rotation, with their tuning
-// for the volume.
+// The four speakers, as one stream: Android's stereo, or one app's sound with
+// more channels, on the four corners of the screen, with the surround sound
+// for media; mapped onto the speakers by the screen's rotation, with their
+// tuning for the volume.
 class StreamOutSpeakers final : public StreamOut,
                                 public StreamCommonImpl,
                                 public StreamOutHwVolumeHelper {
@@ -109,7 +109,7 @@ class StreamOutSpeakers final : public StreamOut,
     struct pcm* mPcm = nullptr;
     bool mDiscard = false;  // no sound card: play nothing, in real time
     ChannelBed mBed;
-    std::unique_ptr<SurroundSound> mSurround;  // null but for stereo media
+    std::unique_ptr<SurroundSound> mSurround;  // null but for media
     SpeakerRouter mRouter;
     std::unique_ptr<SpeakerTuner> mTuner;
     bool mTuningEnabled = true;  // vendor.audio.speaker_tuning, read at each start

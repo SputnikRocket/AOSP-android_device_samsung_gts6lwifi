@@ -39,6 +39,9 @@
  *     to the listener with the tablet on a table. The ambience is also a little
  *     later there, so that it is around and not between the speakers. The lows
  *     are the same at both: one pair alone has little of them.
+ *     A bed's front channels are taken apart in the same way; its centre is in
+ *     the middle, and its surround is placed as the sides are. The front and
+ *     the surround play at both pairs as well, but louder at their own.
  *  3. It lifts the middle at a voice's frequencies, when there is a voice.
  *  4. It moves the loudness (ITU-R BS.1770) part of the way to a target, and
  *     the spectrum part of the way to a recording's typical one, slowly.
@@ -87,6 +90,13 @@ constexpr float kSidesBottom = 0.9f;
 constexpr float kAmbienceTop = 0.8f;
 constexpr float kAmbienceBottom = 1.2f;
 constexpr size_t kBottomDelay = 2;
+// How loud a bed's front and its surround are at their own end of the screen,
+// and at the other one: as loud in all as from their own alone
+constexpr float kBedOwnEnd = 0.87f;
+constexpr float kBedOtherEnd = 0.5f;
+
+// The loudness of the surround channels counts for more (ITU-R BS.1770)
+constexpr float kSurroundWeight = 1.41f;
 
 // The smoothing of the bands' analysis; an attack opens it
 constexpr float kAnalysisSeconds = 0.06f;
@@ -222,8 +232,9 @@ float typicalSpectrumDb(float frequencyHz) {
 
 }  // namespace
 
-SurroundSound::SurroundSound(float sampleRate)
+SurroundSound::SurroundSound(float sampleRate, size_t inputChannels)
     : mSampleRate(sampleRate),
+      mInputChannels(inputChannels == kBedChannelCount ? kBedChannelCount : kStereoChannelCount),
       mHop(sampleRate > 50000 ? 512 : 256),
       mFft(2 * mHop),
       mBinHz(sampleRate / static_cast<float>(2 * mHop)),
@@ -299,7 +310,7 @@ void SurroundSound::reset() {
         for (Spectrum& spectrum : *history) std::fill(spectrum.begin(), spectrum.end(), Complex());
     }
     for (Band& band : mBands) {
-        band.left = band.right = 0;
+        band.left = band.right = band.centre = band.surround = 0;
         band.cross = {};
         band.fromLeft = band.fromRight = band.middle = 0;
         band.fromOther = {};
@@ -387,6 +398,10 @@ SurroundSound::Amounts SurroundSound::targetAmounts() const {
         amounts.voiceDb *= mSpeech;
         amounts.duckDb *= mSpeech;
     }
+    if (isBed()) {
+        // Its surround is loud enough: the front's ambience needs no lift
+        amounts.ambienceDb = std::min(amounts.ambienceDb, 0.0f);
+    }
     if (mOutput == Output::kPlain) {
         amounts.width = 0;
         amounts.ambienceDb = std::min(amounts.ambienceDb, 0.0f);
@@ -440,8 +455,8 @@ void SurroundSound::process(const float* in, float* out, size_t frameCount) {
     }
     const float fade = 1 / (kFadeSeconds * mSampleRate);
     const size_t channelsOut = outputChannels();
-    for (size_t i = 0; i < frameCount; i++, in += mIn.size(), out += channelsOut) {
-        for (size_t c = 0; c < mIn.size(); c++) mIn[c][mHop + mFill] = in[c];
+    for (size_t i = 0; i < frameCount; i++, in += mInputChannels, out += channelsOut) {
+        for (size_t c = 0; c < mInputChannels; c++) mIn[c][mHop + mFill] = in[c];
         for (size_t c = 0; c < channelsOut; c++) out[c] += (mOut[c][mFill] - out[c]) * mMix;
         mMix = std::clamp(mMix + (mEnabled ? fade : -fade), 0.0f, 1.0f);
         if (++mFill == mHop) {
@@ -455,7 +470,7 @@ void SurroundSound::process(const float* in, float* out, size_t frameCount) {
 }
 
 void SurroundSound::processBlock() {
-    for (size_t c = 0; c < mIn.size(); c++) {
+    for (size_t c = 0; c < mInputChannels; c++) {
         for (size_t n = 0; n < mFrame.size(); n++) mFrame[n] = mIn[c][n] * mWindow[n];
         mFft.forward(mFrame.data(), mRe.data(), mIm.data());
         for (size_t k = 0; k < mRe.size(); k++) mSpectrum[c][k] = {mRe[k], mIm[k]};
@@ -524,9 +539,21 @@ void SurroundSound::analyse() {
         const float alike = 2 * band.cross.real() / (rest + 1e-9f);
         band.middle = step(alike, kMiddleFrom, kMiddleTo);
 
+        if (isBed()) {
+            float centre = 0;
+            float surround = 0;
+            for (size_t k = band.first; k < band.last; k++) {
+                centre += std::norm(mSpectrum[kBedCentre][k]);
+                surround += std::norm(mSpectrum[kBedSurroundLeft][k]) +
+                            std::norm(mSpectrum[kBedSurroundRight][k]);
+            }
+            band.centre += (centre - band.centre) * (1 - old);
+            band.surround += (surround - band.surround) * (1 - old);
+        }
+
         if (band.centreHz > 200 && band.centreHz < 5000) {
-            middlePower += band.middle * rest;
-            voicePower += sum;
+            middlePower += band.middle * rest + band.centre;
+            voicePower += sum + band.centre + band.surround;
         }
     }
     const float share = std::clamp(middlePower / voicePower, 0.0f, 1.0f);
@@ -535,9 +562,15 @@ void SurroundSound::analyse() {
 
 void SurroundSound::measureLoudness() {
     float power = 0;
+    const bool bed = isBed();
     for (size_t k = 0; k < mLoudnessWeight.size(); k++) {
-        power += mLoudnessWeight[k] *
-                 (std::norm(mSpectrum[0][k]) + std::norm(mSpectrum[1][k]));
+        float bin = std::norm(mSpectrum[kBedLeft][k]) + std::norm(mSpectrum[kBedRight][k]);
+        if (bed) {
+            bin += std::norm(mSpectrum[kBedCentre][k]) +
+                   (std::norm(mSpectrum[kBedSurroundLeft][k]) +
+                    std::norm(mSpectrum[kBedSurroundRight][k])) * kSurroundWeight;
+        }
+        power += mLoudnessWeight[k] * bin;
     }
     // Parseval's: the mean square, of a window whose squares sum to a hop
     const float size = static_cast<float>(2 * mHop);
@@ -562,7 +595,9 @@ void SurroundSound::classify() {
     for (const Band& band : mBands) {
         if (band.centreHz > 250 && band.centreHz < 4000) {
             for (size_t k = band.first; k < band.last; k++) {
-                power += std::norm(mSpectrum[0][k] + mSpectrum[1][k]);
+                Complex middle = mSpectrum[kBedLeft][k] + mSpectrum[kBedRight][k];
+                if (isBed()) middle += mSpectrum[kBedCentre][k] * (2 * kHalfPower);
+                power += std::norm(middle);
             }
         }
     }
@@ -595,7 +630,8 @@ void SurroundSound::balanceTone() {
     if (momentary > kSilence) {
         const float weight = 1 - keep(kToneSeconds, mHop, mSampleRate);
         for (Band& band : mBands) {
-            const float db = powerToDb((band.left + band.right) / band.octaves);
+            const float power = band.left + band.right + band.centre + band.surround;
+            const float db = powerToDb(power / band.octaves);
             band.longTermDb += (db - band.longTermDb) * weight;
         }
     }
@@ -646,6 +682,7 @@ void SurroundSound::render() {
                     b % 2 == 0 ? 1.0f : -1.0f};
     }
 
+    const bool bed = isBed();
     const bool tablet = isTablet();
     const float width = mAmounts.width;
     Complex* const sumsNow = mAmbienceSums[mHistoryIndex].data();
@@ -662,22 +699,37 @@ void SurroundSound::render() {
         const float middleShare = g0.middle + (g1.middle - g0.middle) * t;
         const float tone = g0.tone + (g1.tone - g0.tone) * t;
 
-        const Complex left = mSpectrum[0][k];
-        const Complex right = mSpectrum[1][k];
+        // The top and the bottom of the screen are apart but for the lows
+        const float apart = tablet ? mApart[k] : 0;
+        const float placed = apart * width;
+        // A bed's front is only at the top without this: as loud from both
+        const float front = bed ? between(1, kHalfPower, apart) : 1;
+
+        const Complex left = mSpectrum[kBedLeft][k];
+        const Complex right = mSpectrum[kBedRight][k];
         const Complex leftAmbience = left * fromLeft - times(fromOther, right);
         const Complex rightAmbience = right * fromRight - times(std::conj(fromOther), left);
         const Complex leftRest = left - leftAmbience;
         const Complex rightRest = right - rightAmbience;
-        const Complex middle = (leftRest + rightRest) * (middleShare / 2);
+        Complex middle = (leftRest + rightRest) * (middleShare / 2);
         const Complex sidesSum = (leftRest + rightRest) * 0.5f - middle;
         const Complex sidesDifference = (leftRest - rightRest) * 0.5f;
         const Complex ambienceSum = (leftAmbience + rightAmbience) * 0.5f;
         const Complex ambienceDifference = (leftAmbience - rightAmbience) * 0.5f;
+        middle *= front;
+        Complex surroundSum, surroundDifference;
+        if (bed) {
+            middle += mSpectrum[kBedCentre][k] * kHalfPower;
+            const Complex surroundLeft = mSpectrum[kBedSurroundLeft][k];
+            const Complex surroundRight = mSpectrum[kBedSurroundRight][k];
+            surroundSum = (surroundLeft + surroundRight) * 0.5f;
+            surroundDifference = (surroundLeft - surroundRight) * 0.5f;
+        }
 
         sumsNow[k] = ambienceSum;
         differencesNow[k] = ambienceDifference;
         const Complex reflections =
-                (g0.laterDifference[k] + g0.laterSum[k] * g0.sign) * mAmounts.reflections;
+                (g0.laterDifference[k] + g0.laterSum[k] * g0.sign) * (mAmounts.reflections * front);
 
         const float voice = mVoiceWeight[k];
         const float middleGain = 1 + (voiceGain - 1) * voice;
@@ -689,10 +741,13 @@ void SurroundSound::render() {
 
         // One pair of channels, with so much of each part
         const auto pair = [&](Spectrum& pairLeft, Spectrum& pairRight, float sides, Complex ambSum,
-                              Complex ambDifference) {
-            const Complex sum = middle * middleGain +
-                                (sidesSum * sides + ambSum * ambienceSumFilter) * restGain;
-            const Complex difference = (times(sidesDifference, sideFilter) * sides +
+                              Complex ambDifference, float surround) {
+            const Complex placedSum = sidesSum * sides + surroundSum * surround;
+            const Complex placedDifference =
+                    sidesDifference * sides + surroundDifference * surround;
+            const Complex sum =
+                    middle * middleGain + (placedSum + ambSum * ambienceSumFilter) * restGain;
+            const Complex difference = (times(placedDifference, sideFilter) +
                                         times(ambDifference + reflections, ambienceFilter)) *
                                        restGain;
             pairLeft[k] = (sum + difference) * gain;
@@ -700,21 +755,23 @@ void SurroundSound::render() {
         };
         if (!tablet) {
             pair(mOutSpectrum[0], mOutSpectrum[1], 1, ambienceSum * ambienceGain,
-                 ambienceDifference * ambienceGain);
+                 ambienceDifference * ambienceGain, 1);
             continue;
         }
-        // The top and the bottom are apart as far as the sides are placed
-        const float placed = mApart[k] * width;
-        const float top = between(1, kAmbienceTop, placed) * ambienceGain;
-        const float bottom = between(1, kAmbienceBottom, placed) * ambienceGain;
+        const float ownEnd = between(1, kBedOwnEnd, apart);
+        const float otherEnd = between(1, kBedOtherEnd, apart);
+        const float sidesTop = bed ? ownEnd : between(1, kSidesTop, placed);
+        const float sidesBottom = bed ? otherEnd : between(1, kSidesBottom, placed);
+        const float top = between(1, kAmbienceTop, placed) * ambienceGain * front;
+        const float bottom = between(1, kAmbienceBottom, placed) * ambienceGain * front;
         const Complex sumLater = sumsAtBottom[k];
         const Complex differenceLater = differencesAtBottom[k];
-        pair(mOutSpectrum[kTopLeft], mOutSpectrum[kTopRight], between(1, kSidesTop, placed),
-             ambienceSum * top, ambienceDifference * top);
-        pair(mOutSpectrum[kBottomLeft], mOutSpectrum[kBottomRight],
-             between(1, kSidesBottom, placed),
+        pair(mOutSpectrum[kTopLeft], mOutSpectrum[kTopRight], sidesTop, ambienceSum * top,
+             ambienceDifference * top, otherEnd);
+        pair(mOutSpectrum[kBottomLeft], mOutSpectrum[kBottomRight], sidesBottom,
              (ambienceSum + (sumLater - ambienceSum) * placed) * bottom,
-             (ambienceDifference + (differenceLater - ambienceDifference) * placed) * bottom);
+             (ambienceDifference + (differenceLater - ambienceDifference) * placed) * bottom,
+             ownEnd);
     }
     mHistoryIndex = (mHistoryIndex + 1) % kHistory;
 }

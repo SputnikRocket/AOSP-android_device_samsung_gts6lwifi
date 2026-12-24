@@ -31,6 +31,7 @@ namespace aidl::android::hardware::audio::core::gts6lwifi {
 // the stereo apart into what is in its middle, what is at its sides and the
 // ambience, places them around the listener, brings voices out, and evens out
 // the loudness and the tone. The tablet's four speakers get a channel each.
+// It takes a bed as well, whose centre and surround have a place already.
 // SurroundSound.cpp says how.
 class SurroundSound {
   public:
@@ -45,7 +46,8 @@ class SurroundSound {
     // What the app says it plays, for kAuto
     enum class Content { kUnknown, kMovie, kMusic, kSpeech };
 
-    explicit SurroundSound(float sampleRate);
+    // From stereo, or from a bed (kBedChannelCount)
+    explicit SurroundSound(float sampleRate, size_t inputChannels = kStereoChannelCount);
 
     // From the next frames on, on the thread that calls process()
     void setEnabled(bool enabled);
@@ -58,10 +60,11 @@ class SurroundSound {
     // The corners of the screen for the tablet's speakers, stereo for others
     size_t outputChannels() const { return isTablet() ? kCornerCount : kStereoChannelCount; }
 
-    // Interleaved frames, of stereo in and outputChannels() out. What is out
-    // has the sound as it is without this, and keeps it while this is off; what
-    // this makes of it is latencyFrames() behind. Turning it on or off fades
-    // within some milliseconds. With stereo out, both can be the same.
+    // Interleaved frames, of the channels in and outputChannels() out. What is
+    // out has the sound as it is without this, and keeps it while this is off;
+    // what this makes of it is latencyFrames() behind. Turning it on or off
+    // fades within some milliseconds. With stereo in and out, both can be the
+    // same.
     void process(const float* in, float* out, size_t frameCount);
     bool isRunning() const { return mRunning; }
     size_t latencyFrames() const { return mRunning ? 3 * mHop : 0; }
@@ -90,8 +93,10 @@ class SurroundSound {
         size_t first, last;  // its bins, last excluded
         float centreHz;
         float octaves;
-        // Smoothed: both channels' power, and their cross spectrum
+        // Smoothed: both channels' power, and their cross spectrum; and the
+        // power of a bed's centre, and of its surround
         float left = 0, right = 0;
+        float centre = 0, surround = 0;
         std::complex<float> cross;
         // The analysis: the ambience of a channel is so much of it, less so
         // much of the other one; and the share of the rest that is in the
@@ -106,6 +111,7 @@ class SurroundSound {
     bool isTablet() const {
         return mOutput == Output::kSpeakersWide || mOutput == Output::kSpeakersNarrow;
     }
+    bool isBed() const { return mInputChannels == kBedChannelCount; }
 
     Amounts targetAmounts() const;
     void makeFilters();
@@ -118,6 +124,7 @@ class SurroundSound {
     void limit();
 
     const float mSampleRate;
+    const size_t mInputChannels;
     const size_t mHop;
     const RealFft mFft;
     const float mBinHz;
@@ -158,13 +165,13 @@ class SurroundSound {
     bool mSpeechOn = false;
     float mSpeech = 0;
 
-    std::array<std::vector<float>, kStereoChannelCount> mIn;  // a frame: the last two hops
+    std::array<std::vector<float>, kBedChannelCount> mIn;  // a frame: the last two hops
     std::array<std::vector<float>, kCornerCount> mOverlap;
     std::array<std::vector<float>, kCornerCount> mPending;  // the limiter's, a hop late
     std::array<std::vector<float>, kCornerCount> mOut;
     size_t mFill = 0;
     std::vector<float> mFrame, mRe, mIm;
-    std::array<Spectrum, kStereoChannelCount> mSpectrum;
+    std::array<Spectrum, kBedChannelCount> mSpectrum;
     std::array<Spectrum, kCornerCount> mOutSpectrum;
     // The ambience's last spectra, for its reflections and for the bottom of
     // the screen

@@ -113,8 +113,9 @@ Stereo play(SurroundSound& surround, const Stereo& in, size_t piece = 960) {
     return sides;
 }
 
-SurroundSound make(Mode mode, Output output, Content content = Content::kUnknown, float gain = 1) {
-    SurroundSound surround(kRate);
+SurroundSound make(Mode mode, Output output, Content content = Content::kUnknown, float gain = 1,
+                   size_t inputChannels = kStereoChannelCount) {
+    SurroundSound surround(kRate, inputChannels);
     surround.setMode(mode);
     surround.setOutput(output);
     surround.setContent(content, gain);
@@ -374,6 +375,98 @@ TEST(SurroundSoundTest, AllCornersPlay) {
             }
         }
     }
+}
+
+// A bed: its centre is the same at all corners; its front and its surround play
+// at both ends of their side, louder at their own, and as loud in all as they
+// are; and their lows are the same at both ends
+TEST(SurroundSoundTest, BedPlaysFromAllCorners) {
+    constexpr size_t kCount = 3 * kSecond;
+    for (Mode mode : {Mode::kMovie, Mode::kMusic}) {
+        for (float hz : {80.f, 1000.f, 2500.f}) {
+            for (size_t channel = 0; channel < kBedChannelCount; channel++) {
+                SCOPED_TRACE(testing::Message() << "channel " << channel << " at " << hz << " Hz");
+                SurroundSound surround = make(mode, Output::kSpeakersWide, Content::kMovie, 1,
+                                              kBedChannelCount);
+                Channels in(kBedChannelCount, std::vector<float>(kCount));
+                in[channel] = sine(hz, 0.1f, kCount);
+                const Channels out = play(surround, in);
+                ASSERT_EQ(out.size(), kCornerCount);
+                std::array<float, kCornerCount> levels;
+                float power = 0;
+                for (size_t c = 0; c < kCornerCount; c++) {
+                    levels[c] =
+                            db(std::abs(tone(out[c], hz, 2 * kSecond, 2 * kSecond + 9600)) / 0.1) -
+                            surround.levelGainDb();
+                    power += std::pow(10.f, levels[c] / 10);
+                }
+                if (channel == kBedCentre) {
+                    for (float level : levels) EXPECT_NEAR(level, levels[0], 0.1f);
+                    EXPECT_NEAR(10 * std::log10(power), 3, 4);  // and what a voice gets
+                    continue;
+                }
+                const bool left = channel == kBedLeft || channel == kBedSurroundLeft;
+                const float top = levels[left ? kTopLeft : kTopRight];
+                const float bottom = levels[left ? kBottomLeft : kBottomRight];
+                const float own = channel == kBedLeft || channel == kBedRight ? top - bottom
+                                                                              : bottom - top;
+                if (hz < 200) {
+                    EXPECT_NEAR(own, 0, 0.5);
+                    continue;
+                }
+                EXPECT_GT(own, 3);
+                EXPECT_LT(own, 7);
+                EXPECT_NEAR(10 * std::log10(power), 0, 4);
+                EXPECT_GT(top, levels[left ? kTopRight : kTopLeft] + 3);
+                EXPECT_GT(bottom, levels[left ? kBottomRight : kBottomLeft] + 3);
+            }
+        }
+    }
+}
+
+// A film's bed is about as loud as it is without this, at the same leveling
+TEST(SurroundSoundTest, BedKeepsTheLoudness) {
+    constexpr size_t kCount = 6 * kSecond;
+    Channels in;
+    for (uint32_t seed = 31; seed < 31 + kBedChannelCount; seed++) {
+        in.push_back(pinkNoise(kCount, seed < 31 + kBedSurroundLeft ? 0.05f : 0.02f, seed));
+    }
+    std::vector<float> bed;
+    for (size_t i = 0; i < kCount; i++) {
+        for (const std::vector<float>& channel : in) bed.push_back(channel[i]);
+    }
+    std::vector<float> corners(kCount * kCornerCount);
+    ChannelBed(0x3f, kRate).toCorners(bed.data(), corners.data(), kCount);
+    // Of all corners together
+    const float before = rms(corners, corners.size() / 2, corners.size());
+
+    for (Mode mode : {Mode::kMovie, Mode::kMusic}) {
+        SurroundSound surround =
+                make(mode, Output::kSpeakersWide, Content::kMovie, 1, kBedChannelCount);
+        const Channels out = play(surround, in);
+        float power = 0;
+        for (const std::vector<float>& corner : out) {
+            const float level = rms(corner, 3 * kSecond, corner.size());
+            power += level * level / kCornerCount;
+        }
+        EXPECT_NEAR(db(std::sqrt(power) / before), surround.levelGainDb(), 2);
+    }
+}
+
+// Voices are found in a bed's centre as well
+TEST(SurroundSoundTest, HearsSpeechInTheCentre) {
+    SurroundSound surround =
+            make(Mode::kMovie, Output::kSpeakersWide, Content::kMovie, 1, kBedChannelCount);
+    Channels in(kBedChannelCount, std::vector<float>(10 * kSecond));
+    const std::vector<float> noise = pinkNoise(10 * kSecond, 0.1f, 26);
+    for (size_t i = 0; i < noise.size(); i++) {
+        const double t = static_cast<double>(i) / kRate;
+        const double wave = std::sin(2 * std::numbers::pi * 2 * t);
+        const double syllable = std::sqrt(std::max(wave, 0.0));
+        in[kBedCentre][i] = noise[i] * static_cast<float>(syllable + 0.03);
+    }
+    play(surround, in);
+    EXPECT_GT(surround.speechScore(), 0.9f);
 }
 
 // Quiet and loud sounds come closer together, and one at the target stays
