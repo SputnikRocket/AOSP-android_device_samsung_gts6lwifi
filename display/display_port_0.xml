@@ -315,6 +315,20 @@
             <brightnessThrottlingPoint><thermalStatus>moderate</thermalStatus><brightness>0.5805</brightness></brightnessThrottlingPoint>
             <brightnessThrottlingPoint><thermalStatus>severe</thermalStatus><brightness>0.3941</brightness></brightnessThrottlingPoint>
         </brightnessThrottlingMap>
+        <!--
+             At most 30 frames per second once the skin temperature is critical
+             (45 degrees, see the thermal HAL). Android's own limit there is 60,
+             which is what the panel does anyway.
+        -->
+        <refreshRateThrottlingMap>
+            <refreshRateThrottlingPoint>
+                <thermalStatus>critical</thermalStatus>
+                <refreshRateRange>
+                    <minimum>0</minimum>
+                    <maximum>30</maximum>
+                </refreshRateRange>
+            </refreshRateThrottlingPoint>
+        </refreshRateThrottlingMap>
     </thermalThrottling>
     <!--
          The high brightness mode, as stock: up to 500 nits, only with
