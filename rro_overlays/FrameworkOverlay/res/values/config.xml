@@ -75,10 +75,11 @@
          external display to mirror this one, and Settings, Connected
          devices, External display offers it as a desktop of its own, with
          a taskbar and freeform windows (device.mk declares the freeform
-         window feature that this needs). The tablet's own display stays a
-         tablet: it does not host desktops -->
+         window feature that this needs). The tablet's own display can host
+         desktops as well: apps still open full screen there, and go into a
+         window from the handle at their top or from Recents -->
     <bool name="config_isDesktopModeSupported">true</bool>
-    <bool name="config_canInternalDisplayHostDesktops">false</bool>
+    <bool name="config_canInternalDisplayHostDesktops">true</bool>
 
     <!-- Wired audio from input switches: the DisplayPort controller's jack
          (the kernel's sound card) gives an external display's speakers as

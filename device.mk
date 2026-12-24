@@ -190,9 +190,9 @@ TARGET_USES_VULKAN := true
 #
 # Device features. IPsec tunnels (Android's own IKEv2/IPsec VPN) need the
 # kernel's XFRM interfaces, which GKI has. Freeform windows are for the
-# desktop on an external display (config_isDesktopModeSupported in the
-# framework overlay): the window manager only lets a display host a desktop
-# when the device has this feature.
+# desktop, on the tablet's display and an external one
+# (config_isDesktopModeSupported in the framework overlay): the window manager
+# only lets a display host a desktop when the device has this feature.
 #
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/tablet_core_hardware.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/tablet_core_hardware.xml \
