@@ -73,6 +73,9 @@ constexpr int32_t kDoubleClickPauseMs = 100;
 // The longest vibration whose amplitude is played as length
 constexpr int32_t kScaledMaxMs = 150;
 
+// The longest effect the kernel takes a length for
+constexpr int32_t kMaxEffectMs = 0xffff;
+
 // The motor's only strength: the regulator on
 constexpr uint16_t kMagnitude = 0xffff;
 
@@ -145,14 +148,17 @@ Vibrator::~Vibrator() {
     mWorker.join();
 }
 
-// Starts a rumble, replacing the one playing; with mLock held
+// Starts a rumble, replacing the one playing; with mLock held. The kernel
+// stops it at its end, unless it is longer than an effect can be.
 bool Vibrator::rumble(int32_t durationMs) {
     ff_effect effect = {};
 
     effect.type = FF_RUMBLE;
     effect.id = mEffectId;
     effect.u.rumble.strong_magnitude = kMagnitude;
-    effect.replay.length = static_cast<uint16_t>(std::clamp(durationMs, 1, 0xffff));
+    effect.replay.length = durationMs > kMaxEffectMs
+                                   ? 0  // until stopped
+                                   : static_cast<uint16_t>(std::max(durationMs, 1));
     if (ioctl(mFd.get(), EVIOCSFF, &effect) < 0) {
         PLOG(ERROR) << "Cannot set up the vibration";
         return false;
@@ -251,11 +257,12 @@ void Vibrator::worker() {
             const auto start = steady_clock::now();
 
             if (pulse.durationMs > 0) rumble(pulse.durationMs);
-            const auto end = start + milliseconds(pulse.durationMs + pulse.pauseMs);
+            const auto end = start + milliseconds(int64_t{pulse.durationMs} + pulse.pauseMs);
             if (mCondition.wait_until(lock, end, [&] { return mGeneration != generation; })) {
                 interrupted = true;
                 break;
             }
+            if (pulse.durationMs > kMaxEffectMs) stop();
         }
         if (interrupted || !callback) continue;
 
