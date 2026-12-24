@@ -320,6 +320,7 @@ void SurroundSound::reset() {
     mFill = 0;
     mRunning = mEnabled;
     mMix = mEnabled ? 1 : 0;
+    mFramesToSound = 0;
     mAmounts = targetAmounts();
     mPauseSeconds = kPauseSeconds;
     mMomentary = 0;
@@ -336,10 +337,11 @@ void SurroundSound::reset() {
 
 void SurroundSound::setEnabled(bool enabled) {
     if (enabled && !mRunning) {
-        // From silence, while the unprocessed sound fades out
+        // It starts from silence: only fade to it once it has the sound
         reset();
         mRunning = true;
         mMix = 0;
+        mFramesToSound = latencyFrames();
     }
     mEnabled = enabled;
 }
@@ -458,7 +460,11 @@ void SurroundSound::process(const float* in, float* out, size_t frameCount) {
     for (size_t i = 0; i < frameCount; i++, in += mInputChannels, out += channelsOut) {
         for (size_t c = 0; c < mInputChannels; c++) mIn[c][mHop + mFill] = in[c];
         for (size_t c = 0; c < channelsOut; c++) out[c] += (mOut[c][mFill] - out[c]) * mMix;
-        mMix = std::clamp(mMix + (mEnabled ? fade : -fade), 0.0f, 1.0f);
+        if (mFramesToSound > 0) {
+            mFramesToSound--;
+        } else {
+            mMix = std::clamp(mMix + (mEnabled ? fade : -fade), 0.0f, 1.0f);
+        }
         if (++mFill == mHop) {
             mFill = 0;
             processBlock();

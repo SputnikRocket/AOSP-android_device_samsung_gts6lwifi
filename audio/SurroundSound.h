@@ -140,6 +140,7 @@ class SurroundSound {
     bool mEnabled = false;
     bool mRunning = false;
     float mMix = 0;  // of the processed sound, while it fades
+    size_t mFramesToSound = 0;  // of silence left in it, after it is turned on
     Output mOutput = Output::kHeadphones;
     Mode mMode = Mode::kAuto;
     Content mContent = Content::kUnknown;

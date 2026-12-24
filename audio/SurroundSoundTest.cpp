@@ -598,6 +598,34 @@ TEST(SurroundSoundTest, SwitchesWithoutClicks) {
 }
 
 // The pieces it gets don't matter
+TEST(SurroundSoundTest, TurnsOnWithoutAGap) {
+    // A whole number of periods in the delay, so that both sounds are in step
+    // while one fades to the other
+    constexpr float kHz = kRate / 256;
+    for (Output output : {Output::kSpeakersWide, Output::kHeadphones}) {
+        SurroundSound surround = make(Mode::kMusic, output, Content::kMusic);
+        surround.setEnabled(false);
+        surround.reset();
+        const std::vector<float> tone = sine(kHz, 0.1f, 2 * kSecond);
+        const size_t channels = surround.outputChannels();
+        std::vector<float> in(2 * tone.size()), out(channels * tone.size());
+        for (size_t i = 0; i < tone.size(); i++) {
+            in[2 * i] = in[2 * i + 1] = tone[i];
+            for (size_t c = 0; c < channels; c++) out[channels * i + c] = tone[i];
+        }
+        surround.process(in.data(), out.data(), kSecond);
+        surround.setEnabled(true);
+        surround.process(&in[2 * kSecond], &out[channels * kSecond], kSecond);
+        // The level of each period, from before to well after
+        std::vector<float> first(tone.size());
+        for (size_t i = 0; i < first.size(); i++) first[i] = out[channels * i];
+        const float before = rms(first, kSecond - 2560, kSecond);
+        for (size_t i = kSecond - 512; i + 256 <= kSecond + kSecond / 5; i += 64) {
+            EXPECT_NEAR(db(rms(first, i, i + 256) / before), 0, 2) << i - kSecond;
+        }
+    }
+}
+
 TEST(SurroundSoundTest, AnyPieceSize) {
     Stereo in(kSecond);
     in.left = pinkNoise(in.size(), 0.1f, 16);
