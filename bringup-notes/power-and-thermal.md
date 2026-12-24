@@ -3,7 +3,9 @@
 Google's Pixel power HAL (libperfmgr) and thermal HAL, adapted and configured
 for this tablet's CPU clusters, GPU and thermistors: stock's touch, launch and
 game loading boosts, sustained performance mode, the touchscreen's game mode,
-and the charger slowed for heat.
+and the charger slowed for heat. The skin temperature is moderate from 41
+degrees and severe from 43, as on stock, and critical from 45, two above severe
+as on the Pixel 4: Android then halves the frame rate (to be tested).
 
 See also: the kernel tree's bringup-notes/power-and-thermal.md, for the other tree's side, where it has one.
 
@@ -170,3 +172,6 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   Faster charging heats the tablet more. Stock limits the charging for the
   screen's or an app's heat, and when its charger thermistor passes 80 degrees
   (chg_high_temp, back below 77).
+
+- 2026-12-24 `58bd281` **thermal: A critical skin temperature, at 45 degrees**
+  Android limits the frame rate from critical on, which the skin never was.
