@@ -51,6 +51,10 @@ bool hasOutputFlag(const AudioIoFlags& flags, AudioOutputFlags flag) {
 const SpeakerPcm* speakerPcmFor(const AudioIoFlags& flags) {
     if (hasOutputFlag(flags, AudioOutputFlags::PRIMARY)) return &kSpeakerPcmFast;
     if (hasOutputFlag(flags, AudioOutputFlags::DEEP_BUFFER)) return &kSpeakerPcmDeep;
+    if (hasOutputFlag(flags, AudioOutputFlags::DIRECT) &&
+        !hasOutputFlag(flags, AudioOutputFlags::COMPRESS_OFFLOAD)) {
+        return &kSpeakerPcmMultichannel;
+    }
     return nullptr;
 }
 
@@ -94,8 +98,8 @@ ndk::ScopedAStatus PrimaryModule::createOutputStream(
         LOG(ERROR) << __func__ << ": MMAP streams are not supported";
         return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
     }
-    // The primary and deep buffer outputs play the speakers; the others, an
-    // external display's (audio_policy_configuration.xml)
+    // The primary, deep buffer and multichannel outputs play the speakers;
+    // the others, an external display's (audio_policy_configuration.xml)
     if (hasOutputFlag(context.getFlags(), AudioOutputFlags::COMPRESS_OFFLOAD)) {
         return createStreamInstance<StreamOutDisplayPortOffload>(result, std::move(context),
                                                                  sourceMetadata, offloadInfo);

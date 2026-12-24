@@ -28,7 +28,11 @@
         <!-- The speakers play stereo, mapped onto all four by the screen's
              rotation, from two outputs: the primary one, with 10 ms periods,
              where AudioFlinger's fast mixer plays low-latency tracks, and
-             a deep buffer one for media, which wakes the processor less. The two microphones record mono (the main one) or
+             a deep buffer one for media, which wakes the processor less.
+             Sound with more channels has a third, for one app at a time, and
+             each speaker its own part of it: a direct one, which Android
+             picks for a track in one of these layouts, and mixes to stereo
+             any other. The two microphones record mono (the main one) or
              stereo. The tablet has no headphone jack: its line out is an
              external display's speakers, over DisplayPort on the USB-C
              port, which Android connects from the DisplayPort controller's
@@ -52,6 +56,16 @@
                          flags="AUDIO_OUTPUT_FLAG_DEEP_BUFFER">
                     <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
                              samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+                </mixPort>
+                <mixPort name="multichannel output" role="source"
+                         flags="AUDIO_OUTPUT_FLAG_DIRECT"
+                         maxOpenCount="1" maxActiveCount="1">
+                    <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+                             samplingRates="48000"
+                             channelMasks="AUDIO_CHANNEL_OUT_QUAD AUDIO_CHANNEL_OUT_QUAD_SIDE AUDIO_CHANNEL_OUT_PENTA AUDIO_CHANNEL_OUT_5POINT1 AUDIO_CHANNEL_OUT_5POINT1_SIDE AUDIO_CHANNEL_OUT_6POINT1 AUDIO_CHANNEL_OUT_7POINT1 AUDIO_CHANNEL_OUT_5POINT1POINT2 AUDIO_CHANNEL_OUT_5POINT1POINT4 AUDIO_CHANNEL_OUT_7POINT1POINT2 AUDIO_CHANNEL_OUT_7POINT1POINT4"/>
+                    <profile name="" format="AUDIO_FORMAT_PCM_FLOAT"
+                             samplingRates="48000"
+                             channelMasks="AUDIO_CHANNEL_OUT_QUAD AUDIO_CHANNEL_OUT_QUAD_SIDE AUDIO_CHANNEL_OUT_PENTA AUDIO_CHANNEL_OUT_5POINT1 AUDIO_CHANNEL_OUT_5POINT1_SIDE AUDIO_CHANNEL_OUT_6POINT1 AUDIO_CHANNEL_OUT_7POINT1 AUDIO_CHANNEL_OUT_5POINT1POINT2 AUDIO_CHANNEL_OUT_5POINT1POINT4 AUDIO_CHANNEL_OUT_7POINT1POINT2 AUDIO_CHANNEL_OUT_7POINT1POINT4"/>
                 </mixPort>
                 <mixPort name="display port output" role="source">
                     <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
@@ -84,7 +98,8 @@
                 </devicePort>
             </devicePorts>
             <routes>
-                <route type="mix" sink="Speaker" sources="primary output,deep buffer output"/>
+                <route type="mix" sink="Speaker"
+                       sources="primary output,deep buffer output,multichannel output"/>
                 <route type="mix" sink="Line Out"
                        sources="display port output,display port compressed offload"/>
                 <route type="mix" sink="primary input" sources="Built-In Mic"/>

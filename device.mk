@@ -259,7 +259,8 @@ PRODUCT_PACKAGES += \
     android.hardware.drm-service.clearkey
 
 # Audio: AOSP's AIDL audio HAL, with this device's primary module (audio/):
-# the four speakers, which play stereo as the screen is turned. Android
+# the four speakers, which play stereo, or each its own part of 5.1 and the
+# like, as the screen is turned. Android
 # reports the screen's rotation to the HAL when ro.audio.monitorRotation is
 # set. The Bluetooth, USB and remote submix modules, and the effects (in
 # AOSP's audio APEX, whose core service this device's replaces), are AOSP's:
