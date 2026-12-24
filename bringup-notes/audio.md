@@ -344,3 +344,8 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-24 `8432268` **audio: An output for 4.0 to 7.1.4 on the speakers**
   Android mixed a film's 5.1 to stereo. It now gives it to the HAL as it is, for
   one app at a time.
+
+- 2026-12-24 `182a8a8` **audio: The surround sound plays from all four speakers, and only from stereo**
+  All four are about as loud as each other, where the sides came mostly from the
+  top. Sound with more channels goes without it, through the rotation and the
+  speakers' tuning.

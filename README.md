@@ -27,7 +27,7 @@ and the kernel tree has its own.
 | Touchscreen | Works, double tap to wake included, and stock's game mode (faster reports) while a game is in front. After most boots it sensed nothing until the screen had been off and on: the kernel now sends the panel's setting for it again once the panel is on, and it has worked after each boot since | [touchscreen](bringup-notes/touchscreen.md) |
 | Wi-Fi (WCN3998) | Station (Passpoint included), hotspot (2.4 and 5 GHz, WPA3) and Wi-Fi Direct, through wpa_supplicant and hostapd over nl80211, with AOSP's Wi-Fi HAL and this device's library for it, which also keeps the tablet connected while it sleeps (wake on WLAN: for its own traffic, a disconnection or a magic packet). See [Known issues](#known-issues) | [Wi-Fi](bringup-notes/wifi.md) |
 | Bluetooth (WCN3998) | Works, A2DP included: the default Bluetooth HAL over the kernel's HCI user channel | [Bluetooth](bringup-notes/bluetooth.md) |
-| Speakers (four CS35L41) | Stereo on all four, following the screen's rotation, with stock's speaker protection, calibration, volume steps and Sound Booster tuning, on a fast output for low-latency apps and a deep buffer one for media (see [Audio](#audio)). Sound with more channels (4.0 to 7.1.4) plays unmixed, each speaker its own part of it (to be tested). Compressed offload is for a display's speakers only: on the tablet's, it would skip their routing and tuning. A surround sound of the HAL's own, for media, on the four speakers with a channel each and for Bluetooth, turned on in Settings (to be tested) | [audio](bringup-notes/audio.md) |
+| Speakers (four CS35L41) | Stereo on all four, following the screen's rotation, with stock's speaker protection, calibration, volume steps and Sound Booster tuning, on a fast output for low-latency apps and a deep buffer one for media (see [Audio](#audio)). Sound with more channels (4.0 to 7.1.4) plays unmixed, each speaker its own part of it, with the same tuning (to be tested). Compressed offload is for a display's speakers only: on the tablet's, it would skip their routing and tuning. A surround sound of the HAL's own, for media, on the four speakers with a channel each and for Bluetooth, turned on in Settings (to be tested) | [audio](bringup-notes/audio.md) |
 | Microphones (CS48L33) | Work: the main microphone for mono, both for stereo, with stock's routing, filter and gains | [audio](bringup-notes/audio.md) |
 | Video codecs (Venus) | The hardware decoders (H.264, HEVC, VP8, VP9) and encoders (H.264, VP8), through v4l2_codec2, with stock's limits, ahead of the software ones; the encoders' input buffers can be read by the CPU, which converts screen recordings' RGB. H.264, HEVC, VP8 and VP9 play, with seeking, and screen recording works. The first video after a restart may stay black in Gallery until it is opened again | [video codecs](bringup-notes/video-codecs.md) |
 | Cameras | Not yet: stock's ISP tuning is decoded for libcamera's software ISP; no camera HAL yet | [cameras](bringup-notes/cameras.md) |
@@ -349,8 +349,10 @@ plays from all four corners, so that voices come from the middle of the
 screen, and the lows of each side from both of its corners, as one of these
 speakers alone has little of them ([`ChannelBed.cpp`](audio/ChannelBed.cpp),
 `atest gts6lwifi_channel_bed_test`). AudioFlinger doesn't mix there, so the HAL
-applies the volume. Apps' equalizers don't reach this output. An app has to
-decode the sound to that many channels: Android here has no decoders for
+applies the volume. It goes through the rotation and the speakers' tuning like
+all sound, but not through the surround sound (below), which is for stereo: it
+has its surround already. Apps' equalizers don't reach this output. An app has
+to decode the sound to that many channels: Android here has no decoders for
 Dolby's and DTS's formats.
 
 The speakers have three outputs, each one of the ADSP's streams, which it mixes
@@ -474,18 +476,17 @@ own for media on the speakers and for Bluetooth headphones and speakers
 blocks, in about 20 bands, it
 
 * takes the stereo apart: what both channels share, and of that what is in the
-  middle, where voices are; and the ambience, which is the rest. Of sound with
-  more channels, the centre is in the middle, and the surround channels go
-  where the ambience does;
+  middle, where voices are; and the ambience, which is the rest;
 * places the sides further out and the ambience beside and behind the listener,
   by a model of what a head does to sound from there. For the tablet's
   speakers, some 14 degrees off the middle, it takes off what the head does to
   their own sound (9 degrees with the tablet upright); the lowest frequencies
   and the sum of the channels stay as they are;
-* gives the tablet's speakers a channel each, from stereo as well: the middle
-  comes from all four corners of the screen, the sides mostly from the top, and
-  the ambience mostly from the bottom, a little later. They go through the
-  rotation like all sound. Bluetooth gets two channels;
+* makes a channel for each of the tablet's four speakers, about as loud as each
+  other: the middle is the same at all four corners of the screen, the sides
+  are a little louder at the top, and the ambience at the bottom, where it is
+  also a little later. They go through the rotation and the speakers' tuning
+  like all sound. Bluetooth gets two channels;
 * lifts voices in the middle, while there are any;
 * moves the loudness part of the way to -16 LUFS, and the spectrum a little
   towards a recording's typical one, over seconds. The volume that Android has
@@ -496,8 +497,8 @@ Auto goes by what the app says it plays (a movie, music, speech), and by a
 detector for speech; Movie, Music and Voice are fixed. It delays the sound by
 16 ms, which the latency and position the HAL reports include. So the
 primary output, with games and touch sounds on the speakers, goes without.
-It takes about 45 million instructions per second of sound for Bluetooth, 65
-million for the speakers and 100 million from 5.1, counted on a PC.
+It takes about 45 million instructions per second of sound for Bluetooth, and
+60 million for the speakers, counted on a PC.
 `atest gts6lwifi_surround_sound_test` checks it. The settings are
 `persist.sys.gts6lwifi.surround` (1 or 0) and `.surround_mode` (`auto`,
 `movie`, `music`, `voice`), which take effect at once.
