@@ -65,7 +65,8 @@ PRODUCT_VENDOR_PROPERTIES += \
 # vendor overlay, not from overlays built into the system's framework.
 PRODUCT_PACKAGES += \
     FrameworkOverlayGts6lwifi \
-    SettingsProviderOverlayGts6lwifi
+    SettingsProviderOverlayGts6lwifi \
+    TetheringOverlayGts6lwifi
 
 # The tablet's own settings, in Settings (settings/): on system_ext, so
 # absent under a generic system image, where they stay off
@@ -196,7 +197,6 @@ TARGET_USES_VULKAN := true
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/tablet_core_hardware.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/tablet_core_hardware.xml \
     frameworks/native/data/etc/android.hardware.touchscreen.multitouch.jazzhand.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.touchscreen.multitouch.jazzhand.xml \
-    frameworks/native/data/etc/android.hardware.usb.accessory.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.usb.accessory.xml \
     frameworks/native/data/etc/android.hardware.usb.host.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.usb.host.xml \
     frameworks/native/data/etc/android.software.app_widgets.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.app_widgets.xml \
     frameworks/native/data/etc/android.software.backup.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.backup.xml \
