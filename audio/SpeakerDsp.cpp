@@ -28,7 +28,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
 #include <numbers>
 
 namespace aidl::android::hardware::audio::core::gts6lwifi {
@@ -716,9 +715,8 @@ void SpeakerTuner::processBlock() {
 
 // Each block in is processed when it is complete, and played out while the
 // next comes in
-void SpeakerTuner::process(int16_t* frames, size_t frameCount, int volumeStep) {
+void SpeakerTuner::process(float* frames, size_t frameCount, int volumeStep) {
     mNextStep = std::clamp(volumeStep, 0, static_cast<int>(kVolumeSteps) - 1);
-    constexpr float kFullScale = -static_cast<float>(std::numeric_limits<int16_t>::min());
     if (mStep < 0) {
         setStep();
     }
@@ -726,10 +724,8 @@ void SpeakerTuner::process(int16_t* frames, size_t frameCount, int volumeStep) {
         const size_t count = std::min(frameCount, kBlockFrames - mFill);
         for (size_t i = 0; i < count; i++) {
             for (size_t c = 0; c < kSpeakerCount; c++, frames++) {
-                mIn[c][mFill + i] = static_cast<float>(*frames) / kFullScale;
-                const float out = std::clamp(std::round(mOut[c][mFill + i] * kFullScale),
-                                             -kFullScale, kFullScale - 1);
-                *frames = static_cast<int16_t>(out);
+                mIn[c][mFill + i] = *frames;
+                *frames = mOut[c][mFill + i];
             }
         }
         frameCount -= count;

@@ -18,10 +18,14 @@
  * The four speakers, as one stream. The sound card (one of the ADSP's playback
  * streams, routed to the secondary TDM interface: SoundCard.h) has a channel
  * for each: each amplifier plays one TDM slot, in the order of the device
- * tree's sound card (FL, FR, RL, RR). Android plays stereo: this applies the
- * surround sound to media, if the user turned it on (SurroundSound.cpp), maps
- * the sound onto the speakers by the screen's rotation (SpeakerRouting.cpp),
- * then applies the speakers' tuning for the volume (SpeakerDsp.cpp).
+ * tree's sound card (FL, FR, RL, RR).
+ *
+ * Android plays stereo from its mixer, and gives an app's sound with more
+ * channels as it is (the multichannel output). Either goes onto the four
+ * corners of the screen (ChannelBed.cpp), through the surround sound, for
+ * media, if the user turned it on (SurroundSound.cpp), onto the speakers that
+ * are at those corners by the screen's rotation (SpeakerRouting.cpp), and
+ * through the speakers' tuning for the volume (SpeakerDsp.cpp).
  */
 
 #define LOG_TAG "AHAL_StreamOutSpeakers"
@@ -30,6 +34,7 @@
 
 #include <algorithm>
 #include <ctime>
+#include <string>
 
 #include <android-base/logging.h>
 #include <android-base/properties.h>
@@ -70,11 +75,15 @@ Rotation toRotation(ScreenRotation rotation) {
     }
 }
 
-bool isStereoPcm16(const StreamContext& context) {
-    return context.getFormat() == AudioFormatDescription{.type = AudioFormatType::PCM,
-                                                         .pcm = PcmType::INT_16_BIT} &&
-           context.getChannelLayout() == AudioChannelLayout::make<AudioChannelLayout::layoutMask>(
-                                                 AudioChannelLayout::LAYOUT_STEREO);
+AudioFormatDescription pcmFormat(PcmType type) {
+    return {.type = AudioFormatType::PCM, .pcm = type};
+}
+
+// The channels' positions, as a mask; 0 if they have none
+uint32_t channelMask(const AudioChannelLayout& layout) {
+    return layout.getTag() == AudioChannelLayout::Tag::layoutMask
+                   ? static_cast<uint32_t>(layout.get<AudioChannelLayout::Tag::layoutMask>())
+                   : 0;
 }
 
 }  // namespace
@@ -86,11 +95,18 @@ StreamOutSpeakers::StreamOutSpeakers(StreamContext&& context, const SourceMetada
                                      std::shared_ptr<SpeakerAmps> amps)
     : StreamOut(std::move(context), offloadInfo),
       StreamCommonImpl(&mContextInstance, sourceMetadata),
+      StreamOutHwVolumeHelper(&mContextInstance),
       mPcmConfig(pcm),
       mRotation(std::move(rotation)),
       mAmps(std::move(amps)),
       mSampleRate(getContext().getSampleRate()),
+      mBed(channelMask(getContext().getChannelLayout()),
+           static_cast<float>(std::max(mSampleRate, 1))),
       mRouter(currentRouting()) {
+    if (mPcmConfig.direct) {
+        // Silent until AudioFlinger sets the volume, which it does first
+        mChannelVolumes.assign(mBed.inputChannels(), 0);
+    }
     updateVolumeStep(sourceMetadata);
     mSurroundControl.setTracks(sourceMetadata);
 }
@@ -99,18 +115,34 @@ StreamOutSpeakers::~StreamOutSpeakers() {
     cleanupWorker();
 }
 
+// What the audio policy configuration has for the output
+bool StreamOutSpeakers::isSupported() const {
+    const AudioFormatDescription& format = getContext().getFormat();
+    if (mSampleRate <= 0 || !mBed.isValid()) return false;
+    if (!mPcmConfig.direct) return mBed.isStereo() && format == pcmFormat(PcmType::INT_16_BIT);
+    return format == pcmFormat(PcmType::INT_16_BIT) || format == pcmFormat(PcmType::FLOAT_32_BIT);
+}
+
 ::android::status_t StreamOutSpeakers::init(DriverCallbackInterface* /*callback*/) {
-    // The audio policy configuration's only format for the speakers
-    if (!isStereoPcm16(getContext()) || mSampleRate <= 0) {
+    if (!isSupported()) {
         LOG(ERROR) << __func__
                    << ": unsupported configuration: " << getContext().getFormat().toString() << ", "
                    << getContext().getChannelLayout().toString() << ", " << mSampleRate << " Hz";
         return ::android::NO_INIT;
     }
-    mBuffer.resize(getContext().getBufferSizeInFrames() * kSpeakerCount);
+    if (mPcmConfig.direct) {
+        // Without its PCM (an older kernel), Android falls back to its mixer
+        const std::string node = "/dev/snd/pcmC" + std::to_string(kCard) + "D" +
+                                 std::to_string(mPcmConfig.device) + "p";
+        if (access(node.c_str(), W_OK) != 0) {
+            PLOG(ERROR) << __func__ << ": no multichannel output: " << node;
+            return ::android::NO_INIT;
+        }
+    }
     mTuner = std::make_unique<SpeakerTuner>(static_cast<float>(mSampleRate));
     if (mPcmConfig.media) {
-        mSurround = std::make_unique<SurroundSound>(static_cast<float>(mSampleRate));
+        mSurround = std::make_unique<SurroundSound>(static_cast<float>(mSampleRate),
+                                                    mBed.channels());
     }
     return ::android::OK;
 }
@@ -139,6 +171,26 @@ void StreamOutSpeakers::updateVolumeStep(const SourceMetadata& sourceMetadata) {
     if (mVolumeStep.exchange(step, std::memory_order_relaxed) != step) {
         LOG(DEBUG) << __func__ << ": " << step;
     }
+}
+
+ndk::ScopedAStatus StreamOutSpeakers::getHwVolume(std::vector<float>* _aidl_return) {
+    return mPcmConfig.direct ? getHwVolumeImpl(_aidl_return) : StreamOut::getHwVolume(_aidl_return);
+}
+
+ndk::ScopedAStatus StreamOutSpeakers::setHwVolume(const std::vector<float>& in_channelVolumes) {
+    if (!mPcmConfig.direct) return StreamOut::setHwVolume(in_channelVolumes);
+    ndk::ScopedAStatus status = setHwVolumeImpl(in_channelVolumes);
+    if (status.isOk()) {
+        std::lock_guard guard(mVolumeLock);
+        mChannelVolumes = in_channelVolumes;
+    }
+    return status;
+}
+
+void StreamOutSpeakers::applyHwVolume() {
+    if (!mPcmConfig.direct) return;
+    std::lock_guard guard(mVolumeLock);
+    mBed.setVolumes(mChannelVolumes);
 }
 
 ::android::status_t StreamOutSpeakers::drain(StreamDescriptor::DrainMode) {
@@ -171,6 +223,8 @@ void StreamOutSpeakers::updateVolumeStep(const SourceMetadata& sourceMetadata) {
         LOG(INFO) << __func__ << ": speaker tuning " << (tuning ? "on" : "off");
         mTuningEnabled = tuning;
     }
+    applyHwVolume();
+    mBed.reset();
     if (mSurround != nullptr) {
         // As the user has it now, from the first sound on
         mSurroundControl.apply(*mSurround);
@@ -211,7 +265,7 @@ void StreamOutSpeakers::updateVolumeStep(const SourceMetadata& sourceMetadata) {
     return ::android::OK;
 }
 
-void StreamOutSpeakers::applySurround(int16_t* frames, size_t frameCount) {
+void StreamOutSpeakers::applySurround(size_t frameCount) {
     if (mSurround == nullptr) {
         return;
     }
@@ -221,7 +275,7 @@ void StreamOutSpeakers::applySurround(int16_t* frames, size_t frameCount) {
     mSurround->setOutput(wide ? SurroundSound::Output::kSpeakersWide
                               : SurroundSound::Output::kSpeakersNarrow);
     mSurroundControl.apply(*mSurround);
-    mSurround->process(frames, frameCount);
+    mSurround->process(mBedFrames.data(), mCornerFrames.data(), frameCount);
 }
 
 Routing StreamOutSpeakers::currentRouting() const {
@@ -242,13 +296,25 @@ Routing StreamOutSpeakers::currentRouting() const {
     }
 
     if (mBuffer.size() < frameCount * kSpeakerCount) {
+        mBedFrames.resize(frameCount * mBed.channels());
+        mCornerFrames.resize(frameCount * kCornerCount);
+        mSpeakerFrames.resize(frameCount * kSpeakerCount);
         mBuffer.resize(frameCount * kSpeakerCount);
     }
-    applySurround(static_cast<int16_t*>(buffer), frameCount);
-    mRouter.route(static_cast<const int16_t*>(buffer), mBuffer.data(), frameCount, currentRouting());
-    if (mTuningEnabled) {
-        mTuner->process(mBuffer.data(), frameCount, mVolumeStep.load(std::memory_order_relaxed));
+    applyHwVolume();
+    if (getContext().getFormat().pcm == PcmType::FLOAT_32_BIT) {
+        mBed.gather(static_cast<const float*>(buffer), mBedFrames.data(), frameCount);
+    } else {
+        mBed.gather(static_cast<const int16_t*>(buffer), mBedFrames.data(), frameCount);
     }
+    mBed.toCorners(mBedFrames.data(), mCornerFrames.data(), frameCount);
+    applySurround(frameCount);
+    mRouter.route(mCornerFrames.data(), mSpeakerFrames.data(), frameCount, currentRouting());
+    if (mTuningEnabled) {
+        mTuner->process(mSpeakerFrames.data(), frameCount,
+                        mVolumeStep.load(std::memory_order_relaxed));
+    }
+    toInt16(mSpeakerFrames.data(), mBuffer.data(), frameCount * kSpeakerCount);
 
     // tinyalsa recovers from underruns itself
     if (pcm_writei(mPcm, mBuffer.data(), static_cast<unsigned int>(frameCount)) < 0) {

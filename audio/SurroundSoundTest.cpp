@@ -22,6 +22,8 @@
 #include <functional>
 #include <numbers>
 #include <random>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 #include "SurroundSound.h"
@@ -41,6 +43,9 @@ struct Stereo {
     explicit Stereo(size_t count) : left(count), right(count) {}
     size_t size() const { return left.size(); }
 };
+
+// A sound of any number of channels, one after the other
+using Channels = std::vector<std::vector<float>>;
 
 float db(double gain) {
     return static_cast<float>(20 * std::log10(std::max(gain, 1e-9)));
@@ -72,26 +77,45 @@ std::vector<float> pinkNoise(size_t count, float amplitude, unsigned seed) {
 
 // The sound out of it, in pieces of a size that doesn't fit its blocks,
 // moved back by its delay
-Stereo play(SurroundSound& surround, const Stereo& in, size_t piece = 960) {
-    std::vector<int16_t> frames(2 * in.size());
-    for (size_t i = 0; i < in.size(); i++) {
-        frames[2 * i] = static_cast<int16_t>(std::lrint(std::clamp(in.left[i] * 32768, -32768.f, 32767.f)));
-        frames[2 * i + 1] = static_cast<int16_t>(std::lrint(std::clamp(in.right[i] * 32768, -32768.f, 32767.f)));
+Channels play(SurroundSound& surround, const Channels& in, size_t piece = 960) {
+    const size_t channelsIn = in.size();
+    const size_t channelsOut = surround.outputChannels();
+    const size_t count = in[0].size();
+    std::vector<float> from(count * channelsIn), to(count * channelsOut);
+    for (size_t i = 0; i < count; i++) {
+        for (size_t c = 0; c < channelsIn; c++) from[i * channelsIn + c] = in[c][i];
     }
-    for (size_t i = 0; i < in.size(); i += piece) {
-        surround.process(&frames[2 * i], std::min(piece, in.size() - i));
+    for (size_t i = 0; i < count; i += piece) {
+        surround.process(&from[i * channelsIn], &to[i * channelsOut], std::min(piece, count - i));
     }
     const size_t delay = surround.latencyFrames();
-    Stereo out(in.size() - delay);
-    for (size_t i = 0; i < out.size(); i++) {
-        out.left[i] = static_cast<float>(frames[2 * (i + delay)]) / 32768;
-        out.right[i] = static_cast<float>(frames[2 * (i + delay) + 1]) / 32768;
+    Channels out(channelsOut, std::vector<float>(count - delay));
+    for (size_t i = 0; i < count - delay; i++) {
+        for (size_t c = 0; c < channelsOut; c++) out[c][i] = to[(i + delay) * channelsOut + c];
     }
     return out;
 }
 
-SurroundSound make(Mode mode, Output output, Content content = Content::kUnknown, float gain = 1) {
-    SurroundSound surround(kRate);
+// The same in stereo: of the four corners, what comes from the left and from
+// the right in all, over two, as loud as one of two that play the same
+Stereo play(SurroundSound& surround, const Stereo& in, size_t piece = 960) {
+    const Channels out = play(surround, Channels{in.left, in.right}, piece);
+    Stereo sides(out[0].size());
+    if (out.size() == kStereoChannelCount) {
+        sides.left = out[0];
+        sides.right = out[1];
+        return sides;
+    }
+    for (size_t i = 0; i < sides.size(); i++) {
+        sides.left[i] = (out[kTopLeft][i] + out[kBottomLeft][i]) / 2;
+        sides.right[i] = (out[kTopRight][i] + out[kBottomRight][i]) / 2;
+    }
+    return sides;
+}
+
+SurroundSound make(Mode mode, Output output, Content content = Content::kUnknown, float gain = 1,
+                   size_t inputChannels = kStereoChannelCount) {
+    SurroundSound surround(kRate, inputChannels);
     surround.setMode(mode);
     surround.setOutput(output);
     surround.setContent(content, gain);
@@ -115,14 +139,19 @@ std::complex<double> tone(const std::vector<float>& x, float hz, size_t from, si
 }
 
 TEST(SurroundSoundTest, OffIsUntouched) {
-    SurroundSound surround(kRate);
-    std::vector<int16_t> frames(2000);
-    std::mt19937 random(1);
-    for (int16_t& x : frames) x = static_cast<int16_t>(random());
-    const std::vector<int16_t> before = frames;
-    surround.process(frames.data(), frames.size() / 2);
-    EXPECT_EQ(frames, before);
-    EXPECT_EQ(surround.latencyFrames(), 0u);
+    for (Output output : {Output::kHeadphones, Output::kSpeakersWide}) {
+        SurroundSound surround(kRate);
+        surround.setOutput(output);
+        std::vector<float> in(2000), out(1000 * surround.outputChannels());
+        std::mt19937 random(1);
+        std::uniform_real_distribution<float> uniform(-1, 1);
+        for (float& x : in) x = uniform(random);
+        for (float& x : out) x = uniform(random);
+        const std::vector<float> before = out;
+        surround.process(in.data(), out.data(), 1000);
+        EXPECT_EQ(out, before);
+        EXPECT_EQ(surround.latencyFrames(), 0u);
+    }
 }
 
 // A voice in the middle comes out the same in both channels, with its
@@ -232,6 +261,147 @@ TEST(SurroundSoundTest, AmbienceGetsWider) {
     }
 }
 
+double correlation(const std::vector<float>& a, const std::vector<float>& b, size_t from) {
+    double ab = 0, aa = 0, bb = 0;
+    for (size_t i = from; i < a.size(); i++) {
+        ab += static_cast<double>(a[i]) * b[i];
+        aa += static_cast<double>(a[i]) * a[i];
+        bb += static_cast<double>(b[i]) * b[i];
+    }
+    return ab / std::sqrt(aa * bb + 1e-20);
+}
+
+std::vector<float> sine(float hz, float amplitude, size_t count) {
+    std::vector<float> x(count);
+    for (size_t i = 0; i < count; i++) {
+        const double t = static_cast<double>(i) / kRate;
+        x[i] = amplitude * static_cast<float>(std::sin(2 * std::numbers::pi * hz * t));
+    }
+    return x;
+}
+
+// From stereo, a voice in the middle comes from all four corners alike
+TEST(SurroundSoundTest, MiddleComesFromAllCorners) {
+    for (Output output : {Output::kSpeakersWide, Output::kSpeakersNarrow}) {
+        SurroundSound surround = make(Mode::kMovie, output, Content::kMovie);
+        const std::vector<float> voice = pinkNoise(4 * kSecond, 0.08f, 20);
+        const Channels out = play(surround, Channels{voice, voice});
+        ASSERT_EQ(out.size(), kCornerCount);
+        for (size_t c = 1; c < kCornerCount; c++) {
+            for (size_t i = kSecond; i < out[c].size(); i++) {
+                ASSERT_NEAR(out[c][i], out[0][i], 1e-4);
+            }
+        }
+    }
+}
+
+// ... a side comes mostly from the top, but its lows from both corners
+TEST(SurroundSoundTest, SidesComeFromTheTop) {
+    for (const auto& [hz, low, high] :
+         {std::tuple{80.f, -0.5f, 0.5f}, {900.f, 3.f, 12.f}, {4000.f, 3.f, 12.f}}) {
+        SurroundSound surround = make(Mode::kMovie, Output::kSpeakersWide, Content::kMovie);
+        const Channels out = play(surround, Channels{sine(hz, 0.1f, 3 * kSecond),
+                                                     std::vector<float>(3 * kSecond)});
+        const auto level = [&, hz = hz](Corner corner) {
+            return db(std::abs(tone(out[corner], hz, 2 * kSecond, 2 * kSecond + 9600)) / 0.1);
+        };
+        EXPECT_GT(level(kTopLeft) - level(kBottomLeft), low) << hz;
+        EXPECT_LT(level(kTopLeft) - level(kBottomLeft), high) << hz;
+        EXPECT_GT(level(kTopLeft), level(kTopRight) + 3) << hz;
+    }
+}
+
+// ... and the ambience mostly from the bottom, unlike what is at the top
+TEST(SurroundSoundTest, AmbienceComesFromTheBottom) {
+    SurroundSound surround = make(Mode::kMovie, Output::kSpeakersWide, Content::kMovie);
+    const Channels in = {pinkNoise(6 * kSecond, 0.05f, 21), pinkNoise(6 * kSecond, 0.05f, 22)};
+    Channels out = play(surround, in);
+    // Without the lows, which are the same at both
+    for (std::vector<float>& channel : out) {
+        float low = 0;
+        for (float& x : channel) {
+            low += (x - low) * 0.1f;
+            x -= low;
+        }
+    }
+    const size_t from = 3 * kSecond;
+    const size_t to = out[0].size();
+    EXPECT_GT(db(rms(out[kBottomLeft], from, to) / rms(out[kTopLeft], from, to)), 3);
+    EXPECT_LT(std::abs(correlation(out[kTopLeft], out[kBottomLeft], from)), 0.5);
+    EXPECT_LT(std::abs(correlation(out[kBottomLeft], out[kBottomRight], from)), 0.5);
+}
+
+// About as loud as the stereo it comes from, at the same leveling
+TEST(SurroundSoundTest, CornersKeepTheLoudness) {
+    const std::vector<float> shared = pinkNoise(6 * kSecond, 0.05f, 23);
+    Channels in = {pinkNoise(6 * kSecond, 0.03f, 24), pinkNoise(6 * kSecond, 0.03f, 25)};
+    for (std::vector<float>& channel : in) {
+        for (size_t i = 0; i < channel.size(); i++) channel[i] += shared[i];
+    }
+    SurroundSound surround = make(Mode::kMusic, Output::kSpeakersWide);
+    const Channels out = play(surround, in);
+    const auto power = [](const Channels& channels) {
+        double sum = 0;
+        for (const std::vector<float>& channel : channels) {
+            sum += std::pow(rms(channel, 4 * kSecond, channel.size()), 2);
+        }
+        return sum / static_cast<double>(channels.size());
+    };
+    EXPECT_NEAR(10 * std::log10(power(out) / power(in)), surround.levelGainDb(), 2);
+}
+
+// A bed: its centre from all corners, its front from the top, its surround
+// from the bottom, each on its side
+TEST(SurroundSoundTest, BedHasItsCorners) {
+    constexpr float kHz = 2500;
+    constexpr size_t kCount = 3 * kSecond;
+    for (size_t channel = 0; channel < kBedChannelCount; channel++) {
+        SurroundSound surround =
+                make(Mode::kMovie, Output::kSpeakersWide, Content::kMovie, 1, kBedChannelCount);
+        Channels in(kBedChannelCount, std::vector<float>(kCount));
+        in[channel] = sine(kHz, 0.1f, kCount);
+        const Channels out = play(surround, in);
+        ASSERT_EQ(out.size(), kCornerCount);
+        std::array<float, kCornerCount> levels;
+        for (size_t c = 0; c < kCornerCount; c++) {
+            levels[c] = db(std::abs(tone(out[c], kHz, 2 * kSecond, 2 * kSecond + 9600)) / 0.1) -
+                        surround.levelGainDb();
+        }
+        if (channel == kBedCentre) {
+            for (float level : levels) {
+                EXPECT_NEAR(level, levels[0], 0.1f);
+                EXPECT_NEAR(level, -3, 4);  // and what a voice gets
+            }
+            continue;
+        }
+        const Corner own = channel == kBedLeft            ? kTopLeft
+                           : channel == kBedRight         ? kTopRight
+                           : channel == kBedSurroundLeft ? kBottomLeft
+                                                          : kBottomRight;
+        EXPECT_NEAR(levels[own], 1, 4) << channel;
+        for (size_t c = 0; c < kCornerCount; c++) {
+            if (c == own) continue;
+            EXPECT_GT(levels[own], levels[c] + 3) << channel << " at " << c;
+        }
+    }
+}
+
+// Voices are found in a bed's centre as well
+TEST(SurroundSoundTest, HearsSpeechInTheCentre) {
+    SurroundSound surround =
+            make(Mode::kMovie, Output::kSpeakersWide, Content::kMovie, 1, kBedChannelCount);
+    Channels in(kBedChannelCount, std::vector<float>(10 * kSecond));
+    const std::vector<float> noise = pinkNoise(10 * kSecond, 0.1f, 26);
+    for (size_t i = 0; i < noise.size(); i++) {
+        const double t = static_cast<double>(i) / kRate;
+        const double wave = std::sin(2 * std::numbers::pi * 2 * t);
+        const double syllable = std::sqrt(std::max(wave, 0.0));
+        in[kBedCentre][i] = noise[i] * static_cast<float>(syllable + 0.03);
+    }
+    play(surround, in);
+    EXPECT_GT(surround.speechScore(), 0.9f);
+}
+
 // Quiet and loud sounds come closer together, and one at the target stays
 TEST(SurroundSoundTest, LoudnessGoesTowardsTheTarget) {
     const auto gainFor = [](float amplitude) {
@@ -279,8 +449,11 @@ TEST(SurroundSoundTest, SilenceStaysSilent) {
 }
 
 TEST(SurroundSoundTest, NeverClips) {
-    for (Mode mode : {Mode::kMovie, Mode::kMusic, Mode::kVoice, Mode::kAuto}) {
-        SurroundSound surround = make(mode, Output::kHeadphones);
+    for (const auto& [mode, output] :
+         {std::pair{Mode::kMovie, Output::kHeadphones}, {Mode::kMusic, Output::kHeadphones},
+          {Mode::kVoice, Output::kHeadphones}, {Mode::kAuto, Output::kHeadphones},
+          {Mode::kMovie, Output::kSpeakersWide}, {Mode::kMusic, Output::kSpeakersNarrow}}) {
+        SurroundSound surround = make(mode, output);
         Stereo in(4 * kSecond);
         const std::vector<float> a = pinkNoise(in.size(), 0.02f, 12);
         const std::vector<float> b = pinkNoise(in.size(), 0.02f, 13);
@@ -292,10 +465,9 @@ TEST(SurroundSoundTest, NeverClips) {
             in.left[i] = burst ? tone : a[i];
             in.right[i] = burst ? -tone : b[i];
         }
-        const Stereo out = play(surround, in);
         float peak = 0;
-        for (size_t i = 0; i < out.size(); i++) {
-            peak = std::max({peak, std::abs(out.left[i]), std::abs(out.right[i])});
+        for (const std::vector<float>& channel : play(surround, Channels{in.left, in.right})) {
+            for (float x : channel) peak = std::max(peak, std::abs(x));
         }
         EXPECT_LE(peak, 0.981f);
         EXPECT_GT(peak, 0.5f);
@@ -332,21 +504,21 @@ TEST(SurroundSoundTest, TellsSpeechFromMusic) {
 TEST(SurroundSoundTest, SwitchesWithoutClicks) {
     SurroundSound surround(kRate);
     surround.setMode(Mode::kMovie);
-    std::vector<int16_t> frames(2 * 480);
-    int16_t last = 0;
-    int largestStep = 0;
+    std::vector<float> frames(2 * 480);
+    float last = 0;
+    float largestStep = 0;
     size_t position = 0;
-    std::vector<int16_t> input;
+    std::vector<float> input;
     for (int block = 0; block < 300; block++) {
         if (block == 100) surround.setEnabled(true);
         if (block == 200) surround.setEnabled(false);
         for (size_t i = 0; i < 480; i++, position++) {
             const double t = static_cast<double>(position) / kRate;
             frames[2 * i] = frames[2 * i + 1] =
-                    static_cast<int16_t>(8000 * std::sin(2 * std::numbers::pi * 200 * t));
+                    static_cast<float>(0.25 * std::sin(2 * std::numbers::pi * 200 * t));
         }
         input = frames;
-        surround.process(frames.data(), 480);
+        surround.process(frames.data(), frames.data(), 480);
         for (size_t i = 0; i < 480; i++) {
             largestStep = std::max(largestStep, std::abs(frames[2 * i] - last));
             last = frames[2 * i];
@@ -354,8 +526,8 @@ TEST(SurroundSoundTest, SwitchesWithoutClicks) {
     }
     EXPECT_EQ(frames, input);
     EXPECT_EQ(surround.latencyFrames(), 0u);
-    // The sine's own steps are 210; the volume may rise by some decibels
-    EXPECT_LT(largestStep, 700);
+    // The sine's own steps are 0.0065; the volume may rise by some decibels
+    EXPECT_LT(largestStep, 0.022f);
 }
 
 // The pieces it gets don't matter

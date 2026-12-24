@@ -19,11 +19,14 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <vector>
 
 #include <aidl/android/hardware/audio/core/IModule.h>
+#include <android-base/thread_annotations.h>
 
+#include "ChannelBed.h"
 #include "SoundCard.h"
 #include "SpeakerAmps.h"
 #include "SpeakerDsp.h"
@@ -42,10 +45,13 @@ using ScreenRotation = IModule::ScreenRotation;
 // reports it to the module. The module writes it, its streams read it.
 using RotationState = std::atomic<ScreenRotation>;
 
-// The four speakers, as one stream: Android's stereo, with the surround sound
-// for media, mapped onto the speakers by the screen's rotation, with their
+// The four speakers, as one stream: Android's stereo, or one app's sound with
+// more channels, on the four corners of the screen, with the surround sound
+// for media; mapped onto the speakers by the screen's rotation, with their
 // tuning for the volume.
-class StreamOutSpeakers final : public StreamOut, public StreamCommonImpl {
+class StreamOutSpeakers final : public StreamOut,
+                                public StreamCommonImpl,
+                                public StreamOutHwVolumeHelper {
   public:
     friend class ndk::SharedRefBase;
 
@@ -75,10 +81,16 @@ class StreamOutSpeakers final : public StreamOut, public StreamCommonImpl {
             const ::aidl::android::hardware::audio::common::SourceMetadata& sourceMetadata) override;
     void updateVolumeStep(
             const ::aidl::android::hardware::audio::common::SourceMetadata& sourceMetadata);
+    // The channels' volumes, for a direct output only: AudioFlinger's mixer
+    // applies them to the others
+    ndk::ScopedAStatus getHwVolume(std::vector<float>* _aidl_return) override;
+    ndk::ScopedAStatus setHwVolume(const std::vector<float>& in_channelVolumes) override;
 
+    bool isSupported() const;
     void closePcm();
     Routing currentRouting() const;
-    void applySurround(int16_t* frames, size_t frameCount);
+    void applyHwVolume();
+    void applySurround(size_t frameCount);
     size_t processingLatencyFrames() const {
         return (mTuningEnabled ? SpeakerTuner::kLatencyFrames : 0) +
                (mSurround != nullptr ? mSurround->latencyFrames() : 0);
@@ -90,14 +102,22 @@ class StreamOutSpeakers final : public StreamOut, public StreamCommonImpl {
     const int mSampleRate;
     std::atomic<int> mVolumeStep = static_cast<int>(kVolumeSteps) - 1;
     SurroundControl mSurroundControl;
+    std::mutex mVolumeLock;
+    std::vector<float> mChannelVolumes GUARDED_BY(mVolumeLock);
 
     // Used on the worker thread only
     struct pcm* mPcm = nullptr;
     bool mDiscard = false;  // no sound card: play nothing, in real time
+    ChannelBed mBed;
     std::unique_ptr<SurroundSound> mSurround;  // null but for media
     SpeakerRouter mRouter;
     std::unique_ptr<SpeakerTuner> mTuner;
     bool mTuningEnabled = true;  // vendor.audio.speaker_tuning, read at each start
+    // The sound on its way: the bed, the corners of the screen, the speakers,
+    // and what the sound card takes
+    std::vector<float> mBedFrames;
+    std::vector<float> mCornerFrames;
+    std::vector<float> mSpeakerFrames;
     std::vector<int16_t> mBuffer;
 };
 

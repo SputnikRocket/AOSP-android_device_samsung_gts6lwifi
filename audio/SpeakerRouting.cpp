@@ -16,10 +16,11 @@
 
 /*
  * The tablet has four speakers, two at each end: at the corners of its short
- * edges. As the screen is turned, the speakers on the side of the screen that
- * is on the left play the left channel, the others the right channel.
- * Samsung's software does the same, in the ADSP (its "SoundBooster"
- * post-processing module, which takes the rotation from the HAL).
+ * edges. As the screen is turned, each plays the corner of the screen it is at
+ * then: the speakers on the left play what is on the left, and so for the top
+ * and the bottom. Samsung's software does the same with the left and the
+ * right, in the ADSP (its "SoundBooster" post-processing module, which takes
+ * the rotation from the HAL).
  */
 
 #include "SpeakerRouting.h"
@@ -48,57 +49,42 @@ namespace {
 // The tablet agrees: with only FL and RL playing (RL on FR's slot), FL's
 // channel came from the bottom right and FR's from the bottom left, in every
 // rotation.
-enum class Corner { kTopLeft, kTopRight, kBottomLeft, kBottomRight };
-constexpr std::array<Corner, kSpeakerCount> kSpeakers = {
-        Corner::kBottomRight,  // FL
-        Corner::kTopRight,     // FR
-        Corner::kBottomLeft,   // RL
-        Corner::kTopLeft,      // RR
+constexpr Routing kNatural = {
+        kBottomRight,  // FL
+        kTopRight,     // FR
+        kBottomLeft,   // RL
+        kTopLeft,      // RR
 };
 
-// Whether the speaker in this corner is on the left, as the user sees the
-// screen. Android's rotation is that of the drawn image, the opposite of the
-// tablet's: at 90 degrees, the tablet is turned a quarter counter-clockwise,
-// and its top edge is on the left.
-bool isOnLeft(Corner corner, Rotation rotation) {
-    const bool left = corner == Corner::kTopLeft || corner == Corner::kBottomLeft;
-    const bool top = corner == Corner::kTopLeft || corner == Corner::kTopRight;
-    switch (rotation) {
-        case Rotation::kDeg90:
-            return top;
-        case Rotation::kDeg180:
-            return !left;
-        case Rotation::kDeg270:
-            return !top;
-        case Rotation::kDeg0:
-        default:
-            return left;
-    }
-}
+// Where each corner, from kTopLeft on, is after a quarter turn. Android's
+// rotation is that of the drawn image, the opposite of the tablet's: at 90
+// degrees, the tablet is turned a quarter counter-clockwise, so that its top
+// edge is on the left.
+constexpr std::array<Corner, kCornerCount> kQuarterTurn = {kBottomLeft, kTopLeft, kBottomRight,
+                                                           kTopRight};
 
 }  // namespace
 
 Routing routingFor(Rotation rotation) {
-    Routing routing;
-    for (size_t i = 0; i < kSpeakerCount; i++) {
-        routing[i] = isOnLeft(kSpeakers[i], rotation) ? kLeft : kRight;
+    Routing routing = kNatural;
+    for (int turns = static_cast<int>(rotation); turns > 0; turns--) {
+        for (Corner& corner : routing) corner = kQuarterTurn[corner];
     }
     return routing;
 }
 
-void SpeakerRouter::route(const int16_t* stereo, int16_t* speakers, size_t frameCount,
+void SpeakerRouter::route(const float* corners, float* speakers, size_t frameCount,
                           Routing routing) {
     const size_t fadeFrames = routing != mRouting ? std::min(frameCount, kFadeFrames) : 0;
-    for (size_t frame = 0; frame < frameCount; frame++, stereo += 2) {
+    for (size_t frame = 0; frame < frameCount; frame++, corners += kCornerCount) {
         for (size_t speaker = 0; speaker < kSpeakerCount; speaker++) {
-            int32_t sample = stereo[routing[speaker]];
+            float sample = corners[routing[speaker]];
             if (frame < fadeFrames) {
-                const int32_t previous = stereo[mRouting[speaker]];
-                const auto weight = static_cast<int32_t>(frame);
-                const auto total = static_cast<int32_t>(fadeFrames);
-                sample = (previous * (total - weight) + sample * weight) / total;
+                const float previous = corners[mRouting[speaker]];
+                sample = previous + (sample - previous) * static_cast<float>(frame) /
+                                            static_cast<float>(fadeFrames);
             }
-            *speakers++ = static_cast<int16_t>(sample);
+            *speakers++ = sample;
         }
     }
     mRouting = routing;

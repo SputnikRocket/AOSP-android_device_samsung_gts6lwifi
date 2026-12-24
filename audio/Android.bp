@@ -19,8 +19,9 @@ package {
 }
 
 // AOSP's default audio HAL service, with this device's primary module: the
-// four speakers, which play stereo as the screen is turned
-// (StreamOutSpeakers.cpp), with the stock firmware's tuning for them
+// four speakers, which play stereo, or each its own part of sound with more
+// channels, as the screen is turned (StreamOutSpeakers.cpp), with the stock
+// firmware's tuning for them
 // (SpeakerDsp.h), protected by their amplifiers' DSPs (SpeakerAmps.h); the
 // two microphones (StreamInMics.cpp); and an external display's speakers,
 // over DisplayPort (StreamOutDisplayPort.cpp), with music decoded by the
@@ -80,6 +81,7 @@ cc_binary {
     ],
     srcs: [
         "BluetoothModule.cpp",
+        "ChannelBed.cpp",
         "PrimaryModule.cpp",
         "SpeakerAmps.cpp",
         "SpeakerCalibration.cpp",
@@ -103,7 +105,22 @@ cc_binary {
     ],
 }
 
-// How the speakers play stereo, for each rotation of the screen
+// How stereo, and sound with more channels, goes onto the corners of the screen
+cc_test {
+    name: "gts6lwifi_channel_bed_test",
+    host_supported: true,
+    srcs: [
+        "ChannelBed.cpp",
+        "ChannelBedTest.cpp",
+    ],
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+}
+
+// Which corner of the screen each speaker plays, for each of its rotations
 cc_test {
     name: "gts6lwifi_speaker_routing_test",
     host_supported: true,
@@ -155,6 +172,7 @@ cc_test {
     name: "gts6lwifi_surround_sound_test",
     host_supported: true,
     srcs: [
+        "ChannelBed.cpp",
         "SpeakerDsp.cpp",
         "SpeakerTuning.cpp",
         "SurroundSound.cpp",

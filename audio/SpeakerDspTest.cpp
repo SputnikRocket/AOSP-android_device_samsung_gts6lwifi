@@ -308,21 +308,20 @@ TEST(SpeakerDspTest, LanesMatchChannels) {
 
 TEST(SpeakerDspTest, TunerSilenceAndFullScale) {
     SpeakerTuner tuner(kRate);
-    std::vector<int16_t> frames(kSpeakerCount * 4800, 0);
+    std::vector<float> frames(kSpeakerCount * 4800, 0);
     tuner.process(frames.data(), 4800, 15);
-    EXPECT_TRUE(std::all_of(frames.begin(), frames.end(), [](int16_t s) { return s == 0; }));
+    EXPECT_TRUE(std::all_of(frames.begin(), frames.end(), [](float s) { return s == 0; }));
 
     // A full-scale tone on every speaker, in uneven writes
     const std::vector<float> tone = sine(440, 1, 48000);
-    std::vector<int16_t> out;
+    std::vector<float> out;
     size_t written = 0;
     for (size_t count : {100, 1000, 333, 4800}) {
         while (written + count <= tone.size()) {
-            std::vector<int16_t> chunk(kSpeakerCount * count);
+            std::vector<float> chunk(kSpeakerCount * count);
             for (size_t i = 0; i < count; i++) {
                 for (size_t c = 0; c < kSpeakerCount; c++) {
-                    chunk[i * kSpeakerCount + c] =
-                            static_cast<int16_t>(std::lround(tone[written + i] * 32767));
+                    chunk[i * kSpeakerCount + c] = tone[written + i];
                 }
             }
             tuner.process(chunk.data(), count, 15);
@@ -331,17 +330,17 @@ TEST(SpeakerDspTest, TunerSilenceAndFullScale) {
             if (written > 24000) break;
         }
     }
-    int peakOut = 0;
-    for (int16_t s : out) peakOut = std::max(peakOut, std::abs(static_cast<int>(s)));
-    EXPECT_GT(peakOut, 8000);  // the compressor's ceiling, -4 dB, less the bands'
-    EXPECT_LE(peakOut, 32767);
+    float peakOut = 0;
+    for (float s : out) peakOut = std::max(peakOut, std::abs(s));
+    EXPECT_GT(peakOut, 0.25f);  // the compressor's ceiling, -4 dB, less the bands'
+    EXPECT_LE(peakOut, 1);
 
     // Step 0 is silence
-    std::vector<int16_t> chunk(kSpeakerCount * 4800, 10000);
+    std::vector<float> chunk(kSpeakerCount * 4800, 0.3f);
     tuner.process(chunk.data(), 4800, 0);
     tuner.process(chunk.data(), 4800, 0);
     EXPECT_TRUE(std::all_of(chunk.begin() + kSpeakerCount * 1024, chunk.end(),
-                            [](int16_t s) { return s == 0; }));
+                            [](float s) { return s == 0; }));
 }
 
 }  // namespace

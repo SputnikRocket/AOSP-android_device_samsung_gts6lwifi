@@ -255,8 +255,9 @@ class SpeakerTuner {
 
     explicit SpeakerTuner(float sampleRate);
 
-    // In place: the frames out are kLatencyFrames behind the frames in
-    void process(int16_t* frames, size_t frameCount, int volumeStep);
+    // In place, at a full scale of 1: the frames out are kLatencyFrames behind
+    // the frames in
+    void process(float* frames, size_t frameCount, int volumeStep);
     void reset();
 
   private:

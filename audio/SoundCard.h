@@ -31,11 +31,13 @@ inline constexpr unsigned int kPeriodCount = 2;
 // then stops the PCM as soon as it starts.
 inline constexpr unsigned int kPeriodStepFrames = 480;
 
-// The speakers' two playback streams, two of the ADSP's, which it mixes into
-// the speakers' TDM port: the primary output's, with 10 ms periods, for the
-// low-latency tracks AudioFlinger's fast mixer plays; and the deep buffer
+// The speakers' three playback streams, three of the ADSP's, which it mixes
+// into the speakers' TDM port: the primary output's, with 10 ms periods, for
+// the low-latency tracks AudioFlinger's fast mixer plays; the deep buffer
 // output's, with the periods above, for media, which wakes the processor
-// less. Three periods for the first: its worker thread isn't real time.
+// less; and the multichannel output's, as the last, for one app's sound with
+// more channels than stereo. Three periods for the first: its worker thread
+// isn't real time.
 struct SpeakerPcm {
     unsigned int device;       // the sound card's PCM
     const char* routeControl;  // the ADSP's route from it to the speakers
@@ -43,6 +45,7 @@ struct SpeakerPcm {
     unsigned int periodCount;
     unsigned int startFrames;  // written before it plays
     bool media;                // with the surround sound, which takes 16 ms
+    bool direct;               // one app's sound, unmixed: the volume is left to do
 };
 
 inline constexpr SpeakerPcm kSpeakerPcmFast = {
@@ -52,6 +55,7 @@ inline constexpr SpeakerPcm kSpeakerPcmFast = {
         .periodCount = 3,
         .startFrames = 480,
         .media = false,
+        .direct = false,
 };
 
 inline constexpr SpeakerPcm kSpeakerPcmDeep = {
@@ -61,10 +65,22 @@ inline constexpr SpeakerPcm kSpeakerPcmDeep = {
         .periodCount = kPeriodCount,
         .startFrames = kPeriodFrames * kPeriodCount / 2,
         .media = true,
+        .direct = false,
+};
+
+inline constexpr SpeakerPcm kSpeakerPcmMultichannel = {
+        .device = 5,
+        .routeControl = "SEC_TDM_RX_0 Audio Mixer MultiMedia6",
+        .periodFrames = kPeriodFrames,
+        .periodCount = kPeriodCount,
+        .startFrames = kPeriodFrames * kPeriodCount / 2,
+        .media = true,
+        .direct = true,
 };
 
 static_assert(kPeriodFrames % kPeriodStepFrames == 0);
 static_assert(kSpeakerPcmFast.periodFrames % kPeriodStepFrames == 0);
 static_assert(kSpeakerPcmDeep.periodFrames % kPeriodStepFrames == 0);
+static_assert(kSpeakerPcmMultichannel.periodFrames % kPeriodStepFrames == 0);
 
 }  // namespace aidl::android::hardware::audio::core::gts6lwifi

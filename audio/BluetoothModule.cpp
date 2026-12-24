@@ -24,13 +24,13 @@
 
 #include "BluetoothModule.h"
 
-#include <cstring>
 #include <mutex>
 #include <vector>
 
 #include <android-base/logging.h>
 #include <android/binder_status.h>
 
+#include "ChannelBed.h"
 #include "SurroundControl.h"
 #include "SurroundSound.h"
 #include "core-impl/DevicePortProxy.h"
@@ -91,11 +91,16 @@ class SurroundPort final : public BluetoothAudioPortAidlOut {
         {
             std::lock_guard guard(mLock);
             if (buffer != nullptr && mSurround != nullptr) {
-                mBuffer.resize(bytes / sizeof(int16_t));
-                std::memcpy(mBuffer.data(), buffer, mBuffer.size() * sizeof(int16_t));
                 mControl.apply(*mSurround);
-                mSurround->process(mBuffer.data(), mBuffer.size() / 2);
-                buffer = mBuffer.data();
+                if (mSurround->isRunning()) {
+                    mBuffer.resize(bytes / sizeof(int16_t));
+                    mSamples.resize(mBuffer.size());
+                    toFloat(static_cast<const int16_t*>(buffer), mSamples.data(), mSamples.size());
+                    mSurround->process(mSamples.data(), mSamples.data(),
+                                       mSamples.size() / kStereoChannelCount);
+                    toInt16(mSamples.data(), mBuffer.data(), mBuffer.size());
+                    buffer = mBuffer.data();
+                }
             }
         }
         return BluetoothAudioPortAidlOut::writeData(buffer, bytes);
@@ -116,6 +121,7 @@ class SurroundPort final : public BluetoothAudioPortAidlOut {
     // The port's methods for the sound are const, as AOSP's keeps nothing
     mutable std::mutex mLock;
     mutable SurroundControl mControl;
+    mutable std::vector<float> mSamples;
     mutable std::vector<int16_t> mBuffer;
     std::unique_ptr<SurroundSound> mSurround;
     SurroundSound::Output mOutput = SurroundSound::Output::kHeadphones;

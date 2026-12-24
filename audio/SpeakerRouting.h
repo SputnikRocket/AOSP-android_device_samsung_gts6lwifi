@@ -20,6 +20,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "ChannelBed.h"
+
 namespace aidl::android::hardware::audio::core::gts6lwifi {
 
 // The screen's rotation from the tablet's natural (landscape) orientation:
@@ -29,24 +31,21 @@ enum class Rotation { kDeg0, kDeg90, kDeg180, kDeg270 };
 // The speakers, in the order of the sound card's channels
 constexpr size_t kSpeakerCount = 4;
 
-constexpr uint8_t kLeft = 0;
-constexpr uint8_t kRight = 1;
-
-// For each speaker, the stereo channel it plays: kLeft or kRight
-using Routing = std::array<uint8_t, kSpeakerCount>;
+// For each speaker, the corner of the screen it is at: the channel it plays
+using Routing = std::array<Corner, kSpeakerCount>;
 
 Routing routingFor(Rotation rotation);
 
-// Maps stereo onto the speakers. A new routing fades in, so that turning
-// the screen doesn't click.
+// Maps the screen's corners onto the speakers. A new routing fades in, so that
+// turning the screen doesn't click.
 class SpeakerRouter {
   public:
     static constexpr size_t kFadeFrames = 480;  // 10 ms at 48 kHz
 
     explicit SpeakerRouter(Routing routing) : mRouting(routing) {}
 
-    // From interleaved stereo frames to interleaved speaker frames
-    void route(const int16_t* stereo, int16_t* speakers, size_t frameCount, Routing routing);
+    // From interleaved frames of the corners to interleaved speaker frames
+    void route(const float* corners, float* speakers, size_t frameCount, Routing routing);
 
   private:
     Routing mRouting;
