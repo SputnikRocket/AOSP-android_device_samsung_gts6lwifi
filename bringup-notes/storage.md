@@ -152,3 +152,7 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   slots yet. What Android has for slots is installed as before, and only
   starts with a slot suffix. trim-super.sh now compares the names in the table
   with the images', and stops the build if they differ.
+
+- 2026-12-24 `44f8155` **storage: Make the super image as android-17.0.0_r2's build needs it**
+  Android 17 QPR2's recipe takes a partition named super for granted, and the
+  build failed. The image is made as before.

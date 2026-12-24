@@ -52,3 +52,7 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   class directory and let it read them; system_suspend reads the keys' wakeup
   source; installd asks every mounted filesystem for its quotas: not the read-
   only firmware, persist and EFS partitions, which have none.
+
+- 2026-12-24 `318a7fb` **graphics: Leave out AOSP's turnip, which has ours' name**
+  Android 17 QPR2 has a new Mesa, with a Vulkan driver of the same name as
+  ours. The local manifest makes the build skip it.

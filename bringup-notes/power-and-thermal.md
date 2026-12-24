@@ -175,3 +175,6 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-24 `58bd281` **thermal: A critical skin temperature, at 45 degrees**
   Android limits the frame rate from critical on, which the skin never was.
+
+- 2026-12-24 `091f91b` **Include the C++ headers for what is used**
+  The thermal HAL didn't build with Android 17 QPR2's C++ library.

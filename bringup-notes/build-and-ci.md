@@ -150,3 +150,14 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-24 `8a7ab0a` **Build for android-17.0.0_r2**
   Android 17 QPR2's tag, and cp4a for its release configuration.
+
+- 2026-12-24 `318a7fb` **graphics: Leave out AOSP's turnip, which has ours' name**
+  Android 17 QPR2 has a new Mesa, with a Vulkan driver of the same name as
+  ours. The local manifest makes the build skip it.
+
+- 2026-12-24 `44f8155` **storage: Make the super image as android-17.0.0_r2's build needs it**
+  Android 17 QPR2's recipe takes a partition named super for granted, and the
+  build failed. The image is made as before.
+
+- 2026-12-24 `091f91b` **Include the C++ headers for what is used**
+  The thermal HAL didn't build with Android 17 QPR2's C++ library.
