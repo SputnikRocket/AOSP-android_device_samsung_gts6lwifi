@@ -46,6 +46,10 @@
     <integer name="config_autoBrightnessBrighteningLightDebounce">2000</integer>
     <integer name="config_autoBrightnessDarkeningLightDebounce">6000</integer>
 
+    <!-- The panel refreshes at 60.39 Hz. With AOSP's limit of 60 for what is
+         drawn, SurfaceFlinger would only draw for every other refresh -->
+    <integer name="config_defaultRefreshRate">61</integer>
+
     <!-- Doze, which AOSP leaves off: with the screen off and on battery, the
          device idle controller holds apps' jobs, alarms and network access
          to maintenance windows, and spaces those out once the tablet has
