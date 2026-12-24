@@ -108,7 +108,7 @@ constexpr float kMiddleTo = 0.96f;
 // what it is silence, whose loudness doesn't count
 constexpr float kTargetLoudness = -16;
 constexpr float kSilence = -60;
-constexpr float kPause = 20;  // below the loudness so far: a pause,
+constexpr float kPause = 20;        // below the loudness so far: a pause,
 constexpr float kPauseSeconds = 3;  // unless it lasts
 constexpr float kMaxCutDb = 6;
 constexpr float kLouderSeconds = 0.7f;
@@ -165,13 +165,13 @@ Complex headResponse(float frequencyHz, float incidenceDegrees) {
     constexpr float kAlphaMin = 0.1f;
     constexpr float kThetaMin = 150;
     const float theta = std::abs(incidenceDegrees);
-    const float alpha = (1 + kAlphaMin / 2) +
-                        (1 - kAlphaMin / 2) * std::cos(theta / kThetaMin * kPi);
+    const float alpha =
+            (1 + kAlphaMin / 2) + (1 - kAlphaMin / 2) * std::cos(theta / kThetaMin * kPi);
     const float w = frequencyHz * kPi * kRadius / kSpeedOfSound;  // omega / (2 omega0)
     const Complex shadow = Complex(1, alpha * w) / Complex(1, w);
     const float radians = theta * kPi / 180;
-    const float delay = kRadius / kSpeedOfSound *
-                        (theta < 90 ? -std::cos(radians) : radians - kPi / 2);
+    const float delay =
+            kRadius / kSpeedOfSound * (theta < 90 ? -std::cos(radians) : radians - kPi / 2);
     return shadow * std::polar(1.0f, -2 * kPi * frequencyHz * delay);
 }
 
@@ -191,8 +191,8 @@ Pair pairAt(float frequencyHz, float degrees) {
 // numerator / denominator, but no larger than most
 Complex boundedRatio(Complex numerator, Complex denominator, float most) {
     constexpr float kRegularization = 0.01f;
-    const Complex ratio = numerator * std::conj(denominator) /
-                          (std::norm(denominator) + kRegularization);
+    const Complex ratio =
+            numerator * std::conj(denominator) / (std::norm(denominator) + kRegularization);
     const float size = std::abs(ratio);
     return size > most ? ratio * (most / size) : ratio;
 }
@@ -213,11 +213,13 @@ float loudnessWeight(float frequencyHz, float sampleRate) {
     double q = 0.7071752369554196;
     const double vh = std::pow(10.0, 3.999843853973347 / 20);
     const double vb = std::pow(vh, 0.4996667741545416);
-    const float shelf = sectionGain({vh + vb * k / q + k * k, 2 * (k * k - vh), vh - vb * k / q + k * k},
-                                    {1 + k / q + k * k, 2 * (k * k - 1), 1 - k / q + k * k}, w);
+    const float shelf =
+            sectionGain({vh + vb * k / q + k * k, 2 * (k * k - vh), vh - vb * k / q + k * k},
+                        {1 + k / q + k * k, 2 * (k * k - 1), 1 - k / q + k * k}, w);
     k = std::tan(std::numbers::pi * 38.13547087602444 / sampleRate);
     q = 0.5003270373238773;
-    const float highPass = sectionGain({1, -2, 1}, {1 + k / q + k * k, 2 * (k * k - 1), 1 - k / q + k * k}, w);
+    const float highPass =
+            sectionGain({1, -2, 1}, {1 + k / q + k * k, 2 * (k * k - 1), 1 - k / q + k * k}, w);
     return shelf * shelf * highPass * highPass;
 }
 
@@ -260,7 +262,8 @@ SurroundSound::SurroundSound(float sampleRate, size_t inputChannels)
         band.first = first;
         band.last = last;
         band.centreHz = std::max(static_cast<float>(first + last - 1) / 2, 0.5f) * mBinHz;
-        band.octaves = std::log2(static_cast<float>(last) / std::max(static_cast<float>(first), 0.5f));
+        band.octaves =
+                std::log2(static_cast<float>(last) / std::max(static_cast<float>(first), 0.5f));
         mBands.push_back(band);
         first = last;
     }
@@ -274,9 +277,9 @@ SurroundSound::SurroundSound(float sampleRate, size_t inputChannels)
         const float hz = static_cast<float>(k) * mBinHz;
         while (b + 2 < mBands.size() && hz >= mBands[b + 1].centreHz) b++;
         mBinBand[k] = b;
-        mBinFraction[k] = std::clamp((hz - mBands[b].centreHz) /
-                                             (mBands[b + 1].centreHz - mBands[b].centreHz),
-                                     0.0f, 1.0f);
+        mBinFraction[k] = std::clamp(
+                (hz - mBands[b].centreHz) / (mBands[b + 1].centreHz - mBands[b].centreHz), 0.0f,
+                1.0f);
         // Of a one-sided spectrum: the bins between count twice
         const float sides = k == 0 || k == bins - 1 ? 1 : 2;
         mLoudnessWeight[k] = sides * loudnessWeight(hz, sampleRate);
@@ -365,14 +368,38 @@ void SurroundSound::setContent(Content content, float gain) {
 }
 
 SurroundSound::Amounts SurroundSound::targetAmounts() const {
-    constexpr Amounts kMovie = {.width = 0.9f, .ambienceDb = 5.5f, .reflections = 0.35f, .voiceDb = 3,
-                                .duckDb = 1.5f, .leveling = 0.6f, .maxBoostDb = 9, .tone = 0.15f};
-    constexpr Amounts kMusic = {.width = 0.6f, .ambienceDb = 3.5f, .reflections = 0.12f, .voiceDb = 0.5f,
-                                .duckDb = 0, .leveling = 0.3f, .maxBoostDb = 5, .tone = 0.35f};
-    constexpr Amounts kVoice = {.width = 0, .ambienceDb = -4, .reflections = 0, .voiceDb = 6,
-                                .duckDb = 4, .leveling = 0.75f, .maxBoostDb = 12, .tone = 0.15f};
-    constexpr Amounts kMixed = {.width = 0.75f, .ambienceDb = 4.5f, .reflections = 0.22f, .voiceDb = 3.5f,
-                                .duckDb = 1.5f, .leveling = 0.5f, .maxBoostDb = 7, .tone = 0.25f};
+    constexpr Amounts kMovie = {.width = 0.9f,
+                                .ambienceDb = 5.5f,
+                                .reflections = 0.35f,
+                                .voiceDb = 3,
+                                .duckDb = 1.5f,
+                                .leveling = 0.6f,
+                                .maxBoostDb = 9,
+                                .tone = 0.15f};
+    constexpr Amounts kMusic = {.width = 0.6f,
+                                .ambienceDb = 3.5f,
+                                .reflections = 0.12f,
+                                .voiceDb = 0.5f,
+                                .duckDb = 0,
+                                .leveling = 0.3f,
+                                .maxBoostDb = 5,
+                                .tone = 0.35f};
+    constexpr Amounts kVoice = {.width = 0,
+                                .ambienceDb = -4,
+                                .reflections = 0,
+                                .voiceDb = 6,
+                                .duckDb = 4,
+                                .leveling = 0.75f,
+                                .maxBoostDb = 12,
+                                .tone = 0.15f};
+    constexpr Amounts kMixed = {.width = 0.75f,
+                                .ambienceDb = 4.5f,
+                                .reflections = 0.22f,
+                                .voiceDb = 3.5f,
+                                .duckDb = 1.5f,
+                                .leveling = 0.5f,
+                                .maxBoostDb = 7,
+                                .tone = 0.25f};
     Amounts amounts;
     // With other sound around it, a voice only stands out while there is one
     bool steered = false;
@@ -574,7 +601,8 @@ void SurroundSound::measureLoudness() {
         if (bed) {
             bin += std::norm(mSpectrum[kBedCentre][k]) +
                    (std::norm(mSpectrum[kBedSurroundLeft][k]) +
-                    std::norm(mSpectrum[kBedSurroundRight][k])) * kSurroundWeight;
+                    std::norm(mSpectrum[kBedSurroundRight][k])) *
+                           kSurroundWeight;
         }
         power += mLoudnessWeight[k] * bin;
     }
@@ -683,8 +711,13 @@ void SurroundSound::render() {
         // The reflections of each band come at a time of their own, 16 to
         // 37 ms later: a room's, rather than an echo
         const size_t then = ago(3 + (b * 5 + 2) % (kHistory - 3));
-        gains[b] = {band.fromLeft, band.fromRight, band.middle, dbToGain(band.toneDb),
-                    band.fromOther, mAmbienceSums[then].data(), mAmbienceDifferences[then].data(),
+        gains[b] = {band.fromLeft,
+                    band.fromRight,
+                    band.middle,
+                    dbToGain(band.toneDb),
+                    band.fromOther,
+                    mAmbienceSums[then].data(),
+                    mAmbienceDifferences[then].data(),
                     b % 2 == 0 ? 1.0f : -1.0f};
     }
 
@@ -806,8 +839,7 @@ void SurroundSound::limit() {
         }
     }
     const float need = peak > kPeakLimit ? kPeakLimit / peak : 1;
-    const float released =
-            1 + (mLimiterGain - 1) * keep(kLimiterReleaseSeconds, mHop, mSampleRate);
+    const float released = 1 + (mLimiterGain - 1) * keep(kLimiterReleaseSeconds, mHop, mSampleRate);
     const float next = std::min({released, mPendingNeed, need});
     const float slope = (next - mLimiterGain) / static_cast<float>(mHop);
     for (size_t c = 0; c < channels; c++) {

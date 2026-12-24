@@ -202,7 +202,8 @@ TEST(SurroundSoundTest, SpeakersReachFurtherThanTheyAre) {
         SurroundSound surround = make(Mode::kMovie, Output::kSpeakersWide, Content::kMovie);
         Stereo in(3 * kSecond);
         for (size_t i = 0; i < in.size(); i++) {
-            in.left[i] = 0.1f * static_cast<float>(std::sin(2 * std::numbers::pi * hz * static_cast<double>(i) / kRate));
+            in.left[i] = 0.1f * static_cast<float>(std::sin(2 * std::numbers::pi * hz *
+                                                            static_cast<double>(i) / kRate));
         }
         const Stereo out = play(surround, in);
         const std::complex<double> l = tone(out.left, hz, 2 * kSecond, 2 * kSecond + 9600);
@@ -223,7 +224,8 @@ TEST(SurroundSoundTest, SidesKeepTheirSide) {
             SurroundSound surround = make(Mode::kMovie, output, Content::kMovie);
             Stereo in(2 * kSecond);
             for (size_t i = 0; i < in.size(); i++) {
-                in.left[i] = 0.1f * static_cast<float>(std::sin(2 * std::numbers::pi * hz * static_cast<double>(i) / kRate));
+                in.left[i] = 0.1f * static_cast<float>(std::sin(2 * std::numbers::pi * hz *
+                                                                static_cast<double>(i) / kRate));
             }
             const Stereo out = play(surround, in);
             const float left = db(std::abs(tone(out.left, hz, kSecond, kSecond + 9600)) / 0.1);
@@ -301,8 +303,8 @@ TEST(SurroundSoundTest, SidesComeFromBothCorners) {
     for (const auto& [hz, low, high] :
          {std::tuple{80.f, -0.5f, 0.5f}, {900.f, 0.5f, 3.f}, {4000.f, 0.5f, 3.f}}) {
         SurroundSound surround = make(Mode::kMovie, Output::kSpeakersWide, Content::kMovie);
-        const Channels out = play(surround, Channels{sine(hz, 0.1f, 3 * kSecond),
-                                                     std::vector<float>(3 * kSecond)});
+        const Channels out = play(
+                surround, Channels{sine(hz, 0.1f, 3 * kSecond), std::vector<float>(3 * kSecond)});
         const auto level = [&, hz = hz](Corner corner) {
             return db(std::abs(tone(out[corner], hz, 2 * kSecond, 2 * kSecond + 9600)) / 0.1);
         };
@@ -386,8 +388,8 @@ TEST(SurroundSoundTest, BedPlaysFromAllCorners) {
         for (float hz : {80.f, 1000.f, 2500.f}) {
             for (size_t channel = 0; channel < kBedChannelCount; channel++) {
                 SCOPED_TRACE(testing::Message() << "channel " << channel << " at " << hz << " Hz");
-                SurroundSound surround = make(mode, Output::kSpeakersWide, Content::kMovie, 1,
-                                              kBedChannelCount);
+                SurroundSound surround =
+                        make(mode, Output::kSpeakersWide, Content::kMovie, 1, kBedChannelCount);
                 Channels in(kBedChannelCount, std::vector<float>(kCount));
                 in[channel] = sine(hz, 0.1f, kCount);
                 const Channels out = play(surround, in);
@@ -408,8 +410,8 @@ TEST(SurroundSoundTest, BedPlaysFromAllCorners) {
                 const bool left = channel == kBedLeft || channel == kBedSurroundLeft;
                 const float top = levels[left ? kTopLeft : kTopRight];
                 const float bottom = levels[left ? kBottomLeft : kBottomRight];
-                const float own = channel == kBedLeft || channel == kBedRight ? top - bottom
-                                                                              : bottom - top;
+                const float own =
+                        channel == kBedLeft || channel == kBedRight ? top - bottom : bottom - top;
                 if (hz < 200) {
                     EXPECT_NEAR(own, 0, 0.5);
                     continue;
@@ -499,7 +501,8 @@ TEST(SurroundSoundTest, VolumeStaysTheUsers) {
     quiet.right = quiet.left;
     const Stereo a = play(full, loud);
     const Stereo b = play(turnedDown, quiet);
-    EXPECT_NEAR(db(rms(a.left, 6 * kSecond, a.size()) / rms(b.left, 6 * kSecond, b.size())), 20, 0.5);
+    EXPECT_NEAR(db(rms(a.left, 6 * kSecond, a.size()) / rms(b.left, 6 * kSecond, b.size())), 20,
+                0.5);
 }
 
 // Silence isn't lifted, nor what comes after it
@@ -516,10 +519,12 @@ TEST(SurroundSoundTest, SilenceStaysSilent) {
 }
 
 TEST(SurroundSoundTest, NeverClips) {
-    for (const auto& [mode, output] :
-         {std::pair{Mode::kMovie, Output::kHeadphones}, {Mode::kMusic, Output::kHeadphones},
-          {Mode::kVoice, Output::kHeadphones}, {Mode::kAuto, Output::kHeadphones},
-          {Mode::kMovie, Output::kSpeakersWide}, {Mode::kMusic, Output::kSpeakersNarrow}}) {
+    for (const auto& [mode, output] : {std::pair{Mode::kMovie, Output::kHeadphones},
+                                       {Mode::kMusic, Output::kHeadphones},
+                                       {Mode::kVoice, Output::kHeadphones},
+                                       {Mode::kAuto, Output::kHeadphones},
+                                       {Mode::kMovie, Output::kSpeakersWide},
+                                       {Mode::kMusic, Output::kSpeakersNarrow}}) {
         SurroundSound surround = make(mode, output);
         Stereo in(4 * kSecond);
         const std::vector<float> a = pinkNoise(in.size(), 0.02f, 12);
@@ -528,7 +533,8 @@ TEST(SurroundSoundTest, NeverClips) {
             // Quiet, so that it is lifted; then at full scale from one sample
             // to the next, on opposite sides
             const bool burst = i > 3 * kSecond && i < 3 * kSecond + 9600;
-            const float tone = static_cast<float>(std::sin(2 * std::numbers::pi * 700 * static_cast<double>(i) / kRate));
+            const float tone = static_cast<float>(
+                    std::sin(2 * std::numbers::pi * 700 * static_cast<double>(i) / kRate));
             in.left[i] = burst ? tone : a[i];
             in.right[i] = burst ? -tone : b[i];
         }
@@ -557,7 +563,9 @@ TEST(SurroundSoundTest, TellsSpeechFromMusic) {
         return surround.speechScore();
     };
     const auto syllables = [](double t) {
-        return static_cast<float>(std::pow(std::max(std::sin(2 * std::numbers::pi * 2 * t), 0.0), 0.5)) + 0.03f;
+        return static_cast<float>(
+                       std::pow(std::max(std::sin(2 * std::numbers::pi * 2 * t), 0.0), 0.5)) +
+               0.03f;
     };
     const auto steady = [](double t) {
         return static_cast<float>(0.8 + 0.2 * std::sin(2 * std::numbers::pi * 2 * t));
@@ -648,11 +656,13 @@ TEST(SurroundSoundTest, OtherRates) {
         const size_t count = static_cast<size_t>(4 * rate);
         Stereo in(count);
         for (size_t i = 0; i < count; i++) {
-            in.left[i] = in.right[i] = 0.1f * static_cast<float>(std::sin(
-                    2 * std::numbers::pi * 1000 * static_cast<double>(i) / rate));
+            in.left[i] = in.right[i] =
+                    0.1f * static_cast<float>(std::sin(2 * std::numbers::pi * 1000 *
+                                                       static_cast<double>(i) / rate));
         }
         const Stereo out = play(surround, in);
-        const float gain = db(rms(out.left, count / 2, out.size()) / rms(in.left, count / 2, out.size()));
+        const float gain =
+                db(rms(out.left, count / 2, out.size()) / rms(in.left, count / 2, out.size()));
         EXPECT_NEAR(gain, surround.levelGainDb(), 3.1f) << rate;
         EXPECT_LE(static_cast<float>(surround.latencyFrames()) / rate, 0.018f);
     }

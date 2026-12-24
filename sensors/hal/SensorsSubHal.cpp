@@ -720,8 +720,8 @@ void SensorsSubHal::StopDirectLocked(DirectChannel* channel, int32_t sensor_hand
 }
 
 // Ashmem only: gralloc buffers would need the graphics mapper
-Return<void> SensorsSubHal::registerDirectChannel(const V1_0::SharedMemInfo& mem,
-                                                  V2_0::ISensors::registerDirectChannel_cb _hidl_cb) {
+Return<void> SensorsSubHal::registerDirectChannel(
+        const V1_0::SharedMemInfo& mem, V2_0::ISensors::registerDirectChannel_cb _hidl_cb) {
     const native_handle_t* handle = mem.memoryHandle.getNativeHandle();
     if (mem.type != V1_0::SharedMemType::ASHMEM) {
         _hidl_cb(Result::INVALID_OPERATION, -1);

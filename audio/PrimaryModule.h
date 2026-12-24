@@ -42,7 +42,8 @@ class PrimaryModule final : public Module {
     ndk::ScopedAStatus createOutputStream(
             StreamContext&& context,
             const ::aidl::android::hardware::audio::common::SourceMetadata& sourceMetadata,
-            const std::optional<::aidl::android::media::audio::common::AudioOffloadInfo>& offloadInfo,
+            const std::optional<::aidl::android::media::audio::common::AudioOffloadInfo>&
+                    offloadInfo,
             std::shared_ptr<StreamOut>* result) override;
     int32_t getNominalLatencyMs(
             const ::aidl::android::media::audio::common::AudioPortConfig& portConfig) override;

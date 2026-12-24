@@ -120,7 +120,8 @@ class EncoderInterface : public C2ComponentInterface {
     c2_node_id_t getId() const override { return intf_->getId(); }
 
     c2_status_t query_vb(const std::vector<C2Param*>& stackParams,
-                         const std::vector<C2Param::Index>& heapParamIndices, c2_blocking_t mayBlock,
+                         const std::vector<C2Param::Index>& heapParamIndices,
+                         c2_blocking_t mayBlock,
                          std::vector<std::unique_ptr<C2Param>>* const heapParams) const override {
         const c2_status_t status =
                 intf_->query_vb(stackParams, heapParamIndices, mayBlock, heapParams);
@@ -323,9 +324,9 @@ namespace android {
 // The components get their block pools from this function of libcodec2_vndk.
 // The dynamic linker looks in the executable first, so they call this one
 // instead: it calls the library's, and wraps the pools above.
-__attribute__((visibility("default"))) c2_status_t GetCodec2BlockPool(
-        C2BlockPool::local_id_t id, std::shared_ptr<const C2Component> component,
-        std::shared_ptr<C2BlockPool>* pool) {
+__attribute__((visibility("default"))) c2_status_t
+GetCodec2BlockPool(C2BlockPool::local_id_t id, std::shared_ptr<const C2Component> component,
+                   std::shared_ptr<C2BlockPool>* pool) {
     static const auto next = []() -> decltype(&GetCodec2BlockPool) {
         // By its own symbol's name, which is the library's as well
         Dl_info info;
@@ -340,8 +341,7 @@ __attribute__((visibility("default"))) c2_status_t GetCodec2BlockPool(
     }
 
     const c2_status_t status = next(id, std::move(component), pool);
-    if (status == C2_OK && *pool &&
-        (*pool)->getAllocatorId() == C2PlatformAllocatorStore::IGBA) {
+    if (status == C2_OK && *pool && (*pool)->getAllocatorId() == C2PlatformAllocatorStore::IGBA) {
         *pool = std::make_shared<SurfaceBlockPool>(std::move(*pool));
     }
     return status;

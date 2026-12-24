@@ -58,7 +58,8 @@ class StreamOutSpeakers final : public StreamOut,
     StreamOutSpeakers(
             StreamContext&& context,
             const ::aidl::android::hardware::audio::common::SourceMetadata& sourceMetadata,
-            const std::optional<::aidl::android::media::audio::common::AudioOffloadInfo>& offloadInfo,
+            const std::optional<::aidl::android::media::audio::common::AudioOffloadInfo>&
+                    offloadInfo,
             const SpeakerPcm& pcm, std::shared_ptr<const RotationState> rotation,
             std::shared_ptr<SpeakerAmps> amps);
     ~StreamOutSpeakers();
@@ -78,7 +79,8 @@ class StreamOutSpeakers final : public StreamOut,
   private:
     void onClose(StreamDescriptor::State) override { defaultOnClose(); }
     ndk::ScopedAStatus updateMetadata(
-            const ::aidl::android::hardware::audio::common::SourceMetadata& sourceMetadata) override;
+            const ::aidl::android::hardware::audio::common::SourceMetadata& sourceMetadata)
+            override;
     void updateVolumeStep(
             const ::aidl::android::hardware::audio::common::SourceMetadata& sourceMetadata);
     // The channels' volumes, for a direct output only: AudioFlinger's mixer

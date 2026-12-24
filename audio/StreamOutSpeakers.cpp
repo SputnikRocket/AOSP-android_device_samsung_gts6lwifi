@@ -144,8 +144,8 @@ bool StreamOutSpeakers::isSupported() const {
     }
     mTuner = std::make_unique<SpeakerTuner>(static_cast<float>(mSampleRate));
     if (mPcmConfig.surround) {
-        mSurround = std::make_unique<SurroundSound>(static_cast<float>(mSampleRate),
-                                                    mBed.channels());
+        mSurround =
+                std::make_unique<SurroundSound>(static_cast<float>(mSampleRate), mBed.channels());
     }
     return ::android::OK;
 }
@@ -198,7 +198,8 @@ void StreamOutSpeakers::applyHwVolume() {
 
 ::android::status_t StreamOutSpeakers::drain(StreamDescriptor::DrainMode) {
     if (mPcm != nullptr) {
-        usleep(static_cast<useconds_t>(pcm_get_buffer_size(mPcm) * MICROS_PER_SECOND / mSampleRate));
+        usleep(static_cast<useconds_t>(pcm_get_buffer_size(mPcm) * MICROS_PER_SECOND /
+                                       mSampleRate));
     }
     return ::android::OK;
 }

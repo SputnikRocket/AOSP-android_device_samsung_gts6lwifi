@@ -386,14 +386,15 @@ bool SscClient::Send(const Suid& suid, uint32_t msg_id, std::string_view payload
     if (batch_period_us > 0) std_request.Bytes(1, ProtoWriter().Fixed32(1, batch_period_us).data());
     std_request.Bytes(2, payload);
 
-    std::string request =
-            ProtoWriter()
-                    .Bytes(1, EncodeSuid(suid))
-                    .Fixed32(2, msg_id)
-                    .Bytes(3,
-                           ProtoWriter().Varint(1, kProcessorApps).Varint(2, kDeliveryWakeup).data())
-                    .Bytes(4, std_request.data())
-                    .data();
+    std::string request = ProtoWriter()
+                                  .Bytes(1, EncodeSuid(suid))
+                                  .Fixed32(2, msg_id)
+                                  .Bytes(3, ProtoWriter()
+                                                    .Varint(1, kProcessorApps)
+                                                    .Varint(2, kDeliveryWakeup)
+                                                    .data())
+                                  .Bytes(4, std_request.data())
+                                  .data();
     if (request.size() > UINT16_MAX - 16) return false;
 
     std::string tlvs;

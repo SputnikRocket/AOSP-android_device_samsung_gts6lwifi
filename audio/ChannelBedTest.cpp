@@ -66,7 +66,7 @@ TEST(ChannelBedTest, Layouts) {
         EXPECT_EQ(bed.channels(), kBedChannelCount);
     }
     EXPECT_FALSE(ChannelBed(0, kRate).isValid());
-    EXPECT_FALSE(ChannelBed(0x1, kRate).isValid());         // mono
+    EXPECT_FALSE(ChannelBed(0x1, kRate).isValid());        // mono
     EXPECT_FALSE(ChannelBed(0x100003f, kRate).isValid());  // a position it doesn't know
 }
 

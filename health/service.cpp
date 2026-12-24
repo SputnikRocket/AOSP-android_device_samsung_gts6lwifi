@@ -122,7 +122,8 @@ class Health : public ::aidl::android::hardware::health::Health {
 
     ndk::ScopedAStatus getChargingPolicy(BatteryChargingPolicy* out) override {
         if (!limit_) return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
-        *out = limit_->enabled() ? BatteryChargingPolicy::LONG_LIFE : BatteryChargingPolicy::DEFAULT;
+        *out = limit_->enabled() ? BatteryChargingPolicy::LONG_LIFE
+                                 : BatteryChargingPolicy::DEFAULT;
         return ndk::ScopedAStatus::ok();
     }
 

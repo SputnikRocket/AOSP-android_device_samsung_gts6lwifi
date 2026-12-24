@@ -88,7 +88,8 @@ int main() {
 
     auto config = ndk::SharedRefBase::make<Config>(audioPolicyConverter);
     const std::string configFqn = std::string().append(Config::descriptor).append("/default");
-    binder_status_t status = AServiceManager_addService(config->asBinder().get(), configFqn.c_str());
+    binder_status_t status =
+            AServiceManager_addService(config->asBinder().get(), configFqn.c_str());
     if (status != STATUS_OK) {
         LOG(ERROR) << "failed to register service for \"" << configFqn << "\"";
     }

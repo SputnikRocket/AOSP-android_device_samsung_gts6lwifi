@@ -77,14 +77,14 @@ class SurroundSound {
   private:
     // How much of each: they glide from one mode's to the next one's
     struct Amounts {
-        float width = 0;         // of the sides' placement, 0 to 1
-        float ambienceDb = 0;    // the ambience's gain
-        float reflections = 0;   // the ambience's later copies, as a factor
-        float voiceDb = 0;       // the middle's gain, at a voice's frequencies
-        float duckDb = 0;        // off the rest, while there is a voice
-        float leveling = 0;      // of the distance to the target loudness
-        float maxBoostDb = 0;    // the most the leveling adds
-        float tone = 0;          // of the distance to a typical spectrum
+        float width = 0;        // of the sides' placement, 0 to 1
+        float ambienceDb = 0;   // the ambience's gain
+        float reflections = 0;  // the ambience's later copies, as a factor
+        float voiceDb = 0;      // the middle's gain, at a voice's frequencies
+        float duckDb = 0;       // off the rest, while there is a voice
+        float leveling = 0;     // of the distance to the target loudness
+        float maxBoostDb = 0;   // the most the leveling adds
+        float tone = 0;         // of the distance to a typical spectrum
     };
 
     using Spectrum = std::vector<std::complex<float>>;
@@ -139,7 +139,7 @@ class SurroundSound {
 
     bool mEnabled = false;
     bool mRunning = false;
-    float mMix = 0;  // of the processed sound, while it fades
+    float mMix = 0;             // of the processed sound, while it fades
     size_t mFramesToSound = 0;  // of silence left in it, after it is turned on
     Output mOutput = Output::kHeadphones;
     Mode mMode = Mode::kAuto;

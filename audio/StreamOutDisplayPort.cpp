@@ -100,7 +100,8 @@ StreamOutDisplayPort::~StreamOutDisplayPort() {
 
 ::android::status_t StreamOutDisplayPort::drain(StreamDescriptor::DrainMode) {
     if (mPcm != nullptr) {
-        usleep(static_cast<useconds_t>(pcm_get_buffer_size(mPcm) * MICROS_PER_SECOND / mSampleRate));
+        usleep(static_cast<useconds_t>(pcm_get_buffer_size(mPcm) * MICROS_PER_SECOND /
+                                       mSampleRate));
     }
     return ::android::OK;
 }

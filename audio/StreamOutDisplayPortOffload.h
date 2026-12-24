@@ -50,7 +50,8 @@ class StreamOutDisplayPortOffload final : public StreamOut,
     StreamOutDisplayPortOffload(
             StreamContext&& context,
             const ::aidl::android::hardware::audio::common::SourceMetadata& sourceMetadata,
-            const std::optional<::aidl::android::media::audio::common::AudioOffloadInfo>& offloadInfo);
+            const std::optional<::aidl::android::media::audio::common::AudioOffloadInfo>&
+                    offloadInfo);
     ~StreamOutDisplayPortOffload();
 
     // DriverInterface, on the stream's worker thread
@@ -92,8 +93,8 @@ class StreamOutDisplayPortOffload final : public StreamOut,
     }
     ndk::ScopedAStatus setHwVolume(const std::vector<float>& in_channelVolumes) override;
     ndk::ScopedAStatus updateOffloadMetadata(
-            const ::aidl::android::hardware::audio::common::AudioOffloadMetadata& in_offloadMetadata)
-            override;
+            const ::aidl::android::hardware::audio::common::AudioOffloadMetadata&
+                    in_offloadMetadata) override;
 
     ::android::status_t openDevice();
     void closeDevice();

@@ -219,7 +219,8 @@ StreamOutDisplayPortOffload::~StreamOutDisplayPortOffload() {
 
 // The frames played, from the DSP's session time, rather than the bytes
 // written that the worker counts
-::android::status_t StreamOutDisplayPortOffload::refinePosition(StreamDescriptor::Position* position) {
+::android::status_t StreamOutDisplayPortOffload::refinePosition(
+        StreamDescriptor::Position* position) {
     if (mCompress != nullptr && mStarted) {
         unsigned long samples = 0;
         unsigned int rate = 0;
@@ -416,7 +417,8 @@ void StreamOutDisplayPortOffload::waitForSpace(struct compress* compress) {
     }
 }
 
-StreamOutDisplayPortOffload::Drained StreamOutDisplayPortOffload::drainDevice(const Request& request) {
+StreamOutDisplayPortOffload::Drained StreamOutDisplayPortOffload::drainDevice(
+        const Request& request) {
     struct compress* compress = request.compress;
     if (compress == nullptr) return Drained::NONE;
 

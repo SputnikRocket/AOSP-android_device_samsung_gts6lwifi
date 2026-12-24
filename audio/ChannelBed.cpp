@@ -46,26 +46,26 @@ constexpr float kFullScale = 32768;
 // surround left and right
 constexpr float kHalf = 0.5f;
 constexpr std::array<std::array<float, kBedChannelCount>, 20> kPositions = {{
-        {1, 0, 0, 0, 0},                             // front left
-        {0, 1, 0, 0, 0},                             // front right
-        {0, 0, 1, 0, 0},                             // front centre
-        {0, 0, 1, 0, 0},                             // low frequencies
-        {0, 0, 0, 1, 0},                             // back left
-        {0, 0, 0, 0, 1},                             // back right
-        {kHalfPower, 0, kHalf, 0, 0},                // front left of centre
-        {0, kHalfPower, kHalf, 0, 0},                // front right of centre
-        {0, 0, 0, kHalfPower, kHalfPower},           // back centre
-        {0, 0, 0, 1, 0},                             // side left
-        {0, 0, 0, 0, 1},                             // side right
-        {kHalf, kHalf, 0, kHalf, kHalf},             // top centre
-        {kHalfPower, 0, 0, 0, 0},                    // top front left
-        {kHalf, kHalf, 0, 0, 0},                     // top front centre
-        {0, kHalfPower, 0, 0, 0},                    // top front right
-        {0, 0, 0, kHalfPower, 0},                    // top back left
-        {0, 0, 0, kHalf, kHalf},                     // top back centre
-        {0, 0, 0, 0, kHalfPower},                    // top back right
-        {kHalf, 0, 0, kHalf, 0},                     // top side left
-        {0, kHalf, 0, 0, kHalf},                     // top side right
+        {1, 0, 0, 0, 0},                    // front left
+        {0, 1, 0, 0, 0},                    // front right
+        {0, 0, 1, 0, 0},                    // front centre
+        {0, 0, 1, 0, 0},                    // low frequencies
+        {0, 0, 0, 1, 0},                    // back left
+        {0, 0, 0, 0, 1},                    // back right
+        {kHalfPower, 0, kHalf, 0, 0},       // front left of centre
+        {0, kHalfPower, kHalf, 0, 0},       // front right of centre
+        {0, 0, 0, kHalfPower, kHalfPower},  // back centre
+        {0, 0, 0, 1, 0},                    // side left
+        {0, 0, 0, 0, 1},                    // side right
+        {kHalf, kHalf, 0, kHalf, kHalf},    // top centre
+        {kHalfPower, 0, 0, 0, 0},           // top front left
+        {kHalf, kHalf, 0, 0, 0},            // top front centre
+        {0, kHalfPower, 0, 0, 0},           // top front right
+        {0, 0, 0, kHalfPower, 0},           // top back left
+        {0, 0, 0, kHalf, kHalf},            // top back centre
+        {0, 0, 0, 0, kHalfPower},           // top back right
+        {kHalf, 0, 0, kHalf, 0},            // top side left
+        {0, kHalf, 0, 0, kHalf},            // top side right
 }};
 constexpr uint32_t kFront = 0x3;
 constexpr uint32_t kBacks = 1 << 4 | 1 << 5;

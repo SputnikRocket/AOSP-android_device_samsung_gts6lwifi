@@ -33,7 +33,8 @@ class StreamOutDisplayPort final : public StreamOut, public StreamCommonImpl {
     StreamOutDisplayPort(
             StreamContext&& context,
             const ::aidl::android::hardware::audio::common::SourceMetadata& sourceMetadata,
-            const std::optional<::aidl::android::media::audio::common::AudioOffloadInfo>& offloadInfo);
+            const std::optional<::aidl::android::media::audio::common::AudioOffloadInfo>&
+                    offloadInfo);
     ~StreamOutDisplayPort();
 
     // DriverInterface, on the stream's worker thread
