@@ -2,8 +2,9 @@
 
 AOSP's AIDL USB HAL, with the USB host feature and the sysfs ownership and
 labels it needs. A display's speakers over DisplayPort are a line out device.
-USB headphones and DACs play through AOSP's USB audio module. Data role swaps
-need a USB PD partner, so with a PC they can't happen, as on stock.
+USB headphones and DACs play through AOSP's USB audio module. USB tethering
+uses NCM (to be tested). Data role swaps need a USB PD partner, so with a PC
+they can't happen, as on stock.
 
 See also: the kernel tree's bringup-notes/usb-c-and-displayport.md, for the other tree's side, where it has one.
 
@@ -58,3 +59,13 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   The bootloader reads 511 bytes of the boot image's command line, and logical
   partitions add 34 to it: with a diagnostic build's options, it no longer
   fits. Only this script reads the controller's name.
+
+- 2026-12-24 `74811f8` **usb: Tether over NCM, and drop what the kernel doesn't have**
+  USB tethering asked for RNDIS, which the kernel doesn't have, and left the
+  port without any function, adb included. It now uses NCM. The accessory and
+  audio source functions, which the kernel doesn't have either, are gone, and
+  so is the accessory feature.
+
+- 2026-12-24 `6e4a89c` **sepolicy: The USB switch's wakeup source**
+  With which the kernel now keeps the tablet awake while a computer is on the
+  USB port.
