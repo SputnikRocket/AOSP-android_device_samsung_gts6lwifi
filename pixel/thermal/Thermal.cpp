@@ -18,6 +18,8 @@
 
 #include "Thermal.h"
 
+#include <algorithm>
+
 #include <android-base/file.h>
 #include <android-base/logging.h>
 #include <utils/Trace.h>

@@ -31,6 +31,7 @@
 #include <algorithm>
 #include <ctime>
 #include <string>
+#include <utility>
 
 #include <aidl/android/media/audio/common/AudioSource.h>
 #include <android-base/logging.h>

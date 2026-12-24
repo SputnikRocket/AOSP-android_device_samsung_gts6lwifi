@@ -26,6 +26,7 @@
 // temperature and health, the MUIC whether a charger is plugged in, and
 // which kind, and the charger whether it is done.
 
+#include <chrono>
 #include <memory>
 #include <string>
 #include <string_view>

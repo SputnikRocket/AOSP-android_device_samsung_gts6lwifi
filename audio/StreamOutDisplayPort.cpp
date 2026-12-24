@@ -29,6 +29,7 @@
 #include "StreamOutDisplayPort.h"
 
 #include <algorithm>
+#include <utility>
 
 #include <android-base/logging.h>
 #include <audio_utils/clock.h>

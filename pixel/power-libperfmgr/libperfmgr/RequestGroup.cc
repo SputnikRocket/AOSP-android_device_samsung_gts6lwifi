@@ -21,6 +21,7 @@
 #include <android-base/file.h>
 #include <android-base/logging.h>
 
+#include <algorithm>
 #include <sstream>
 
 namespace android {

@@ -34,6 +34,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <type_traits>
 
 namespace aidl::android::hardware::audio::core::gts6lwifi {
 
