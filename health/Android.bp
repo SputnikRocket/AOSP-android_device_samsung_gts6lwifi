@@ -20,10 +20,10 @@ package {
 
 // The health HAL: AOSP's, with the battery's charge cycles counted, stock's
 // ageing compensation and charge limit, and the battery's full charge
-// measured (see service.cpp). Also the charger mode's, as AOSP's example is, with AOSP's
-// images for its screen (/vendor/etc/res/images/default/charger): without
-// them it has no battery to draw, so it clears the screen to black and
-// switches it off.
+// measured (see service.cpp). Also the charger mode's, as AOSP's example is,
+// with AOSP's images for its screen (/vendor/etc/res/images/default/charger):
+// without them it has no battery to draw, so it clears the screen to black
+// and switches it off.
 cc_binary {
     name: "android.hardware.health-service.gts6lwifi",
     relative_install_path: "hw",

@@ -27,8 +27,8 @@ struct mixer;
 
 namespace aidl::android::hardware::audio::core::gts6lwifi {
 
-// The sound card's controls for the speakers: the ADSP's route from the
-// playback stream (MultiMedia1) to their TDM port, and their four CS35L41
+// The sound card's controls for the speakers: the ADSP's routes from their
+// playback streams (SoundCard.h) to their TDM port, and their four CS35L41
 // amplifiers.
 //
 // The amplifiers' DSPs run Cirrus's speaker protection, as on stock: it
