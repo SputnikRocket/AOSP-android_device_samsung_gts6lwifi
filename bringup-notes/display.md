@@ -1,7 +1,8 @@
 # Display
 
 drm_hwcomposer on the kernel's display, with stock's brightness curve over
-Samsung's levels, the high brightness mode in bright light and as a manual
+Samsung's levels (from the second darkest on, 3 nits: drm_hwcomposer doesn't set
+the darkest, 2 nits), the high brightness mode in bright light and as a manual
 sunlight boost in Settings, Android's colour modes (Natural, Boosted,
 Saturated) on Samsung's, and the display's own configuration
 (display_port_0.xml). A display over USB-C can be a desktop of its own:
@@ -131,3 +132,11 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-24 `ec618e0` **display: Leave Android's limit for a critically hot tablet at 60**
   30 frames per second there as well.
+
+- 2026-12-24 `6faae92` **display: Fit the brightness to Android 17 QPR2's drm_hwcomposer**
+  It sets level 1 + int(354 * brightness): each level's value is the middle of
+  its new range.
+
+- 2026-12-24 `7542071` **boot: Leave the console on until Android draws**
+  The new drm_hwcomposer starts seconds earlier, and would turn the panel off as
+  it does.

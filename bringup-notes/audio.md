@@ -363,3 +363,7 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-24 `415abff` **audio: Connect a display's speakers as HDMI**
   Android has the DisplayPort jack as HDMI audio, and found no port for it: the
   sound stayed on the tablet.
+
+- 2026-12-24 `d293f63` **audio: Fit the Bluetooth module to Android 17 QPR2's**
+  AOSP's base module takes one more argument, and a stream may have another
+  rate than the Bluetooth session: the surround sound is made for the stream's.

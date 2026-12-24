@@ -147,3 +147,6 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   slots yet. What Android has for slots is installed as before, and only
   starts with a slot suffix. trim-super.sh now compares the names in the table
   with the images', and stops the build if they differ.
+
+- 2026-12-24 `8a7ab0a` **Build for android-17.0.0_r2**
+  Android 17 QPR2's tag, and cp4a for its release configuration.
