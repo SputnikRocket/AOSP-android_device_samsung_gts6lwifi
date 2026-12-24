@@ -16,13 +16,16 @@
 #
 
 # Extract stock camera tuning values (CamX Chromatix) for libcamera's software ISP.
-import sys, struct
-import os
-sys.path.insert(0, os.path.dirname(os.path.abspath(sys.argv[0])))
+import json
+import struct
+import sys
+
 import chromatix as cx
+
 
 def mod(c, name, grp):
     return [s for s in c.modules() if s.name == name and s.group == grp][0]
+
 
 def items(c, ref_count, ref_id):
     """Elements of a list symbol: (symbol, element index, slot base)."""
@@ -31,8 +34,6 @@ def items(c, ref_count, ref_id):
     per = n // ref_count
     return s, [(s, i * per) for i in range(ref_count)], per
 
-def slot(c, s, i):
-    return c.slots(s)[i]
 
 def lists_in(c, s, base, per):
     """(slot, count, id) of the list references within one element."""
@@ -48,6 +49,7 @@ def lists_in(c, s, base, per):
             i += 1
     return out
 
+
 def descend(c, s, base, per, path):
     """Follow the first list reference repeatedly; path = list of element indices to pick."""
     for pick in path:
@@ -57,16 +59,10 @@ def descend(c, s, base, per, path):
         s, base = els[min(pick, cnt - 1)]
     return s, base, per
 
-def f(c, s, slotno):
-    return cx.f32(c.slots(s)[slotno] & 0xffffffff)
 
 def packed(c, s, slotno, n, fmt='f'):
     return list(struct.unpack_from('<%d%s' % (n, fmt), c.raw(s), slotno * 8))
 
-def trig(c, s, slotno):
-    v = c.slots(s)[slotno] & 0xffffffff
-    fl = cx.f32(v)
-    return fl if v > 0xffff else float(v)
 
 c = cx.Chromatix(sys.argv[1])
 out = {}
@@ -137,18 +133,22 @@ for (es, eb) in aec_els:
                 for (us, ub) in aels:
                     alo, ahi = c.slots(us)[ub] & 0xffffffff, c.slots(us)[ub + 1] & 0xffffffff
                     tabs = [packed(c, us, ub + 2 + 111 * k, 221) for k in range(4)]
-                    lsc.append({'aec_trigger': t, 'cct': (lo, hi), 'awb': (alo, ahi), 'tables': tabs})
+                    lsc.append({'aec_trigger': t, 'cct': (lo, hi), 'awb': (alo, ahi),
+                                'tables': tabs})
 out['lsc'] = lsc
 
 # AWB reference points and AE target: raw slots
 out['refPtV1'] = c.slots(mod(c, 'refPtV1', 5))
 out['metering'] = c.slots(mod(c, 'Metering', 5))[:60]
 
-import json
-json.dump(out, open(sys.argv[2], 'w'))
+with open(sys.argv[2], 'w') as f:
+    json.dump(out, f)
 print('ccm regions', len(ccm), [len(r['ccts']) for r in ccm])
 for r in ccm[:1]:
-    for e in r['ccts']: print(' ', e['cct'], e['ccm'], e['k'])
+    for e in r['ccts']:
+        print(' ', e['cct'], e['ccm'], e['k'])
 print('bls', [(b['aec_trigger'], b['cct0'][2]) for b in bls])
-print('gamma channels', [(g['channel'], round(max(g['table']), 1), [round(x) for x in g['table'][::32]]) for g in gam])
-print('lsc entries', len(lsc), [(e['aec_trigger'], e['cct'], e['awb'], round(max(e['tables'][0]), 3)) for e in lsc[:12]])
+print('gamma channels', [(g['channel'], round(max(g['table']), 1),
+                          [round(x) for x in g['table'][::32]]) for g in gam])
+print('lsc entries', len(lsc), [(e['aec_trigger'], e['cct'], e['awb'],
+                                 round(max(e['tables'][0]), 3)) for e in lsc[:12]])

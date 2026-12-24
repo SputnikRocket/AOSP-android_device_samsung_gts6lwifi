@@ -23,12 +23,16 @@ import math
 import struct
 import sys
 
-f = lambda u: struct.unpack('<f', struct.pack('<I', u & 0xffffffff))[0]
 
 # refPtV1's points (r/g, b/g), in order, and the colour temperatures of those on the
 # daylight locus: High, D75, D65, D50, CW, 4000 K, TL84, A, Horizon, Low
 REFPT_CT = [12000, 7500, 6500, 5000, None, 4000, None, 2850, 2300, 1500]
 REFPT_NAME = ['High', 'D75', 'D65', 'D50', 'CW', '4000K', 'TL84', 'A', 'Horizon', 'Low']
+
+
+def f(u):
+    """The IEEE single in a slot's low half."""
+    return struct.unpack('<f', struct.pack('<I', u & 0xffffffff))[0]
 
 
 def rep_ct(lo, hi):
@@ -185,5 +189,6 @@ def generate(d, sensor, source):
 
 
 if __name__ == '__main__':
-    d = json.load(open(sys.argv[1]))
+    with open(sys.argv[1]) as file:
+        d = json.load(file)
     sys.stdout.write(generate(d, sys.argv[2], sys.argv[3]))
