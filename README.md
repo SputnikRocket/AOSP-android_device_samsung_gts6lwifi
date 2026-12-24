@@ -370,7 +370,7 @@ the round trip is measured on the tablet.
 A display on the USB-C port plays through its own output
 ([`StreamOutDisplayPort.cpp`](audio/StreamOutDisplayPort.cpp)), stereo as
 Android mixes it, to the ADSP's DisplayPort port. Android connects it as its
-line out while the display has audio: the kernel's DisplayPort controller
+HDMI output while the display has audio: the kernel's DisplayPort controller
 reports the display's speakers as a jack, and Android takes wired audio
 from input switches here (`config_useDevInputEventForAudioJack`).
 

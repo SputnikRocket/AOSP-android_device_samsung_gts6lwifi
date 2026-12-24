@@ -88,7 +88,7 @@
 
     <!-- Wired audio from input switches: the DisplayPort controller's jack
          (the kernel's sound card) gives an external display's speakers as
-         a line out, which the audio HAL plays over DisplayPort -->
+         an HDMI output, which the audio HAL plays over DisplayPort -->
     <bool name="config_useDevInputEventForAudioJack">true</bool>
 
     <!-- Colour modes (Settings, Display, Colors): Natural, the stock

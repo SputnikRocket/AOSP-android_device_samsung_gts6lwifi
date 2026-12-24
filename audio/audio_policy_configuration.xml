@@ -33,10 +33,10 @@
              each speaker its own part of it: a direct one, which Android
              picks for a track in one of these layouts, and mixes to stereo
              any other. The two microphones record mono (the main one) or
-             stereo. The tablet has no headphone jack: its line out is an
+             stereo. The tablet has no headphone jack. Its HDMI output is an
              external display's speakers, over DisplayPort on the USB-C
-             port, which Android connects from the DisplayPort controller's
-             jack while the display has audio. Music to the display can be
+             port: Android has one type for both, and connects it from the
+             DisplayPort controller's jack while the display has audio. Music to the display can be
              decoded by the ADSP (compressed offload), which lets the
              processor sleep; music to the speakers is decoded by Android,
              as their tuning runs on the processor. -->
@@ -87,7 +87,7 @@
             <devicePorts>
                 <devicePort tagName="Speaker" type="AUDIO_DEVICE_OUT_SPEAKER" role="sink">
                 </devicePort>
-                <devicePort tagName="Line Out" type="AUDIO_DEVICE_OUT_LINE" role="sink">
+                <devicePort tagName="HDMI Out" type="AUDIO_DEVICE_OUT_HDMI" role="sink">
                     <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
                              samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
                 </devicePort>
@@ -100,7 +100,7 @@
             <routes>
                 <route type="mix" sink="Speaker"
                        sources="primary output,deep buffer output,multichannel output"/>
-                <route type="mix" sink="Line Out"
+                <route type="mix" sink="HDMI Out"
                        sources="display port output,display port compressed offload"/>
                 <route type="mix" sink="primary input" sources="Built-In Mic"/>
             </routes>

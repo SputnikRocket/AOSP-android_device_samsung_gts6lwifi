@@ -18,7 +18,7 @@
  * An external display's speakers, over DisplayPort on the USB-C port. The
  * sound card's third PCM (the ADSP's MultiMedia3 stream) plays them, routed
  * to the ADSP's DisplayPort port, which the DisplayPort controller sends to
- * the display. Android connects them as its line out while the display has
+ * the display. Android connects them as its HDMI output while the display has
  * audio, from the DisplayPort controller's jack (the framework overlay's
  * config_useDevInputEventForAudioJack), and plays them stereo, at its own
  * volume: the display sets the loudness.
