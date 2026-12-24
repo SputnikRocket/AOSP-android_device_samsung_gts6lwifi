@@ -77,6 +77,18 @@ TEST_F(ChargeLimitTest, PluggedInAgainChargesUpToTheLimit) {
     EXPECT_TRUE(limit.update(85, true));
 }
 
+TEST_F(ChargeLimitTest, TellsWhetherItHolds) {
+    ChargeLimit limit(behaviourPath(), settingPath());
+    ASSERT_TRUE(limit.setEnabled(true));
+    EXPECT_FALSE(limit.held());
+    limit.update(85, true);
+    EXPECT_TRUE(limit.held());
+    limit.update(80, true);
+    EXPECT_TRUE(limit.held());
+    limit.update(79, true);
+    EXPECT_FALSE(limit.held());
+}
+
 TEST_F(ChargeLimitTest, TurnedOffLetsTheChargingGo) {
     ChargeLimit limit(behaviourPath(), settingPath());
     ASSERT_TRUE(limit.setEnabled(true));

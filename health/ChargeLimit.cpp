@@ -70,6 +70,12 @@ bool ChargeLimit::update(int level, bool plugged) {
     return held_;
 }
 
+bool ChargeLimit::held() {
+    std::lock_guard<std::mutex> lock(lock_);
+
+    return held_;
+}
+
 // The setting, off unless the file says otherwise; false until /data is
 // there
 bool ChargeLimit::loadLocked() {

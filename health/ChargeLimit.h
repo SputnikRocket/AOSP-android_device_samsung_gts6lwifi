@@ -47,6 +47,8 @@ class ChargeLimit {
     // the tablet; holds the charging off, or lets it go, and returns
     // whether it is held off for the limit. Thread-safe.
     bool update(int level, bool plugged);
+    // Whether the last update held it off. Thread-safe.
+    bool held();
 
   private:
     bool loadLocked();

@@ -162,9 +162,13 @@ class Health : public ::aidl::android::hardware::health::Health {
         // battery's age, the gauge doesn't reach 100 %
         if (plugged && ChargerDone()) info->batteryStatus = BatteryStatus::FULL;
 
+        // Held off at the charge limit, the battery runs down slowly, which the
+        // kernel calls charging: the counts have to see it fall
+        const bool held = limit_ && limit_->held();
+
         if (cycles_) {
-            const bool charging = info->batteryStatus == BatteryStatus::CHARGING ||
-                                  info->batteryStatus == BatteryStatus::FULL;
+            const bool charging = !held && (info->batteryStatus == BatteryStatus::CHARGING ||
+                                            info->batteryStatus == BatteryStatus::FULL);
             info->batteryCycleCount = cycles_->update(gauge_level, charging) + stock_cycles_;
             if (age_) {
                 const size_t step = age_->update(info->batteryCycleCount);
@@ -174,7 +178,7 @@ class Health : public ::aidl::android::hardware::health::Health {
 
         if (capacity_) {
             capacity_->update(gauge_level, info->batteryCurrentMicroamps,
-                              info->batteryStatus == BatteryStatus::CHARGING,
+                              !held && info->batteryStatus == BatteryStatus::CHARGING,
                               info->batteryFullChargeDesignCapacityUah, BoottimeNs());
             if (const int full = capacity_->fullChargeUah(); full > 0) {
                 info->batteryFullChargeUah = full;
@@ -182,10 +186,10 @@ class Health : public ::aidl::android::hardware::health::Health {
         }
 
         if (limit_) {
-            const bool held = limit_->update(info->batteryLevel, plugged);
+            const bool holding = limit_->update(info->batteryLevel, plugged);
             info->chargingPolicy = limit_->enabled() ? BatteryChargingPolicy::LONG_LIFE
                                                      : BatteryChargingPolicy::DEFAULT;
-            if (held) {
+            if (holding) {
                 info->chargingState = BatteryChargingState::LONG_LIFE;
                 info->batteryStatus = BatteryStatus::NOT_CHARGING;
             }
