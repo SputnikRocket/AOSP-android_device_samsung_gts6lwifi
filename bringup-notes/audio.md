@@ -4,11 +4,12 @@ The AIDL audio HAL with this device's primary module: the four speakers with
 stereo that follows the rotation, stock's Sound Booster tuning (reimplemented
 from its decoded values), the amplifiers' calibration and protection settings,
 and the two microphones; a fast output for low-latency tracks beside a deep
-buffer one for music, and a display's speakers over DisplayPort, with music to
+buffer one for music, and one for 4.0 to 7.1.4 unmixed, on the four corners of
+the screen (to be tested); and a display's speakers over DisplayPort, with music to
 them decoded by the ADSP (compressed offload, untested). Bluetooth and USB
 headphones play through AOSP's modules, without the speakers' tuning. A
 surround sound of the HAL's own, which Settings turns on, for media on the
-speakers and for Bluetooth, in place of stock's Dolby Atmos: written from
+speakers, with a channel for each, and for Bluetooth, in place of stock's Dolby Atmos: written from
 published methods, with a structure like that of Dolby's library, of which it
 has no code or tables (to be tested; nobody has listened to it yet).
 
@@ -333,3 +334,13 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-23 `2359089` **settings: Surround sound, in Settings' sound page**
   A switch, and Auto, Movie, Music and Voice.
+
+- 2026-12-24 `f4199c2` **audio: Four channels for the four speakers, and for the surround sound**
+  All sound for the speakers goes through the four corners of the screen, which
+  the rotation puts on the speakers. The surround sound makes a channel for
+  each, from stereo as well: voices from all four, the sides mostly at the top,
+  the ambience mostly at the bottom.
+
+- 2026-12-24 `8432268` **audio: An output for 4.0 to 7.1.4 on the speakers**
+  Android mixed a film's 5.1 to stereo. It now gives it to the HAL as it is, for
+  one app at a time.

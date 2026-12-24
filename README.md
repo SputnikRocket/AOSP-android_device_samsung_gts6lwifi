@@ -27,7 +27,7 @@ and the kernel tree has its own.
 | Touchscreen | Works, double tap to wake included, and stock's game mode (faster reports) while a game is in front. After most boots it sensed nothing until the screen had been off and on: the kernel now sends the panel's setting for it again once the panel is on, and it has worked after each boot since | [touchscreen](bringup-notes/touchscreen.md) |
 | Wi-Fi (WCN3998) | Station (Passpoint included), hotspot (2.4 and 5 GHz, WPA3) and Wi-Fi Direct, through wpa_supplicant and hostapd over nl80211, with AOSP's Wi-Fi HAL and this device's library for it, which also keeps the tablet connected while it sleeps (wake on WLAN: for its own traffic, a disconnection or a magic packet). See [Known issues](#known-issues) | [Wi-Fi](bringup-notes/wifi.md) |
 | Bluetooth (WCN3998) | Works, A2DP included: the default Bluetooth HAL over the kernel's HCI user channel | [Bluetooth](bringup-notes/bluetooth.md) |
-| Speakers (four CS35L41) | Stereo on all four, following the screen's rotation, with stock's speaker protection, calibration, volume steps and Sound Booster tuning, on a fast output for low-latency apps and a deep buffer one for media (see [Audio](#audio)). Compressed offload is for a display's speakers only: on the tablet's, it would skip their routing and tuning. A surround sound of the HAL's own, for media on the speakers and for Bluetooth, turned on in Settings (to be tested) | [audio](bringup-notes/audio.md) |
+| Speakers (four CS35L41) | Stereo on all four, following the screen's rotation, with stock's speaker protection, calibration, volume steps and Sound Booster tuning, on a fast output for low-latency apps and a deep buffer one for media (see [Audio](#audio)). Sound with more channels (4.0 to 7.1.4) plays unmixed, each speaker its own part of it (to be tested). Compressed offload is for a display's speakers only: on the tablet's, it would skip their routing and tuning. A surround sound of the HAL's own, for media, on the four speakers with a channel each and for Bluetooth, turned on in Settings (to be tested) | [audio](bringup-notes/audio.md) |
 | Microphones (CS48L33) | Work: the main microphone for mono, both for stereo, with stock's routing, filter and gains | [audio](bringup-notes/audio.md) |
 | Video codecs (Venus) | The hardware decoders (H.264, HEVC, VP8, VP9) and encoders (H.264, VP8), through v4l2_codec2, with stock's limits, ahead of the software ones; the encoders' input buffers can be read by the CPU, which converts screen recordings' RGB. H.264, HEVC, VP8 and VP9 play, with seeking, and screen recording works. The first video after a restart may stay black in Gallery until it is opened again | [video codecs](bringup-notes/video-codecs.md) |
 | Cameras | Not yet: stock's ISP tuning is decoded for libcamera's software ISP; no camera HAL yet | [cameras](bringup-notes/cameras.md) |
@@ -327,11 +327,11 @@ The rest of the stock vendor partition's `/vendor/firmware` isn't used:
 
 The tablet has four speakers, at the corners of its short edges, each with a
 CS35L41 amplifier on the secondary TDM interface. The kernel's sound card
-has a channel for each. Android plays stereo: this device's primary module
-for AOSP's audio HAL ([`audio`](audio)) maps it onto the four speakers as
-the screen is turned, the two on the left of the screen playing the left
-channel. Android reports the screen's rotation to the HAL
-(`ro.audio.monitorRotation`).
+has a channel for each. This device's primary module for AOSP's audio HAL
+([`audio`](audio)) puts all sound on the four corners of the screen first, and
+then each corner on the speaker that is there as the screen is turned, by the
+rotation that Android reports to the HAL (`ro.audio.monitorRotation`). With
+stereo, the two corners on the left play the left channel.
 
 The HAL is AOSP's service (`hardware/interfaces/audio/aidl/default`) with
 that module in place of AOSP's primary one, installed in `/vendor`: it runs
@@ -340,15 +340,29 @@ effects. The Bluetooth module is AOSP's but for the surround sound (below);
 the USB and remote submix modules are AOSP's. Bluetooth and USB headphones
 play without the speakers' tuning.
 
-The speakers have two outputs, each one of the ADSP's streams, which it mixes
+Sound with more channels, such as a film's 5.1, plays without being mixed to
+stereo first, on an output for one app at a time: Android gives it 4.0 to
+7.1.4 at 48 kHz as the app has it, and mixes anything else to stereo as
+before. The front channels play at the top of the screen, and the surround
+channels at the bottom, which is nearer with the tablet on a table. The centre
+plays from all four corners, so that voices come from the middle of the
+screen, and the lows of each side from both of its corners, as one of these
+speakers alone has little of them ([`ChannelBed.cpp`](audio/ChannelBed.cpp),
+`atest gts6lwifi_channel_bed_test`). AudioFlinger doesn't mix there, so the HAL
+applies the volume. Apps' equalizers don't reach this output. An app has to
+decode the sound to that many channels: Android here has no decoders for
+Dolby's and DTS's formats.
+
+The speakers have three outputs, each one of the ADSP's streams, which it mixes
 into the speakers' TDM port ([`SoundCard.h`](audio/SoundCard.h)): the
 primary output, with three 10 ms periods, the shortest the ADSP takes, where
 AudioFlinger's fast mixer plays the tracks apps ask low latency for (about
 46 ms with the tuning's lookahead, before the ADSP's share), and a deep buffer
 output for music, with two 20 ms periods, which wakes the processor 50 times a
 second rather than 100 (the audio policy puts music there with
-`audio.deep_buffer.media`). The microphones are recorded in 20 ms periods too. AudioFlinger mixes (and reads)
-a period at a time. Android's low-latency audio feature isn't declared until
+`audio.deep_buffer.media`). The one for more channels has the same periods.
+The microphones are recorded in 20 ms periods too. AudioFlinger mixes (and
+reads) a period at a time. Android's low-latency audio feature isn't declared until
 the round trip is measured on the tablet.
 
 A display on the USB-C port plays through its own output
@@ -375,7 +389,7 @@ rear, left and right; turned to the landscape screen, FL is at the bottom
 right, FR the top right, RL the bottom left and RR the top left, as the
 calibration files' suffixes say
 ([`SpeakerRouting.cpp`](audio/SpeakerRouting.cpp)). `atest
-gts6lwifi_speaker_routing_test` checks the routing for each rotation.
+gts6lwifi_speaker_routing_test` checks the corners for each rotation.
 
 The amplifiers' DSPs run Cirrus's speaker protection, as on stock: from a
 model of each speaker, it limits how hot the speaker gets and how far its
@@ -396,8 +410,8 @@ paths: 0 dB of digital volume (`Digital PCM Volume` 817), a 0.5 ms ramp on
 volume changes (`PCM Soft Ramp`), and the brownout protection (`VPBR`
 controls), which turns their volume down while their supply is below
 2.687 V. The ADSP's routes from Android's streams to the speakers' TDM port
-are the HAL's too (`SEC_TDM_RX_0 Audio Mixer MultiMedia1`, and `MultiMedia4`
-for the deep buffer), set before each stream.
+are the HAL's too (`SEC_TDM_RX_0 Audio Mixer MultiMedia1`, `MultiMedia4` for
+the deep buffer, and `MultiMedia6` for more channels), set before each stream.
 
 Media on the speakers has stock's volume steps
 ([`audio_policy_volumes.xml`](audio/audio_policy_volumes.xml)), from
@@ -460,12 +474,18 @@ own for media on the speakers and for Bluetooth headphones and speakers
 blocks, in about 20 bands, it
 
 * takes the stereo apart: what both channels share, and of that what is in the
-  middle, where voices are; and the ambience, which is the rest;
+  middle, where voices are; and the ambience, which is the rest. Of sound with
+  more channels, the centre is in the middle, and the surround channels go
+  where the ambience does;
 * places the sides further out and the ambience beside and behind the listener,
   by a model of what a head does to sound from there. For the tablet's
   speakers, some 14 degrees off the middle, it takes off what the head does to
   their own sound (9 degrees with the tablet upright); the lowest frequencies
   and the sum of the channels stay as they are;
+* gives the tablet's speakers a channel each, from stereo as well: the middle
+  comes from all four corners of the screen, the sides mostly from the top, and
+  the ambience mostly from the bottom, a little later. They go through the
+  rotation like all sound. Bluetooth gets two channels;
 * lifts voices in the middle, while there are any;
 * moves the loudness part of the way to -16 LUFS, and the spectrum a little
   towards a recording's typical one, over seconds. The volume that Android has
@@ -476,7 +496,8 @@ Auto goes by what the app says it plays (a movie, music, speech), and by a
 detector for speech; Movie, Music and Voice are fixed. It delays the sound by
 16 ms, which the latency and position the HAL reports include. So the
 primary output, with games and touch sounds on the speakers, goes without.
-It takes about 37 million instructions per second of sound, counted on a PC.
+It takes about 45 million instructions per second of sound for Bluetooth, 65
+million for the speakers and 100 million from 5.1, counted on a PC.
 `atest gts6lwifi_surround_sound_test` checks it. The settings are
 `persist.sys.gts6lwifi.surround` (1 or 0) and `.surround_mode` (`auto`,
 `movie`, `music`, `voice`), which take effect at once.
