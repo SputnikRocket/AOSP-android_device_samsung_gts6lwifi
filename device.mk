@@ -42,6 +42,9 @@ $(call inherit-product, frameworks/native/build/phone-xhdpi-6144-dalvik-heap.mk)
 PRODUCT_SHIPPING_API_LEVEL := 28
 TARGET_USES_SUPER ?= true
 PRODUCT_USE_DYNAMIC_PARTITIONS := $(TARGET_USES_SUPER)
+# AOSP's super.img is for a super whose table is on a partition named super.
+# Android.mk makes this tablet's.
+PRODUCT_BUILD_SUPER_PARTITION := false
 # Size system.img and vendor.img to their contents
 PRODUCT_USE_DYNAMIC_PARTITION_SIZE := true
 PRODUCT_OTA_ENFORCE_VINTF_KERNEL_REQUIREMENTS := false

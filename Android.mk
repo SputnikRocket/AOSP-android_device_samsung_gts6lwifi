@@ -42,9 +42,9 @@ $(GTS6LWIFI_FIRMWARE_MOUNT_POINT):
 
 # super_system.img: the table of the logical partitions, system.img and
 # vendor.img, to write to the stock system partition (see BoardConfig.mk).
-# AOSP's own super.img is one file, for a super that is one partition.
-# gts6lwifi-super-nodeps makes it of the system.img and vendor.img that are
-# there, a GSI for example.
+# AOSP's own super.img needs a stock partition named super: device.mk turns it
+# off. gts6lwifi-super-nodeps makes super_system.img of the system.img and
+# vendor.img that are there, a GSI for example.
 ifeq ($(TARGET_USES_SUPER),true)
 
 GTS6LWIFI_SUPER_IMAGE := $(PRODUCT_OUT)/super_system.img
@@ -54,11 +54,16 @@ GTS6LWIFI_TRIM_SUPER := $(LOCAL_PATH)/trim-super.sh
 GTS6LWIFI_LPDUMP := $(HOST_OUT_EXECUTABLES)/lpdump$(HOST_EXECUTABLE_SUFFIX)
 GTS6LWIFI_SUPER_TOOLS := $(LPMAKE) $(BUILD_SUPER_IMAGE) $(GTS6LWIFI_LPDUMP)
 
-# lpmake writes into the directory, but doesn't make it
+# As AOSP's build-superimage-target, but for the files' names. lpmake writes
+# into the directory, but doesn't make it.
 define gts6lwifi-build-super
-  rm -rf $(GTS6LWIFI_SUPER_DIR)/images
+  rm -rf $(GTS6LWIFI_SUPER_DIR)/images $(GTS6LWIFI_SUPER_DIR)/misc_info.txt
   mkdir -p $(GTS6LWIFI_SUPER_DIR)/images
-  $(call build-superimage-target,$(GTS6LWIFI_SUPER_DIR)/images,$(GTS6LWIFI_SUPER_DIR)/misc_info.txt)
+  $(call dump-super-image-info,$(GTS6LWIFI_SUPER_DIR)/misc_info.txt)
+  $(foreach p,$(BOARD_SUPER_PARTITION_PARTITION_LIST), \
+    echo "$(p)_image=$(PRODUCT_OUT)/$(p).img" >> $(GTS6LWIFI_SUPER_DIR)/misc_info.txt;)
+  PATH=$(dir $(LPMAKE)):$$PATH \
+    $(BUILD_SUPER_IMAGE) -v $(GTS6LWIFI_SUPER_DIR)/misc_info.txt $(GTS6LWIFI_SUPER_DIR)/images
   $(GTS6LWIFI_TRIM_SUPER) $(GTS6LWIFI_LPDUMP) $(GTS6LWIFI_SUPER_DIR)/images $(GTS6LWIFI_SUPER_IMAGE) $(GTS6LWIFI_SUPER_PARTS)
 endef
 

@@ -638,8 +638,8 @@ the build when the names aren't those in the fstab. When there are slots,
 `m` makes `super_system.img` ([`Android.mk`](Android.mk)): what AOSP's
 `lpmake` writes for the stock `system` partition, cut off after the last
 logical partition ([`trim-super.sh`](trim-super.sh)). The stock `vendor`
-partition's part is empty, and isn't written. AOSP's own `super.img` target
-is for a `super` that is one partition, and does not work here.
+partition's part is empty, and isn't written. AOSP's own `super.img` needs a
+partition named `super`, so [`device.mk`](device.mk) turns it off.
 
 `export TARGET_USES_SUPER=false` before `m` builds for the stock layout
 instead. Write that build's `system.img` and `vendor.img` to the partitions
