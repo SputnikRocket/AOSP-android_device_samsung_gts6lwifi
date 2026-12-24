@@ -35,6 +35,9 @@ on boot
     write /config/usb_gadget/g1/strings/0x409/product "SM-T860"
     mkdir /config/usb_gadget/g1/functions/midi.gs5
     mkdir /config/usb_gadget/g1/functions/ncm.gs6
+    # A name of its own for the tablet's end: Android's Ethernet service takes
+    # an interface named usb0 for a wired network
+    write /config/usb_gadget/g1/functions/ncm.gs6/ifname "ncm%d"
     # For Windows to pick its NCM driver
     write /config/usb_gadget/g1/functions/ncm.gs6/os_desc/interface.ncm/compatible_id "WINNCM"
     mkdir /config/usb_gadget/g1/functions/ffs.adb

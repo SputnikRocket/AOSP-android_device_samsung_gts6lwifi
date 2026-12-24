@@ -18,4 +18,9 @@
     <!-- USB tethering over NCM (1) instead of RNDIS (0, the default), which
          the kernel leaves out, as Google's kernel configuration does -->
     <integer translatable="false" name="config_tether_usb_functions">1</integer>
+
+    <!-- The interface's name (init.gts6lwifi.usb.rc) -->
+    <string-array translatable="false" name="config_tether_ncm_regexs">
+        <item>"ncm\\d"</item>
+    </string-array>
 </resources>
