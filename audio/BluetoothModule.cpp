@@ -73,7 +73,10 @@ class SurroundPort final : public BluetoothAudioPortAidlOut {
         mSurround.reset();
         if (loaded && mA2dp && config.bitsPerSample == 16 &&
             config.channelMode == ChannelMode::STEREO && config.sampleRateHz > 0) {
-            mSampleRate = config.sampleRateHz;
+            // The stream's own rate, once there is one: the port resamples
+            // what it is given to the session's
+            mSampleRate = mStreamSampleRate != 0 ? static_cast<int32_t>(mStreamSampleRate)
+                                                 : config.sampleRateHz;
             mSurround = std::make_unique<SurroundSound>(static_cast<float>(mSampleRate));
             mSurround->setOutput(mOutput);
             mControl.apply(*mSurround);
@@ -132,7 +135,8 @@ class SurroundPort final : public BluetoothAudioPortAidlOut {
 }  // namespace
 
 BluetoothModule::BluetoothModule(std::unique_ptr<Configuration>&& config)
-    : ModuleBluetoothBase(std::move(config)) {
+    // This device's audio policy has no SCO ports for the HAL to manage
+    : ModuleBluetoothBase(std::move(config), false /*isScoManagedByAudio*/) {
     const binder_status_t status = createIBluetoothAudioProviderFactory();
     if (status != STATUS_OK) {
         LOG(ERROR) << __func__ << ": cannot create the Bluetooth audio provider: " << status;
