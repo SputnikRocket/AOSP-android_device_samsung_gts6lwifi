@@ -176,12 +176,6 @@ PRODUCT_COPY_FILES += \
 PRODUCT_VENDOR_PROPERTIES += \
     vendor.hwc.drm.device=/dev/dri/card1
 
-# drm_hwcomposer starts before /data is there, long before there is anything
-# to show: leave the kernel's console on the panel until then, rather than
-# turn the panel off
-PRODUCT_VENDOR_PROPERTIES += \
-    vendor.hwc.drm.skip_internal_display_reset=1
-
 # 2560x1600 on 10.5": 287 dpi
 PRODUCT_VENDOR_PROPERTIES += \
     ro.sf.lcd_density=320
