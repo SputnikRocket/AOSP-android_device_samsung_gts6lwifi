@@ -1,9 +1,9 @@
 # USB-C and DisplayPort
 
 AOSP's AIDL USB HAL, with the USB host feature and the sysfs ownership and
-labels it needs. A display's speakers over DisplayPort are an HDMI device.
-USB headphones and DACs play through AOSP's USB audio module. USB tethering
-uses NCM, and works with a PC. Data role swaps need a USB PD partner, so with a PC
+labels it needs. A display's speakers over DisplayPort are an HDMI device. USB
+headphones and DACs play through AOSP's USB audio module. USB tethering uses
+NCM, and works with a PC. Data role swaps need a USB PD partner, so with a PC
 they can't happen, as on stock.
 
 See also: the kernel tree's bringup-notes/usb-c-and-displayport.md, for the other tree's side, where it has one.
@@ -21,8 +21,8 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   firmware: the SQE microcode from the Linaro package, the GMU firmware from
   linux-firmware (with its license), and the device-signed zap shader and
   remote processor firmware from the stock firmware partition, linked into
-  /vendor/firmware; The stock, non-dynamic partition layout: erofs system
-  (with system_ext and product) and vendor, ...
+  /vendor/firmware; the stock, non-dynamic partition layout: erofs system
+  (with system_ext and product) and vendor, and f2fs /data.
 
 - 2026-11-25 `1ca05a0` **Trust build-time adb keys, and note Samsung's boot image trailer**
   A userdebug build asks on the screen whether to trust a computer for adb,

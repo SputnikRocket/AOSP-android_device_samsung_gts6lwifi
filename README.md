@@ -22,7 +22,7 @@ and the kernel tree has its own.
 | --- | --- | --- |
 | Storage (UFS, microSD) | Works. `/data` is encrypted by the UFS controller's inline crypto engine (ICE), as on stock; the microSD card, adoptable, is encrypted in software as it has none (AES-256-XTS and AES-256-CTS, v2 policies). `/data` needs the features Android formats it with (project quotas, extended attributes, case folding, compression): see [Installing](#installing) | [storage](bringup-notes/storage.md) |
 | USB (adb, MTP) and USB-C | Device and host (OTG, USB DACs), USB 3, fast charging (see Battery), DisplayPort out with the plug both ways, and the display's speakers, through AOSP's USB HAL over the kernel's Type-C port. USB headphones and DACs play through AOSP's USB audio module. USB tethering is over NCM, as the kernel has no RNDIS. A display on USB-C mirrors the tablet, or is a desktop of its own (Settings, Connected devices, External display). Role swaps need a USB PD partner: with a PC, "USB controlled by" can't switch, as on stock | [USB-C and DisplayPort](bringup-notes/usb-c-and-displayport.md) |
-| Display (AMSA05RB06) | Works, through drm_hwcomposer, which also sets the brightness. Up to 60 frames per second, or 30 when the tablet is critically hot (45 degrees at the skin). Brightness is stock's: Samsung's 256 levels, stock's nits, default, thermal limits and automatic brightness curve, and the high brightness mode in bright light, up to 500 nits, or at full brightness with Settings, Display, Sunlight boost. Colour modes (Settings, Display, Colors): Natural and Boosted (sRGB) and Saturated (the panel's native gamut, stock's Vivid). Wide-gamut content shows in sRGB, and HDR video tone-mapped: drm_hwcomposer reports no other colour modes | [display](bringup-notes/display.md) |
+| Display (AMSA05RB06) | Works, through drm_hwcomposer, which also sets the brightness. Up to 60 frames per second, or 30 when the tablet is critically hot (45 degrees at the skin). Apps open full screen, and can go into windows from the handle at their top or from Recents. Brightness is stock's: Samsung's 256 levels, stock's nits, default, thermal limits and automatic brightness curve, and the high brightness mode in bright light, up to 500 nits, or at full brightness with Settings, Display, Sunlight boost. Colour modes (Settings, Display, Colors): Natural and Boosted (sRGB) and Saturated (the panel's native gamut, stock's Vivid). Wide-gamut content shows in sRGB, and HDR video tone-mapped: drm_hwcomposer reports no other colour modes | [display](bringup-notes/display.md) |
 | GPU (Adreno 640) | Works: upstream Mesa's main branch, built with the tree | [GPU](bringup-notes/gpu.md) |
 | Touchscreen | Works, double tap to wake included, and stock's game mode (faster reports) while a game is in front. After most boots it sensed nothing until the screen had been off and on: the kernel now sends the panel's setting for it again once the panel is on, and it has worked after each boot since | [touchscreen](bringup-notes/touchscreen.md) |
 | Wi-Fi (WCN3998) | Station (Passpoint included), hotspot (2.4 and 5 GHz, WPA3) and Wi-Fi Direct, through wpa_supplicant and hostapd over nl80211, with AOSP's Wi-Fi HAL and this device's library for it, which also keeps the tablet connected while it sleeps (wake on WLAN: for its own traffic, a disconnection or a magic packet). See [Known issues](#known-issues) | [Wi-Fi](bringup-notes/wifi.md) |
@@ -348,24 +348,24 @@ channels at the bottom, which is nearer with the tablet on a table. The centre
 plays from all four corners, so that voices come from the middle of the
 screen, and the lows of each side from both of its corners, as one of these
 speakers alone has little of them ([`ChannelBed.cpp`](audio/ChannelBed.cpp),
-`atest gts6lwifi_channel_bed_test`). AudioFlinger doesn't mix there, so the HAL
-applies the volume. It goes through the rotation and the speakers' tuning like
-all sound. The surround sound (below) leaves it alone, as it has its surround
-already, unless a switch of its own in Settings is on. Apps' equalizers don't reach this output. An app has
-to decode the sound to that many channels: Android here has no decoders for
-Dolby's and DTS's formats.
+`atest gts6lwifi_channel_bed_test`). AudioFlinger doesn't mix there, so the
+HAL applies the volume. It goes through the rotation and the speakers' tuning
+like all sound. The surround sound (below) leaves it alone, as it has its
+surround already, unless a switch of its own in Settings is on. Apps'
+equalizers don't reach this output. An app has to decode the sound to that
+many channels: Android here has no decoders for Dolby's and DTS's formats.
 
-The speakers have three outputs, each one of the ADSP's streams, which it mixes
-into the speakers' TDM port ([`SoundCard.h`](audio/SoundCard.h)): the
+The speakers have three outputs, each one of the ADSP's streams, which it
+mixes into the speakers' TDM port ([`SoundCard.h`](audio/SoundCard.h)): the
 primary output, with three 10 ms periods, the shortest the ADSP takes, where
-AudioFlinger's fast mixer plays the tracks apps ask low latency for (about
-46 ms with the tuning's lookahead, before the ADSP's share), and a deep buffer
+AudioFlinger's fast mixer plays the tracks apps ask low latency for (about 46
+ms with the tuning's lookahead, before the ADSP's share), and a deep buffer
 output for music, with two 20 ms periods, which wakes the processor 50 times a
 second rather than 100 (the audio policy puts music there with
 `audio.deep_buffer.media`). The one for more channels has the same periods.
 The microphones are recorded in 20 ms periods too. AudioFlinger mixes (and
-reads) a period at a time. Android's low-latency audio feature isn't declared until
-the round trip is measured on the tablet.
+reads) a period at a time. Android's low-latency audio feature isn't declared
+until the round trip is measured on the tablet.
 
 A display on the USB-C port plays through its own output
 ([`StreamOutDisplayPort.cpp`](audio/StreamOutDisplayPort.cpp)), stereo as
@@ -678,8 +678,9 @@ depended on, and the AIDL HALs that replace them here.
 * **Untested on the tablet** so far: fast charging, the charge limit, the
   ageing compensation, heat throttling of the charging, wake on WLAN,
   sensor batching and direct channels, Lift to wake, the display's
-  speakers, music decoded by the ADSP for them, and USB headphones. The fast audio output (touch sounds, notifications, games) was
-  silent: fixed, to be tested.
+  speakers, music decoded by the ADSP for them, and USB headphones. The fast
+  audio output (touch sounds, notifications, games) was silent: fixed, to be
+  tested.
 * **Bluetooth** can't wake the tablet from suspend.
 * No cameras, S Pen, fingerprint sensor or GNSS yet.
 

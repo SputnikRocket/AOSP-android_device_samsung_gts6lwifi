@@ -152,3 +152,12 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   wake. How the sensor core's gesture behaves on this tablet is untried, so it
   starts off, from a vendor overlay of SettingsProvider's defaults, until the
   user turns it on.
+
+- 2026-12-24 `9ce019b` **README: Format the sources as AOSP does**
+  The lines that had grown past 100 columns, and some alignment. Only white
+  space changes.
+
+- 2026-12-24 `0f2ed49` **sensors: Close direct channels on a restart, and keep the step count**
+  After a restart of Android's framework, direct channels stayed open, and
+  kept their sensors running. And the step counter's total went back when the
+  SLPI had restarted.

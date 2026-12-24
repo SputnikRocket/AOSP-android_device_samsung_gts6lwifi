@@ -27,3 +27,13 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   v4l2_codec2 only looks for its devices among /dev/video0 to 9, so no
   hardware codec was listed and every video played on the software decoders.
   The kernel now builds the camera subsystem as a module: load it after Venus.
+
+- 2026-12-21 `c5fb33a` **camera: Upstream libcamera, with its software ISP, and its cam tool**
+  AOSP's libcamera is ChromeOS's, without the software ISP. Build upstream's
+  v0.8.0 from a checkout of its own, with the simple pipeline, the software
+  ISP on the CPU, stock's decoded tuning, and helpers for the three sensors
+  (camera/libcamera). There is no camera HAL yet.
+
+- 2026-12-24 `2a1f160` **camera: Tidy the scripts that decode stock's tuning**
+  Unused functions are gone. The tuning files they make are the same, byte for
+  byte.

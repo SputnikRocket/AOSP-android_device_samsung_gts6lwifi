@@ -92,3 +92,7 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   The decoders tell the picture buffers apart by the pool's allocator, and
   didn't know the one that AIDL services get a surface's buffers from: playback
   stopped at the first. The service wraps the pool, without a patch to AOSP.
+
+- 2026-12-24 `9ce019b` **README: Format the sources as AOSP does**
+  The lines that had grown past 100 columns, and some alignment. Only white
+  space changes.

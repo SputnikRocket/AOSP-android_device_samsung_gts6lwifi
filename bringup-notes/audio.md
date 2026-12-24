@@ -5,13 +5,14 @@ stereo that follows the rotation, stock's Sound Booster tuning (reimplemented
 from its decoded values), the amplifiers' calibration and protection settings,
 and the two microphones; a fast output for low-latency tracks beside a deep
 buffer one for music, and one for 4.0 to 7.1.4 unmixed, on the four corners of
-the screen; and a display's speakers over DisplayPort, with music to
-them decoded by the ADSP (compressed offload; both to be tested). Bluetooth and USB
+the screen; and a display's speakers over DisplayPort, with music to them
+decoded by the ADSP (compressed offload; both to be tested). Bluetooth and USB
 headphones play through AOSP's modules, without the speakers' tuning. A
 surround sound of the HAL's own, which Settings turns on, for media on the
-speakers, with a channel for each, and for Bluetooth, in place of stock's Dolby
-Atmos: written from published methods, with a structure like that of Dolby's
-library, of which it has no code or tables. A switch of its own has it take sound with 4 or more channels too.
+speakers, with a channel for each, and for Bluetooth, in place of stock's
+Dolby Atmos: written from published methods, with a structure like that of
+Dolby's library, of which it has no code or tables. A switch of its own has it
+take sound with 4 or more channels too.
 
 See also: the kernel tree's bringup-notes/audio.md, for the other tree's side, where it has one.
 
@@ -187,10 +188,11 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   of stock's engine (lib_SoundBooster_ver_Quad_1000.so, its "Music" mode) and
   of the tuning it is given for this tablet: each speaker's equalizer: eight
   peaking filters (Zolzer's, Q the centre over the bandwidth), different for
-  each speaker;; a Butterworth high-pass filter at 75 Hz, 4th order, before
-  the bands and again after them;; a slow boost of quiet passages: the peak
-  over the last second, smoothed, on a curve that lifts levels under -15 dB by
-  up to 3 dB;; twelve bands' ...
+  each speaker; a Butterworth high-pass filter at 75 Hz, 4th order, before the
+  bands and again after them; a slow boost of quiet passages: the peak over
+  the last second, smoothed, on a curve that lifts levels under -15 dB by up
+  to 3 dB; twelve bands' dynamics; a full-band compressor; a peak limiter; and
+  the volume step's gain.
 
 - 2026-12-13 `b40eaf4` **audio: Tune the speakers for the volume**
   Apply the speakers' tuning to their stream, after the routing, so that each
@@ -316,6 +318,9 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   headphones and DACs as it connects them, as it does to Bluetooth ones,
   without the speakers' tuning.
 
+- 2026-12-21 `3915b0b` **audio: Name the offload stream's device helpers apart from close()**
+  The HAL didn't build: the stream's own close() hid the one of the interface.
+
 - 2026-12-22 `68365ef` **audio: 10 ms periods for the primary output**
   The primary output (touch sounds, notifications, games) was silent: the
   kernel only gives the ADSP's streams periods in steps of 10 ms, and the 5 ms
@@ -367,3 +372,13 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-24 `d293f63` **audio: Fit the Bluetooth module to Android 17 QPR2's**
   AOSP's base module takes one more argument, and a stream may have another
   rate than the Bluetooth session: the surround sound is made for the stream's.
+
+- 2026-12-24 `106d69f` **audio: Play on after a stream has run empty**
+  A stream that ran empty was stopped, and prepared again with the amplifiers:
+  a click. The new kernel base made that more likely, as it reports the
+  position exactly. Such a stream is now silent until the next write, and
+  plays on.
+
+- 2026-12-24 `9ce019b` **README: Format the sources as AOSP does**
+  The lines that had grown past 100 columns, and some alignment. Only white
+  space changes.

@@ -64,3 +64,11 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   Ran clang-format with the style of AOSP's hardware/interfaces (Google,
   4-space indent, 100 columns, left-aligned pointers), with include order left
   alone. It rewrapped lines in the HALs and tests.
+
+- 2026-12-24 `c1f3a93` **vibrator: Vibrate for longer than 65 seconds**
+  A force feedback effect's length has 16 bits, in milliseconds. Longer ones
+  now play until they are stopped.
+
+- 2026-12-24 `9ce019b` **README: Format the sources as AOSP does**
+  The lines that had grown past 100 columns, and some alignment. Only white
+  space changes.

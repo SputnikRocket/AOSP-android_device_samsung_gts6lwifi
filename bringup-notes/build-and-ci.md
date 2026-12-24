@@ -18,8 +18,8 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   firmware: the SQE microcode from the Linaro package, the GMU firmware from
   linux-firmware (with its license), and the device-signed zap shader and
   remote processor firmware from the stock firmware partition, linked into
-  /vendor/firmware; The stock, non-dynamic partition layout: erofs system
-  (with system_ext and product) and vendor, ...
+  /vendor/firmware; the stock, non-dynamic partition layout: erofs system
+  (with system_ext and product) and vendor, and f2fs /data.
 
 - 2026-11-25 `d7030e9` **Build with the cp2a release configuration**
   On android17-release, trunk_staging builds a development platform

@@ -75,3 +75,7 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   The bootloader reads 511 bytes of the boot image's command line, and logical
   partitions add 34 to it: with a diagnostic build's options, it no longer
   fits. Only this script reads the controller's name.
+
+- 2026-12-24 `3936e15` **boot: Mount debugfs on debuggable builds only**
+  db845c's script mounted it on every build, and let everyone write the
+  kernel's test interface for fences.

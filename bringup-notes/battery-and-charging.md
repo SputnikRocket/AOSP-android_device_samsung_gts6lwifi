@@ -127,3 +127,17 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   The two pages had the framework's old preference list, next to Settings' own
   Material 3 Expressive ones. Build them of SettingsLib's parts, as Settings
   does its own.
+
+- 2026-12-22 `8540aa1` **graphics: Wait for the display before the charging screen**
+  Plugged in while off, the tablet showed the kernel's log and no battery: the
+  charger looks for a display once, as it starts, before the module had
+  loaded.
+
+- 2026-12-24 `2e4acf5` **health: Count the battery's way down while the charge limit holds**
+  While the charge limit holds the charging off, the battery runs down to 80 %
+  and charges again. The kernel calls all of it charging, so neither the cycle
+  count nor the measured capacity took it into account.
+
+- 2026-12-24 `9ce019b` **README: Format the sources as AOSP does**
+  The lines that had grown past 100 columns, and some alignment. Only white
+  space changes.

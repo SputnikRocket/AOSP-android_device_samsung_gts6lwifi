@@ -1,14 +1,15 @@
 # Display
 
 drm_hwcomposer on the kernel's display, with stock's brightness curve over
-Samsung's levels (from the second darkest on, 3 nits: drm_hwcomposer doesn't set
-the darkest, 2 nits), the high brightness mode in bright light and as a manual
-sunlight boost in Settings, Android's colour modes (Natural, Boosted,
+Samsung's levels (from the second darkest on, 3 nits: drm_hwcomposer doesn't
+set the darkest, 2 nits), the high brightness mode in bright light and as a
+manual sunlight boost in Settings, Android's colour modes (Natural, Boosted,
 Saturated) on Samsung's, and the display's own configuration
 (display_port_0.xml). A display over USB-C can be a desktop of its own:
 desktop windowing on external displays, with freeform windows. On the tablet's
-own display, apps open full screen, and can go into windows, too. With a display
-as a desktop, or a keyboard and a touchpad, Android opens them in windows there.
+own display, apps open full screen, and can go into windows, too. With a
+display as a desktop, or a keyboard and a touchpad, Android opens them in
+windows there.
 
 The tablet draws up to 60 frames per second, Android's default, also in Battery
 Saver, where Android's limit is 60, too. When it is critically hot, from 45
@@ -103,6 +104,14 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   A display on the USB-C port played no sound: the audio HAL had no output for
   it, and Android didn't know it was there.
 
+- 2026-12-21 `ea4ac4e` **graphics: Load the MSM display driver as a module**
+  For a kernel that sets the display up itself early in the boot, and has the
+  MSM driver as a module. Taken back below.
+
+- 2026-12-21 `ad72c54` **graphics: The MSM display driver is card1 again**
+  That early setup is gone from the kernel: simpledrm is card0 again until the
+  MSM driver, still a module, replaces it.
+
 - 2026-12-22 `f8f79f1` **settings: Keep the pages clear of the title bar**
   The switches for the sunlight boost and the charge limit were behind it.
 
@@ -114,6 +123,15 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   The two pages had the framework's old preference list, next to Settings' own
   Material 3 Expressive ones. Build them of SettingsLib's parts, as Settings
   does its own.
+
+- 2026-12-22 `8540aa1` **graphics: Wait for the display before the charging screen**
+  Plugged in while off, the tablet showed the kernel's log and no battery: the
+  charger looks for a display once, as it starts, before the module had
+  loaded.
+
+- 2026-12-22 `34345b3` **graphics: The MSM display driver is built in again**
+  As a module it took the display over later in the boot, and no more cleanly.
+  The charging screen finds the display again without waiting.
 
 - 2026-12-23 `c90a10b` **sepolicy: A property type for the user's choices in the settings app**
   Init's read of the sunlight boost's property was denied, and only went
