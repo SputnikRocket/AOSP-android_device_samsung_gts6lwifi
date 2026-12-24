@@ -40,5 +40,5 @@
     <string name="surround_music_summary">A little wider, and closer to the recording</string>
     <string name="surround_voice">Voice</string>
     <string name="surround_voice_summary">For podcasts, audiobooks and talks</string>
-    <string name="surround_details">Surround sound places a video\'s or a song\'s sound around you, and evens out quiet and loud parts. It works with the tablet\'s speakers, and with Bluetooth headphones and speakers. On the tablet\'s speakers, games and system sounds stay as they are, without the short delay it needs.</string>
+    <string name="surround_details">Surround sound places a video\'s or a song\'s sound around you, and evens out quiet and loud parts. It works with the tablet\'s speakers, and with Bluetooth headphones and speakers. On the tablet\'s speakers, games and system sounds stay as they are, without the short delay it needs, and so do videos that come with more channels than stereo.</string>
 </resources>

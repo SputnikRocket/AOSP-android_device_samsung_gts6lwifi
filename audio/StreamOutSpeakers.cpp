@@ -22,10 +22,12 @@
  *
  * Android plays stereo from its mixer, and gives an app's sound with more
  * channels as it is (the multichannel output). Either goes onto the four
- * corners of the screen (ChannelBed.cpp), through the surround sound, for
- * media, if the user turned it on (SurroundSound.cpp), onto the speakers that
- * are at those corners by the screen's rotation (SpeakerRouting.cpp), and
- * through the speakers' tuning for the volume (SpeakerDsp.cpp).
+ * corners of the screen (ChannelBed.cpp), onto the speakers that are at those
+ * corners by the screen's rotation (SpeakerRouting.cpp), and through the
+ * speakers' tuning for the volume (SpeakerDsp.cpp). The surround sound
+ * (SurroundSound.cpp) makes the four corners from stereo media instead, if the
+ * user turned it on. Sound with more channels has its surround already, and
+ * goes without.
  */
 
 #define LOG_TAG "AHAL_StreamOutSpeakers"
@@ -140,9 +142,8 @@ bool StreamOutSpeakers::isSupported() const {
         }
     }
     mTuner = std::make_unique<SpeakerTuner>(static_cast<float>(mSampleRate));
-    if (mPcmConfig.media) {
-        mSurround = std::make_unique<SurroundSound>(static_cast<float>(mSampleRate),
-                                                    mBed.channels());
+    if (mPcmConfig.surround) {
+        mSurround = std::make_unique<SurroundSound>(static_cast<float>(mSampleRate));
     }
     return ::android::OK;
 }
