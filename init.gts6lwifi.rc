@@ -67,12 +67,10 @@ on zygote-start
     mkdir /data/vendor/wifi/wpa 0770 wifi wifi
     mkdir /data/vendor/wifi/wpa/sockets 0770 wifi wifi
 
-on early-boot
+# debugfs, on userdebug and eng builds only
+on early-boot && property:ro.debuggable=1
     mount debugfs debugfs /sys/kernel/debug
     chmod 755 /sys/kernel/debug
-    chown graphics graphics /sys/kernel/debug/sync/sw_sync
-    chmod 777 /sys/kernel/debug/sync/sw_sync
-    chown graphics graphics /sys/kernel/debug/sync/info
 
 on boot
     # Stock's swappiness: unused apps' memory goes to zram sooner, rather
@@ -96,8 +94,6 @@ on property:sys.boot_completed=1
     setprop vendor.powerhal.init 1
     trigger sys-boot-completed-set
 
-# minigbm without UBWC compression, for every graphics buffer, to compare
-# (device.mk). Persistent properties load before the graphics HALs start.
 # The user's colour mode, as the framework hands it to SurfaceFlinger
 # (Natural and Boosted: managed, 0; Saturated: unmanaged, 1; Adaptive:
 # enhanced, 2), as the panel's: the stock calibration's sRGB, or the
@@ -116,6 +112,8 @@ on property:persist.sys.sf.native_mode=2
 on property:persist.sys.gts6lwifi.sunlight_boost=*
     write /sys/bus/mipi-dsi/devices/ae94000.dsi.0/sunlight_boost ${persist.sys.gts6lwifi.sunlight_boost}
 
+# minigbm without UBWC compression, for every graphics buffer, to compare
+# (device.mk). Persistent properties load before the graphics HALs start.
 on property:persist.vendor.gts6lwifi.ubwc=0
     setprop vendor.minigbm.debug nocompression
 
