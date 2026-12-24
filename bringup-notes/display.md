@@ -8,6 +8,14 @@ Saturated) on Samsung's, and the display's own configuration
 desktop windowing on external displays, with freeform windows; the tablet's
 own display stays a tablet.
 
+The panel refreshes at 60.39 Hz. Android has limits of 60 frames per second: by
+default, from a critical skin temperature on, in Battery Saver, and for a window
+that asks for it. SurfaceFlinger keeps to them on this panel by drawing for
+every other refresh. The first two are raised to 61, in the framework's overlay
+and the display's configuration. For the others, which are fixed, the settings
+app sets Android's "match content frame rate" setting to never, once (to be
+tested).
+
 See also: the kernel tree's bringup-notes/display.md, for the other tree's side, where it has one.
 
 ## Changelog
@@ -112,3 +120,10 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-23 `c90a10b` **sepolicy: A property type for the user's choices in the settings app**
   Init's read of the sunlight boost's property was denied, and only went
   through as SELinux is permissive.
+
+- 2026-12-24 `11b85f5` **display: Room for the panel's 60.39 Hz in Android's frame rate limits**
+  Android's limit of 60, by default and when critically hot, would have halved
+  the frame rate.
+
+- 2026-12-24 `1d53d5a` **settings: Keep to the panel's refresh rate**
+  Also in Battery Saver, whose limit is fixed.

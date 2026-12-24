@@ -22,7 +22,7 @@ and the kernel tree has its own.
 | --- | --- | --- |
 | Storage (UFS, microSD) | Works. `/data` is encrypted by the UFS controller's inline crypto engine (ICE), as on stock; the microSD card, adoptable, is encrypted in software as it has none (AES-256-XTS and AES-256-CTS, v2 policies). `/data` needs the features Android formats it with (project quotas, extended attributes, case folding, compression): see [Installing](#installing) | [storage](bringup-notes/storage.md) |
 | USB (adb, MTP) and USB-C | Device and host (OTG, USB DACs), USB 3, fast charging (see Battery), DisplayPort out with the plug both ways, and the display's speakers, through AOSP's USB HAL over the kernel's Type-C port. USB headphones and DACs play through AOSP's USB audio module. USB tethering is over NCM, as the kernel has no RNDIS. A display on USB-C mirrors the tablet, or is a desktop of its own (Settings, Connected devices, External display). Role swaps need a USB PD partner: with a PC, "USB controlled by" can't switch, as on stock | [USB-C and DisplayPort](bringup-notes/usb-c-and-displayport.md) |
-| Display (AMSA05RB06) | Works, through drm_hwcomposer, which also sets the brightness. Brightness is stock's: Samsung's 256 levels, stock's nits, default, thermal limits and automatic brightness curve, and the high brightness mode in bright light, up to 500 nits, or at full brightness with Settings, Display, Sunlight boost. Colour modes (Settings, Display, Colors): Natural and Boosted (sRGB) and Saturated (the panel's native gamut, stock's Vivid). Wide-gamut content shows in sRGB, and HDR video tone-mapped: drm_hwcomposer reports no other colour modes | [display](bringup-notes/display.md) |
+| Display (AMSA05RB06) | Works, through drm_hwcomposer, which also sets the brightness. It refreshes at 60.39 Hz, and Android's limits of 60 frames per second are adapted to that (to be tested). Brightness is stock's: Samsung's 256 levels, stock's nits, default, thermal limits and automatic brightness curve, and the high brightness mode in bright light, up to 500 nits, or at full brightness with Settings, Display, Sunlight boost. Colour modes (Settings, Display, Colors): Natural and Boosted (sRGB) and Saturated (the panel's native gamut, stock's Vivid). Wide-gamut content shows in sRGB, and HDR video tone-mapped: drm_hwcomposer reports no other colour modes | [display](bringup-notes/display.md) |
 | GPU (Adreno 640) | Works: upstream Mesa's main branch, built with the tree | [GPU](bringup-notes/gpu.md) |
 | Touchscreen | Works, double tap to wake included, and stock's game mode (faster reports) while a game is in front. After most boots it sensed nothing until the screen had been off and on: the kernel now sends the panel's setting for it again once the panel is on, and it has worked after each boot since | [touchscreen](bringup-notes/touchscreen.md) |
 | Wi-Fi (WCN3998) | Station (Passpoint included), hotspot (2.4 and 5 GHz, WPA3) and Wi-Fi Direct, through wpa_supplicant and hostapd over nl80211, with AOSP's Wi-Fi HAL and this device's library for it, which also keeps the tablet connected while it sleeps (wake on WLAN: for its own traffic, a disconnection or a magic packet). See [Known issues](#known-issues) | [Wi-Fi](bringup-notes/wifi.md) |
@@ -535,10 +535,13 @@ system image can take the place of `system`:
   `vendor/build.prop`.
 
 One part is on `system_ext`: the tablet's settings app
-([`settings`](settings)), for Settings' Sunlight boost, Surround sound and Protect battery
-switches, which sets a system property and calls the health HAL as a system
-app. Its pages are made of SettingsLib's parts, in Material 3 Expressive as
-Settings' own. Under a GSI it is absent, and both stay off.
+([`settings`](settings)), for Settings' Sunlight boost, Surround sound and
+Protect battery switches, which sets system properties and calls the health HAL
+as a system app. Its pages are made of SettingsLib's parts, in Material 3
+Expressive as Settings' own. At the first boot, it also sets Android's "match
+content frame rate" setting to never, for Battery Saver not to halve the frame
+rate. Under a GSI it is absent, all of them stay off, and Battery Saver draws at
+30 frames per second.
 
 A GSI has not run on the tablet yet. It has to be Android 17 or newer: the
 vendor's SELinux policy is Android 17's (202604), and init stops on a system
