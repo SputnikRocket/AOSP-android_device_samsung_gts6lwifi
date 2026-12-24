@@ -10,7 +10,8 @@ desktop windowing on external displays, with freeform windows; the tablet's
 own display stays a tablet.
 
 The tablet draws up to 60 frames per second, Android's default, also in Battery
-Saver and when it is critically hot: Android's limit is 60 there, too.
+Saver, where Android's limit is 60, too. When it is critically hot, from 45
+degrees at the skin on, the display's configuration limits it to 30.
 
 See also: the kernel tree's bringup-notes/display.md, for the other tree's side, where it has one.
 
@@ -144,3 +145,7 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-24 `f726509` **display: Back to Android's own frame rate limit**
   60 frames per second. It needs a kernel with the panel's mode at 60 Hz again.
+
+- 2026-12-24 `ab501c4` **display: 30 frames per second when critically hot**
+  In the display's configuration. Android's own limit there, 60, is what the panel
+  does anyway.
