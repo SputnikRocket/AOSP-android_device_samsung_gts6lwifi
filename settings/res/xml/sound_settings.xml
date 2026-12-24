@@ -59,6 +59,18 @@
             android:persistent="false" />
     </PreferenceCategory>
 
+    <PreferenceCategory
+        android:key="surround_videos"
+        android:title="@string/surround_videos"
+        android:persistent="false">
+
+        <SwitchPreferenceCompat
+            android:key="surround_multichannel"
+            android:title="@string/surround_multichannel"
+            android:summary="@string/surround_multichannel_summary"
+            android:persistent="false" />
+    </PreferenceCategory>
+
     <com.android.settingslib.widget.FooterPreference
         android:key="surround_footer"
         android:title="@string/surround_details"

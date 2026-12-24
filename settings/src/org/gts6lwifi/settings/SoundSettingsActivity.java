@@ -21,6 +21,7 @@ import android.os.SystemProperties;
 
 import androidx.fragment.app.Fragment;
 import androidx.preference.Preference;
+import androidx.preference.SwitchPreferenceCompat;
 
 import com.android.settingslib.widget.MainSwitchPreference;
 import com.android.settingslib.widget.SelectorWithWidgetPreference;
@@ -30,6 +31,8 @@ import com.android.settingslib.widget.SettingsBasePreferenceFragment;
 public class SoundSettingsActivity extends PageActivity {
     static final String SURROUND_PROPERTY = "persist.sys.gts6lwifi.surround";
     static final String MODE_PROPERTY = "persist.sys.gts6lwifi.surround_mode";
+    /** Whether sound with more channels than stereo gets it as well */
+    static final String MULTICHANNEL_PROPERTY = "persist.sys.gts6lwifi.surround_multichannel";
     /** The modes' names for the HAL, the default first: their preferences' keys, too */
     static final String[] MODES = {"auto", "movie", "music", "voice"};
 
@@ -43,6 +46,7 @@ public class SoundSettingsActivity extends PageActivity {
                     SelectorWithWidgetPreference.OnClickListener {
         private MainSwitchPreference mSurround;
         private Preference mModes;
+        private SwitchPreferenceCompat mMultichannel;
 
         @Override
         public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
@@ -54,6 +58,8 @@ public class SoundSettingsActivity extends PageActivity {
                 SelectorWithWidgetPreference button = findPreference(mode);
                 button.setOnClickListener(this);
             }
+            mMultichannel = findPreference("surround_multichannel");
+            mMultichannel.setOnPreferenceChangeListener(this);
         }
 
         @Override
@@ -61,8 +67,14 @@ public class SoundSettingsActivity extends PageActivity {
             super.onResume();
             boolean on = SystemProperties.getBoolean(SURROUND_PROPERTY, false);
             mSurround.setChecked(on);
-            mModes.setEnabled(on);
+            enableChoices(on);
             showMode(SystemProperties.get(MODE_PROPERTY, MODES[0]));
+            mMultichannel.setChecked(SystemProperties.getBoolean(MULTICHANNEL_PROPERTY, false));
+        }
+
+        private void enableChoices(boolean on) {
+            mModes.setEnabled(on);
+            mMultichannel.setEnabled(on);
         }
 
         private void showMode(String chosen) {
@@ -74,8 +86,13 @@ public class SoundSettingsActivity extends PageActivity {
 
         @Override
         public boolean onPreferenceChange(Preference preference, Object value) {
-            SystemProperties.set(SURROUND_PROPERTY, (Boolean) value ? "1" : "0");
-            mModes.setEnabled((Boolean) value);
+            boolean on = (Boolean) value;
+            if (preference == mMultichannel) {
+                SystemProperties.set(MULTICHANNEL_PROPERTY, on ? "1" : "0");
+            } else {
+                SystemProperties.set(SURROUND_PROPERTY, on ? "1" : "0");
+                enableChoices(on);
+            }
             return true;
         }
 
