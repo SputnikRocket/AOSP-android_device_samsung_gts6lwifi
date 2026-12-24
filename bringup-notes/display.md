@@ -140,3 +140,7 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-24 `7542071` **boot: Leave the console on until Android draws**
   The new drm_hwcomposer starts seconds earlier, and would turn the panel off as
   it does.
+
+- 2026-12-24 `0a7e055` **Revert "boot: Leave the console on until Android draws"**
+  Android's default again: the console until drm_hwcomposer starts, then the boot
+  animation. It needs the kernel's fix for the vblank interrupt.
