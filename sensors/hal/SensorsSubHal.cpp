@@ -601,6 +601,12 @@ void SensorsSubHal::UpdateStreamLocked(Stream* stream) {
         request = ProtoWriter().Float(1, rate).data();
         msg_id = kMsgStreamRequest;
     }
+    // The step counter's count starts again with a request, also with the one
+    // after the SLPI restarted: go on from the steps so far
+    if (!stream->active) {
+        for (const auto& sensor : sensors_)
+            if (sensor->stream == stream) sensor->steps_base = sensor->steps;
+    }
     if (!stream->client->Send(stream->info.suid, msg_id, request, batch_us)) return;
     std::string how = rate > 0 ? android::base::StringPrintf(" at %g Hz", rate) : " its changes";
     if (batch_us > 0) StringAppendF(&how, ", batched up to %u ms", batch_us / 1000);
@@ -631,7 +637,6 @@ Return<Result> SensorsSubHal::activate(int32_t sensorHandle, bool enabled) {
     if (enabled) {
         // Sensors that report changes report their state when activated
         sensor->has_last = false;
-        sensor->steps_base = sensor->steps;
         sensor->activated_ns = BoottimeNs();
     }
     UpdateStreamLocked(sensor->stream);
@@ -799,9 +804,17 @@ Return<void> SensorsSubHal::configDirectReport(int32_t sensorHandle, int32_t cha
 Return<Result> SensorsSubHal::initialize(const sp<IHalProxyCallback>& halProxyCallback) {
     std::lock_guard<std::mutex> lock(mutex_);
     callback_ = halProxyCallback;
-    // The framework (re)started: nothing is active
-    for (auto& sensor : sensors_) sensor->enabled = false;
-    for (auto& stream : streams_) UpdateStreamLocked(stream.get());
+    // The framework (re)started: nothing is active, and its direct channels
+    // are gone
+    for (auto& sensor : sensors_) {
+        sensor->enabled = false;
+        sensor->direct_reports = 0;
+    }
+    channels_.clear();
+    for (auto& stream : streams_) {
+        stream->flushes.clear();
+        UpdateStreamLocked(stream.get());
+    }
     return Result::OK;
 }
 

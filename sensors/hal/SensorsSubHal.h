@@ -106,7 +106,7 @@ struct Sensor {
     // The last event posted, for sensors that report changes only
     bool has_last = false;
     std::array<float, 16> last = {};
-    // The step counter's steps before this activation, and in total
+    // The step counter's steps before its stream's request, and in total
     uint64_t steps_base = 0;
     uint64_t steps = 0;
     uint64_t events = 0;
