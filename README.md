@@ -1,8 +1,8 @@
 # Samsung Galaxy Tab S6 Wi-Fi (SM-T860, gts6lwifi): AOSP device configuration
 
-AOSP device configuration (`device/samsung/gts6lwifi`) for Android 17
-(`android17-release`). It runs on the
-[android-mainline kernel port](https://github.com/SputnikRocket/linux-android-gts6lwifi)
+AOSP device configuration (`device/samsung/gts6lwifi`) for Android 17 QPR2
+(`android-17.0.0_r2`). It runs on the
+[android18-7.3 kernel port](https://github.com/SputnikRocket/linux-android-gts6lwifi)
 with mainline graphics: upstream Mesa's freedreno (OpenGL ES 3.2) and turnip
 (Vulkan 1.3), drm_hwcomposer and minigbm. That is how AOSP's own Qualcomm
 board, db845c (`device/linaro/dragonboard`), runs android-mainline, and this
@@ -76,7 +76,7 @@ and 64 GB of RAM.
 
    ```bash
    mkdir aosp && cd aosp
-   repo init -u https://android.googlesource.com/platform/manifest -b android17-release
+   repo init -u https://android.googlesource.com/platform/manifest -b android-17.0.0_r2
    mkdir -p .repo/local_manifests
    curl -o .repo/local_manifests/gts6lwifi.xml https://raw.githubusercontent.com/SputnikRocket/AOSP-android_device_samsung_gts6lwifi/main/local_manifests/gts6lwifi.xml
    repo sync -c -j8
@@ -161,11 +161,11 @@ and 64 GB of RAM.
 
    ```bash
    source build/envsetup.sh
-   lunch gts6lwifi-cp2a-userdebug
+   lunch gts6lwifi-cp4a-userdebug
    m
    ```
 
-   `cp2a` is the Android 17 release configuration. With `trunk_staging`, the
+   `cp4a` is this release's configuration. With `trunk_staging`, the
    same sources build a development platform.
 
    Soong's analysis of the whole tree alone needs about 32 GB of memory; with

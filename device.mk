@@ -23,7 +23,7 @@ LOCAL_PATH := device/samsung/gts6lwifi
 TARGET_HARDWARE := gts6lwifi
 
 # The kernel (Image with the DTB appended, as Samsung's bootloader wants it)
-# and dtbo.img come from the android-mainline port's CI:
+# and dtbo.img come from the kernel port's CI:
 #   https://github.com/SputnikRocket/linux-android-gts6lwifi
 TARGET_KERNEL_DIR ?= device/samsung/gts6lwifi-kernel
 ifeq ($(wildcard $(TARGET_KERNEL_DIR)/Image-dtb),)

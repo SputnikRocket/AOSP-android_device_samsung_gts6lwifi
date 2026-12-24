@@ -17,8 +17,8 @@
 PRODUCT_MAKEFILES := \
     $(LOCAL_DIR)/gts6lwifi.mk
 
-# cp2a is android17-release's release config (BUILD_ID CP2A.*). trunk_staging
-# there builds a development platform (codename Baklava), not Android 17.
+# cp4a is android-17.0.0_r2's release config (BUILD_ID CP4A.*). trunk_staging
+# there builds a development platform, not Android 17.
 COMMON_LUNCH_CHOICES := \
-    gts6lwifi-cp2a-userdebug \
-    gts6lwifi-cp2a-eng
+    gts6lwifi-cp4a-userdebug \
+    gts6lwifi-cp4a-eng

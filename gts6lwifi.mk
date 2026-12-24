@@ -14,7 +14,7 @@
 # limitations under the License.
 #
 
-# Samsung Galaxy Tab S6 Wi-Fi (SM-T860): AOSP on the android-mainline kernel,
+# Samsung Galaxy Tab S6 Wi-Fi (SM-T860): AOSP on the android18-7.3 kernel,
 # with Mesa freedreno, drm_hwcomposer and minigbm for graphics.
 
 # The shipping API level (28) would bring in the HIDL MediaCas service, which
