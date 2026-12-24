@@ -9,11 +9,8 @@ Saturated) on Samsung's, and the display's own configuration
 desktop windowing on external displays, with freeform windows; the tablet's
 own display stays a tablet.
 
-The panel refreshes at 60.39 Hz. Android's default limit of 60 frames per second
-would have SurfaceFlinger draw for every other refresh, so it is 61, in the
-framework's overlay. In Battery Saver, and when the tablet is critically hot,
-from 45 degrees at the skin on, Android limits it to 60 as on any device, and
-the tablet draws at 30.
+The tablet draws up to 60 frames per second, Android's default, also in Battery
+Saver and when it is critically hot: Android's limit is 60 there, too.
 
 See also: the kernel tree's bringup-notes/display.md, for the other tree's side, where it has one.
 
@@ -144,3 +141,6 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-24 `0a7e055` **Revert "boot: Leave the console on until Android draws"**
   Android's default again: the console until drm_hwcomposer starts, then the boot
   animation. It needs the kernel's fix for the vblank interrupt.
+
+- 2026-12-24 `f726509` **display: Back to Android's own frame rate limit**
+  60 frames per second. It needs a kernel with the panel's mode at 60 Hz again.
