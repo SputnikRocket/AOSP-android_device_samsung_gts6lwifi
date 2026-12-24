@@ -9,9 +9,10 @@ the screen (to be tested); and a display's speakers over DisplayPort, with music
 them decoded by the ADSP (compressed offload, untested). Bluetooth and USB
 headphones play through AOSP's modules, without the speakers' tuning. A
 surround sound of the HAL's own, which Settings turns on, for media on the
-speakers, with a channel for each, and for Bluetooth, in place of stock's Dolby Atmos: written from
-published methods, with a structure like that of Dolby's library, of which it
-has no code or tables (to be tested; nobody has listened to it yet).
+speakers, with a channel for each, and for Bluetooth, in place of stock's Dolby
+Atmos: written from published methods, with a structure like that of Dolby's
+library, of which it has no code or tables (to be tested; nobody has listened
+to it yet). A switch of its own has it take sound with 4 or more channels too.
 
 See also: the kernel tree's bringup-notes/audio.md, for the other tree's side, where it has one.
 
@@ -349,3 +350,10 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   All four are about as loud as each other, where the sides came mostly from the
   top. Sound with more channels goes without it, through the rotation and the
   speakers' tuning.
+
+- 2026-12-24 `1893cea` **audio: The surround sound can take 4 or more channels, if the user wants**
+  With a property of its own, off at first. Each channel then plays at both ends
+  of its side of the screen, louder at its own.
+
+- 2026-12-24 `f618ab0` **settings: A switch for the surround sound with 4 or more channels**
+  On the Surround sound page, under the modes.

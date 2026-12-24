@@ -350,8 +350,8 @@ screen, and the lows of each side from both of its corners, as one of these
 speakers alone has little of them ([`ChannelBed.cpp`](audio/ChannelBed.cpp),
 `atest gts6lwifi_channel_bed_test`). AudioFlinger doesn't mix there, so the HAL
 applies the volume. It goes through the rotation and the speakers' tuning like
-all sound, but not through the surround sound (below), which is for stereo: it
-has its surround already. Apps' equalizers don't reach this output. An app has
+all sound. The surround sound (below) leaves it alone, as it has its surround
+already, unless a switch of its own in Settings is on. Apps' equalizers don't reach this output. An app has
 to decode the sound to that many channels: Android here has no decoders for
 Dolby's and DTS's formats.
 
@@ -487,6 +487,9 @@ blocks, in about 20 bands, it
   are a little louder at the top, and the ambience at the bottom, where it is
   also a little later. They go through the rotation and the speakers' tuning
   like all sound. Bluetooth gets two channels;
+* with the switch for sound with 4 or more channels on, takes that as well: the
+  centre is in the middle, and the front and the surround channels play at both
+  ends of their side, 5 dB louder at their own;
 * lifts voices in the middle, while there are any;
 * moves the loudness part of the way to -16 LUFS, and the spectrum a little
   towards a recording's typical one, over seconds. The volume that Android has
@@ -497,11 +500,12 @@ Auto goes by what the app says it plays (a movie, music, speech), and by a
 detector for speech; Movie, Music and Voice are fixed. It delays the sound by
 16 ms, which the latency and position the HAL reports include. So the
 primary output, with games and touch sounds on the speakers, goes without.
-It takes about 45 million instructions per second of sound for Bluetooth, and
-60 million for the speakers, counted on a PC.
+It takes about 45 million instructions per second of sound for Bluetooth, 65
+million for the speakers and 100 million from 5.1, counted on a PC.
 `atest gts6lwifi_surround_sound_test` checks it. The settings are
-`persist.sys.gts6lwifi.surround` (1 or 0) and `.surround_mode` (`auto`,
-`movie`, `music`, `voice`), which take effect at once.
+`persist.sys.gts6lwifi.surround` (1 or 0), `.surround_mode` (`auto`, `movie`,
+`music`, `voice`) and `.surround_multichannel` (1 or 0, for sound with 4 or
+more channels), which take effect at once.
 
 Stock has Dolby Atmos here: a library of Dolby's, licensed for this model, and
 decoders for Dolby's formats (AC-3, E-AC-3 with Atmos, AC-4). Neither is used.
