@@ -6,8 +6,9 @@ the darkest, 2 nits), the high brightness mode in bright light and as a manual
 sunlight boost in Settings, Android's colour modes (Natural, Boosted,
 Saturated) on Samsung's, and the display's own configuration
 (display_port_0.xml). A display over USB-C can be a desktop of its own:
-desktop windowing on external displays, with freeform windows; the tablet's
-own display stays a tablet.
+desktop windowing on external displays, with freeform windows. On the tablet's
+own display, apps open full screen, and can go into windows, too. With a display
+as a desktop, or a keyboard and a touchpad, Android opens them in windows there.
 
 The tablet draws up to 60 frames per second, Android's default, also in Battery
 Saver, where Android's limit is 60, too. When it is critically hot, from 45
@@ -149,3 +150,6 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-24 `ab501c4` **display: 30 frames per second when critically hot**
   In the display's configuration. Android's own limit there, 60, is what the panel
   does anyway.
+
+- 2026-12-24 `f94a78f` **display: Freeform windows on the tablet's own display**
+  As on an external one. Apps still open full screen.
