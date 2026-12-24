@@ -7,16 +7,19 @@
   <project path="device/samsung/gts6lwifi"
            name="SputnikRocket/AOSP-android_device_samsung_gts6lwifi"
            remote="github"
-           revision="main" />
+           revision="main">
+    <!-- The build leaves out AOSP's turnip, for the one of vendor/mesa3d -->
+    <copyfile src="local_manifests/mesa3d.find-ignore"
+              dest="external/mesa3d/src/freedreno/vulkan/.find-ignore" />
+  </project>
 
   <!--
     Mesa: upstream's main branch, for freedreno's OpenGL ES 3.2 and turnip's
     Vulkan 1.3 on the Adreno 640, built by its own Android.mk
     (android/Android.mk). In vendor/, as the build refuses Android.mk files
-    under external/, and next to AOSP's external/mesa3d, whose Soong modules
-    gfxstream and goldfish use. Pinned to a commit of main (7 December
-    2026); to move to a later one, change the revision and run
-    repo sync vendor/mesa3d.
+    under external/, and next to AOSP's external/mesa3d, which has turnip but
+    no freedreno. Pinned to a commit of main (7 December 2026); to move to a
+    later one, change the revision and run repo sync vendor/mesa3d.
   -->
   <project path="vendor/mesa3d"
            name="mesa/mesa"

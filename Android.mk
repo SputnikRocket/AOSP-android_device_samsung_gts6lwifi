@@ -24,6 +24,13 @@ $(eval $(call declare-1p-copy-files,device/samsung/gts6lwifi,fstab.gts6lwifi))
 $(eval $(call declare-1p-copy-files,device/samsung/gts6lwifi,fstab.gts6lwifi.static))
 $(eval $(call declare-1p-copy-files,device/samsung/gts6lwifi,.conf))
 
+# AOSP's turnip has the name of the one built here, which the build refuses
+ifneq ($(wildcard external/mesa3d/src/freedreno/vulkan/Android.bp),)
+ifeq ($(wildcard external/mesa3d/src/freedreno/vulkan/.find-ignore),)
+$(error external/mesa3d has a vulkan.freedreno too. Update .repo/local_manifests/gts6lwifi.xml from device/samsung/gts6lwifi/local_manifests, and run repo sync device/samsung/gts6lwifi)
+endif
+endif
+
 # /vendor/firmware_mnt, where init mounts the firmware partition (fstab), as
 # on stock: an empty directory in the vendor image, which no Soong module
 # type makes. Installed with the vendor image's files, as Google's SM8150

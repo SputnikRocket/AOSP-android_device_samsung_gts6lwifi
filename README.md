@@ -86,12 +86,14 @@ and 64 GB of RAM.
    that also has `external/hexagonrpc` doesn't build, so remove that.
 
 2. Mesa is upstream's: the local manifest puts Mesa's main branch, at a
-   pinned commit, in `vendor/mesa3d`, next to AOSP's `external/mesa3d`
-   (Mesa 20.3, which builds no driver here), and the build runs Mesa's own
-   Android.mk (`vendor/mesa3d/android`). It needs, on the build machine,
-   meson 1.7 or later (Ubuntu's is older: install it with pip or pipx, and
-   remove Ubuntu's, as the build puts `/usr/bin` first in its `PATH`), ninja,
-   Python's mako, packaging and PyYAML, flex, bison and glslangValidator:
+   pinned commit, in `vendor/mesa3d`, and the build runs Mesa's own
+   Android.mk (`vendor/mesa3d/android`). AOSP's `external/mesa3d` has turnip
+   as well, but no freedreno. As two modules can't have the same name, the
+   local manifest puts a file named `.find-ignore` next to that turnip, and
+   the build leaves it out. Mesa needs, on the build machine, meson 1.7 or
+   later (Ubuntu's is older: install it with pip or pipx, and remove Ubuntu's,
+   as the build puts `/usr/bin` first in its `PATH`), ninja, Python's mako,
+   packaging and PyYAML, flex, bison and glslangValidator:
 
    ```bash
    sudo apt install ninja-build python3-mako python3-packaging python3-yaml flex bison glslang-tools

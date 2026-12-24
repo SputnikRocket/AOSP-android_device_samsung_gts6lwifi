@@ -170,7 +170,7 @@ TARGET_USES_HWC2 := true
 # Mesa from upstream's main branch, built with its own meson build
 # (vendor/mesa3d/android): freedreno for OpenGL ES, turnip for Vulkan.
 # local_manifests/gts6lwifi.xml puts it in vendor/mesa3d, next to AOSP's
-# external/mesa3d (Mesa 20.3, which builds no driver here; see README.md).
+# external/mesa3d, which has turnip but no freedreno (see README.md).
 # Upstream's build needs meson 1.7 or later, mako, flex, bison and
 # glslangValidator on the build machine.
 #
