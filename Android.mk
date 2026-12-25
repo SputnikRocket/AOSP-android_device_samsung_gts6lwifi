@@ -31,16 +31,17 @@ $(error external/mesa3d has a vulkan.freedreno too. Update .repo/local_manifests
 endif
 endif
 
-# Without its patch, netd has no BPF programs for this kernel, and the tablet
-# restarts at each boot
-ifneq ($(shell grep -c "stats, 7_3, INF, 27Q2" packages/modules/Connectivity/bpf/progs/netd.c 2>/dev/null),0)
-$(error packages/modules/Connectivity isn't patched: run device/samsung/gts6lwifi/patches/apply.sh)
-endif
-
-# Without its patch, the GPU composes every screen
-ifeq ($(shell grep -c "LayersUseDifferentColorGamuts" external/drm_hwcomposer/compositor/CompositionPlanner.h 2>/dev/null),0)
-$(error external/drm_hwcomposer isn't patched: run device/samsung/gts6lwifi/patches/apply.sh)
-endif
+# The patches to AOSP and Mesa (patches/): one file of each patched project,
+# and what is in it then
+define gts6lwifi-check-patch
+$(if $(filter-out 0,$(shell grep -c "$(strip $(2))" $(1) 2>/dev/null)),,\
+  $(error $(1) isn't patched: run device/samsung/gts6lwifi/patches/apply.sh))
+endef
+$(call gts6lwifi-check-patch,packages/modules/Connectivity/bpf/progs/netd.c,stats. 7_3. INF. 26Q4)
+$(call gts6lwifi-check-patch,external/drm_hwcomposer/compositor/CompositionPlanner.h,LayersUseDifferentColorGamuts)
+$(call gts6lwifi-check-patch,external/minigbm/msm.c,MSM_BO_CACHED_COHERENT)
+$(call gts6lwifi-check-patch,frameworks/av/media/codec2/sfplugin/CCodecBufferChannel.cpp,displayPresentTime >= 0 ||)
+$(call gts6lwifi-check-patch,vendor/mesa3d/src/freedreno/vulkan/tu_knl_drm.cc,64 \* 1024)
 
 # /vendor/firmware_mnt, where init mounts the firmware partition (fstab), as
 # on stock: an empty directory in the vendor image, which no Soong module
