@@ -36,7 +36,7 @@
  *  - wake on WLAN, so that the tablet stays connected while it sleeps.
  *
  * The rest is left to the HAL's stubs (WIFI_ERROR_NOT_SUPPORTED): Android
- * then uses wpa_supplicant, hostapd and wificond, as it does with no HAL.
+ * then uses wpa_supplicant, hostapd and nl80211 itself, as it does with no HAL.
  */
 
 #define LOG_TAG "WifiHalGts6lwifi"

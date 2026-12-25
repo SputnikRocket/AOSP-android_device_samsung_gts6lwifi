@@ -36,10 +36,16 @@ $(call inherit-product, $(SRC_TARGET_DIR)/product/emulated_storage.mk)
 # for it
 $(call inherit-product, frameworks/native/build/phone-xhdpi-6144-dalvik-heap.mk)
 
-# Launched with Android 9 and non-dynamic partitions. This build has logical
-# partitions within the stock ones, or with TARGET_USES_SUPER=false, the stock
-# layout (see BoardConfig.mk)
-PRODUCT_SHIPPING_API_LEVEL := 28
+# The tablet launched with Android 9 (28), but nothing here comes from that
+# release: the vendor partition is all new, so it follows what Android 17 asks
+# of devices that launch with it, as Cuttlefish does (db845c, also from
+# Android 9's time, has 36). With 28, the build brings back HIDL's service
+# managers and leaves out checks, and Android turns off what old vendor
+# partitions couldn't do.
+PRODUCT_SHIPPING_API_LEVEL := 37
+
+# Logical partitions within the stock ones, or with TARGET_USES_SUPER=false,
+# the stock layout (see BoardConfig.mk)
 TARGET_USES_SUPER ?= true
 PRODUCT_USE_DYNAMIC_PARTITIONS := $(TARGET_USES_SUPER)
 # AOSP's super.img is for a super whose table is on a partition named super.
@@ -47,6 +53,7 @@ PRODUCT_USE_DYNAMIC_PARTITIONS := $(TARGET_USES_SUPER)
 PRODUCT_BUILD_SUPER_PARTITION := false
 # Size system.img and vendor.img to their contents
 PRODUCT_USE_DYNAMIC_PARTITION_SIZE := true
+# Android 17's compatibility matrices know kernels up to 6.18
 PRODUCT_OTA_ENFORCE_VINTF_KERNEL_REQUIREMENTS := false
 
 PRODUCT_CHARACTERISTICS := tablet
@@ -112,20 +119,6 @@ PRODUCT_COPY_FILES += \
 
 PRODUCT_VENDOR_PROPERTIES += \
     persist.sys.zram_enabled=1
-
-# Metadata encryption: the kernel's dm-default-key (2.x) takes the version 2
-# table format; vold defaults to the legacy one on devices that launched with
-# Android 10 or earlier, and the kernel then refuses the table.
-PRODUCT_VENDOR_PROPERTIES += \
-    ro.crypto.dm_default_key.options_format.version=2
-
-# Adopted storage (a microSD card formatted as internal storage): its files'
-# encryption, as /data's, with version 2 policies. vold's default on devices
-# that launched before Android 10 encrypts file names with AES-256-HEH, which
-# the mainline kernel doesn't have: it then can't open the adopted card. The
-# SD controller has no inline encryption, so the kernel encrypts in software.
-PRODUCT_VENDOR_PROPERTIES += \
-    ro.crypto.volume.options=aes-256-xts:aes-256-cts:v2
 
 #
 # Graphics: Mesa freedreno (OpenGL ES 3.2) and turnip (Vulkan 1.3) on the MSM
