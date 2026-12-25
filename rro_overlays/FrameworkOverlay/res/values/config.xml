@@ -105,4 +105,7 @@
          Cuttlefish's large devices have -->
     <integer name="config_multiuserMaximumUsers">4</integer>
     <bool name="config_enableMultiUserUI">true</bool>
+
+    <!-- Widgets on the lock screen (see SystemUIOverlay), on by default -->
+    <bool name="config_glanceableHubEnabledByDefault">true</bool>
 </resources>

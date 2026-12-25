@@ -77,6 +77,7 @@ PRODUCT_VENDOR_PROPERTIES += \
 # vendor overlay, not from overlays built into the system's framework.
 PRODUCT_PACKAGES += \
     FrameworkOverlayGts6lwifi \
+    SettingsOverlayGts6lwifi \
     SettingsProviderOverlayGts6lwifi \
     SystemUIOverlayGts6lwifi \
     TetheringOverlayGts6lwifi

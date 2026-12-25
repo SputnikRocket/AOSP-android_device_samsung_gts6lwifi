@@ -20,4 +20,10 @@
          included (Wallpaper & style) -->
     <bool name="custom_lockscreen_shortcuts_enabled">true</bool>
     <bool name="long_press_keyguard_customize_lockscreen_enabled">true</bool>
+
+    <!-- Widgets on the lock screen (Settings, Display, Lock screen), as AOSP
+         has them for tablets: a page of its own, with a swipe from the lock
+         screen's edge -->
+    <bool name="config_communalServiceEnabled">true</bool>
+    <bool name="config_swipeToOpenGlanceableHub">true</bool>
 </resources>
