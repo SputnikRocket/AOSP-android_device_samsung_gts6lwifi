@@ -1,6 +1,0 @@
-# The tablet's settings app (settings/) sets the charging policy through
-# the health HAL
-hal_client_domain(system_app, hal_health)
-
-# and the user's other choices in system properties
-set_prop(system_app, gts6lwifi_settings_prop)

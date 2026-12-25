@@ -1,0 +1,13 @@
+# The tablet's settings app (settings/), in a domain of its own: it only needs
+# what every app may use, and the two things that it sets
+type gts6lwifi_settings, domain, coredomain;
+
+app_domain(gts6lwifi_settings)
+
+allow gts6lwifi_settings app_api_service:service_manager find;
+
+# The charging policy, through the health HAL
+hal_client_domain(gts6lwifi_settings, hal_health)
+
+# The user's other choices, in system properties
+set_prop(gts6lwifi_settings, gts6lwifi_settings_prop)
