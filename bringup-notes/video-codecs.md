@@ -116,8 +116,17 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-25 `64a9f22` **media: Convert screen recordings from cached memory**
   The recording's frames came to the CPU through memory that it reads slowly,
-  by minigbm's choice for all buffers. A patch to minigbm.
+  by minigbm's choice for all buffers. A patch to minigbm. 9 frames per second
+  became 60 at 2560x1600. The firmware lists what its encoder takes: NV12,
+  NV21 and P010, and NV12 and 10-bit in Qualcomm's compressed layout. No RGB,
+  which Qualcomm's driver dropped with SM8150 as well.
 
 - 2026-12-25 `1ad0af4` **media: Ask for a video frame's display time only when it's due**
   The media server used 5 to 11 % more of a core for a video since Android 17
-  QPR2. This is the likely reason; it isn't measured yet. A patch to AOSP.
+  QPR2. This looked like the reason, but wasn't. Taken back below.
+
+- 2026-12-25 `617d06d` **graphics, media: Room for all of Mesa's functions, not for frame times**
+  With OpenGL ES, the interface's own renderer came first in each process, and
+  had most likely asked for the functions that the app lacks now. What the
+  media server spends its time on is system calls: each frame's buffer is
+  imported anew, by AOSP's design.

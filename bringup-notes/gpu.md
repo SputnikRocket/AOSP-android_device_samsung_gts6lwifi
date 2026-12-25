@@ -74,4 +74,12 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-25 `b0420e9` **graphics: Draw the interface with Vulkan**
   The display controller can flip and turn a picture by 180 degrees, but not
-  by 90, and the panel is a landscape one.
+  by 90, and the panel is a landscape one. Apps in portrait now take no GPU
+  composition, and there were no GPU faults. The home screen in portrait still
+  does: its wallpaper is the one layer that has to be rotated.
+
+- 2026-12-25 `617d06d` **graphics, media: Room for all of Mesa's functions, not for frame times**
+  With OpenGL ES, the interface's own renderer came first in each process, and
+  had most likely asked for the functions that the app lacks now. What the
+  media server spends its time on is system calls: each frame's buffer is
+  imported anew, by AOSP's design.

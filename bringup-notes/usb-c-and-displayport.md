@@ -73,3 +73,11 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-24 `91e93fa` **usb: A name of its own for the tethering interface**
   Android's Ethernet service took it for a wired network, and the tethering
   started twice.
+
+- 2026-12-25 `12e2cb0` **audio: Let Android connect an external display's speakers**
+  The kernel's jack and Android's connection were right; the refusal was in
+  the HAL's base class.
+
+- 2026-12-25 `302447e` **audio: Play on in silence if the display's port doesn't start**
+  The stream is now prepared as it starts, so that a port that doesn't start
+  is found out there.
