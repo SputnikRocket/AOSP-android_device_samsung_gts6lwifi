@@ -31,6 +31,12 @@ $(error external/mesa3d has a vulkan.freedreno too. Update .repo/local_manifests
 endif
 endif
 
+# Without its patch, netd has no BPF programs for this kernel, and the tablet
+# restarts at each boot
+ifneq ($(shell grep -c "stats, 7_3, INF, 27Q2" packages/modules/Connectivity/bpf/progs/netd.c 2>/dev/null),0)
+$(error packages/modules/Connectivity isn't patched: run device/samsung/gts6lwifi/patches/apply.sh)
+endif
+
 # /vendor/firmware_mnt, where init mounts the firmware partition (fstab), as
 # on stock: an empty directory in the vendor image, which no Soong module
 # type makes. Installed with the vendor image's files, as Google's SM8150
