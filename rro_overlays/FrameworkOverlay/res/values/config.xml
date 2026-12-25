@@ -100,4 +100,9 @@
          display controller applies their colour matrix (its DSPPs' PCC),
          without the GPU -->
     <bool name="config_setColorTransformAccelerated">true</bool>
+
+    <!-- Several users, and a guest, as a tablet is shared: as many as
+         Cuttlefish's large devices have -->
+    <integer name="config_multiuserMaximumUsers">4</integer>
+    <bool name="config_enableMultiUserUI">true</bool>
 </resources>
