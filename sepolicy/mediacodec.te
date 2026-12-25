@@ -1,0 +1,3 @@
+# servicemanager tells the video codecs' service that the graphics allocator is
+# there
+binder_use(mediacodec)

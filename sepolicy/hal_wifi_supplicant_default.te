@@ -1,0 +1,2 @@
+# wpa_supplicant starts as root, and becomes wifi itself
+allow hal_wifi_supplicant_default self:capability { setgid setuid };

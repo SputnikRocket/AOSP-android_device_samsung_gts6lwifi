@@ -1,0 +1,2 @@
+# The software KeyMint attests the serial number (ro.serialno)
+get_prop(hal_keymint_default, serialno_prop)

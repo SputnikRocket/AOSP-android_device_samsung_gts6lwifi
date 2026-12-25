@@ -1,5 +1,8 @@
 # drm_hwcomposer's settings (vendor.hwc.drm.device), set by vendor init
 vendor.hwc.			u:object_r:vendor_hwc_prop:s0
+# minigbm's options for 10-bit formats, next to vendor.minigbm.debug
+vendor.minigbm.p010		u:object_r:vendor_minigbm_debug_prop:s0
+vendor.minigbm.p210		u:object_r:vendor_minigbm_debug_prop:s0
 # Mesa's options, read by every process that uses Mesa
 vendor.mesa.			u:object_r:vendor_mesa_prop:s0
 # The WLAN firmware's and driver's versions, set by the Wi-Fi HAL
