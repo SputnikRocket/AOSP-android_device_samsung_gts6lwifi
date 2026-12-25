@@ -85,8 +85,9 @@ and 64 GB of RAM.
 
    The last command, to run after every `repo sync`, applies what this tablet
    needs in AOSP itself ([`patches`](patches/README.md)): Android 17 supports
-   kernels up to 6.18, and doesn't start on 7.3 without. The build stops if
-   it is missing.
+   kernels up to 6.18, and doesn't start on 7.3 without, and its composer
+   leaves the GPU more work than it has to. The build stops if a patch is
+   missing.
 
    hexagonrpc is in this repository ([`hexagonrpc`](hexagonrpc)): a tree
    that also has `external/hexagonrpc` doesn't build, so remove that.

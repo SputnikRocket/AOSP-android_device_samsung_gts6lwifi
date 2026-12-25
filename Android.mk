@@ -37,6 +37,11 @@ ifneq ($(shell grep -c "stats, 7_3, INF, 27Q2" packages/modules/Connectivity/bpf
 $(error packages/modules/Connectivity isn't patched: run device/samsung/gts6lwifi/patches/apply.sh)
 endif
 
+# Without its patch, the GPU composes every screen
+ifeq ($(shell grep -c "LayersUseDifferentColorGamuts" external/drm_hwcomposer/compositor/CompositionPlanner.h 2>/dev/null),0)
+$(error external/drm_hwcomposer isn't patched: run device/samsung/gts6lwifi/patches/apply.sh)
+endif
+
 # /vendor/firmware_mnt, where init mounts the firmware partition (fstab), as
 # on stock: an empty directory in the vendor image, which no Soong module
 # type makes. Installed with the vendor image's files, as Google's SM8150
