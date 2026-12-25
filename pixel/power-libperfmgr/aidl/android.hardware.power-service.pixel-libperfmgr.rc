@@ -2,6 +2,7 @@ service vendor.power-hal-aidl /vendor/bin/hw/android.hardware.power-service.pixe
     class hal
     user root
     group system
+    capabilities SYS_NICE
     priority -20
 
 on late-fs
