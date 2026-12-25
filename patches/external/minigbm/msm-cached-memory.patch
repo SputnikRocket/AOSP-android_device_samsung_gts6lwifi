@@ -1,0 +1,75 @@
+minigbm: msm: Give linear RGB buffers that the CPU reads cached memory
+
+All buffers were write-combined, which the CPU reads many times slower than
+its caches: the video encoder's service, which converts the RGB of a screen
+recording to NV12, took a whole core for 9 frames per second at 2560x1600. Use
+memory that the GPU keeps coherent with the CPU's caches, but not for what the
+display, the video codecs or the cameras may access.
+
+---
+diff --git a/msm.c b/msm.c
+index 33198e5..5993793 100644
+--- a/msm.c
++++ b/msm.c
+@@ -36,6 +36,11 @@
+ 
+ #define MSM_UBWC_TILING 1
+ 
++/* Newer than libdrm's copy of the kernel's header */
++#ifndef MSM_BO_CACHED_COHERENT
++#define MSM_BO_CACHED_COHERENT 0x080000
++#endif
++
+ static const uint32_t render_target_formats[] = { DRM_FORMAT_ABGR8888,	   DRM_FORMAT_ARGB8888,
+ 						  DRM_FORMAT_RGB565,	   DRM_FORMAT_XBGR8888,
+ 						  DRM_FORMAT_XRGB8888,	   DRM_FORMAT_ABGR2101010,
+@@ -298,6 +303,32 @@ static int msm_init(struct driver *drv)
+ 	return 0;
+ }
+ 
++/*
++ * The CPU reads write-combined memory many times slower than its caches. Give what it reads often
++ * cached memory, which the GPU keeps coherent. The display, the video codecs and the cameras
++ * don't: leave out what they may access, which YUV formats always may.
++ */
++static uint32_t msm_get_gem_flags(const struct bo *bo)
++{
++	const uint64_t non_coherent = BO_USE_SCANOUT | BO_USE_CURSOR | BO_USE_CAMERA_READ |
++				      BO_USE_CAMERA_WRITE | BO_USE_HW_VIDEO_DECODER |
++				      BO_USE_HW_VIDEO_ENCODER | BO_USE_SENSOR_DIRECT_DATA;
++
++	if ((bo->meta.use_flags & BO_USE_SW_READ_OFTEN) &&
++	    !(bo->meta.use_flags & non_coherent) && bo->meta.tiling != MSM_UBWC_TILING) {
++		switch (bo->meta.format) {
++		case DRM_FORMAT_ABGR8888:
++		case DRM_FORMAT_ARGB8888:
++		case DRM_FORMAT_XBGR8888:
++		case DRM_FORMAT_XRGB8888:
++		case DRM_FORMAT_ABGR2101010:
++			return MSM_BO_CACHED_COHERENT;
++		}
++	}
++
++	return MSM_BO_WC | MSM_BO_SCANOUT;
++}
++
+ static int msm_bo_create_for_modifier(struct bo *bo, uint32_t width, uint32_t height,
+ 				      uint32_t format, const uint64_t modifier)
+ {
+@@ -307,10 +338,15 @@ static int msm_bo_create_for_modifier(struct bo *bo, uint32_t width, uint32_t he
+ 	bo->meta.tiling = (modifier == DRM_FORMAT_MOD_QCOM_COMPRESSED) ? MSM_UBWC_TILING : 0;
+ 	msm_calculate_layout(bo);
+ 
+-	req.flags = MSM_BO_WC | MSM_BO_SCANOUT;
++	req.flags = msm_get_gem_flags(bo);
+ 	req.size = bo->meta.total_size;
+ 
+ 	ret = drmIoctl(bo->drv->fd, DRM_IOCTL_MSM_GEM_NEW, &req);
++	if (ret && errno == EINVAL && (req.flags & MSM_BO_CACHED_COHERENT)) {
++		/* This GPU or kernel has no coherent memory */
++		req.flags = MSM_BO_WC | MSM_BO_SCANOUT;
++		ret = drmIoctl(bo->drv->fd, DRM_IOCTL_MSM_GEM_NEW, &req);
++	}
+ 	if (ret) {
+ 		drv_loge("DRM_IOCTL_MSM_GEM_NEW failed with %s\n", strerror(errno));
+ 		return -errno;
