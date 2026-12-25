@@ -164,13 +164,16 @@ PRODUCT_PACKAGES += \
 # level 1, which freedreno and turnip support on the A640. The dEQP levels
 # are what Vulkan 1.3 requires at least.
 #
-# The UI renders with OpenGL ES, as TARGET_USES_VULKAN isn't set: to try
-# Vulkan, setprop debug.hwui.renderer skiavk, then restart the framework
-# (stop; start).
+# The UI renders with Vulkan, which draws for the panel's orientation: the
+# display controller can't rotate by 90 degrees, so with OpenGL ES the GPU
+# composed every frame in portrait. To try OpenGL ES, setprop
+# debug.hwui.renderer skiagl, then restart the framework (stop; start).
 PRODUCT_VENDOR_PROPERTIES += \
     ro.hardware.egl=mesa \
     ro.hardware.vulkan=freedreno \
     ro.opengles.version=196610
+
+TARGET_USES_VULKAN := true
 
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.opengles.aep.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.opengles.aep.xml \
