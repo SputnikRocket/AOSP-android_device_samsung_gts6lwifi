@@ -179,3 +179,7 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   A microSD card adopted before has to be formatted again: adopted storage is
   encrypted with dm-default-key now, not dm-crypt. /data's encryption is the
   same.
+
+- 2026-12-25 `62e46ef` **graphics: Leave the composition to the display controller again**
+  The GPU drew nearly every frame since Android 17 QPR2, which looked right,
+  but costs power. A patch to AOSP, upstream's own.

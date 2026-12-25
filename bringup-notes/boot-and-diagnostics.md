@@ -138,3 +138,11 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-25 `611f406` **boot: Log privileged apps' permissions that no list gives them**
   To see whether any is missing before Android refuses them.
+
+- 2026-12-25 `40e456b` **sepolicy: Android 17's class for shared memory files**
+  Most of the denials since launch level 37: shared memory between apps, the
+  framework and the HALs. SELinux is permissive, so nothing had failed.
+
+- 2026-12-25 `facc73d` **sepolicy: Three libraries and a directory that are needed after all**
+  Labels that the cleanup of db845c's policy had taken out: apps couldn't have
+  loaded Mesa with SELinux enforcing.

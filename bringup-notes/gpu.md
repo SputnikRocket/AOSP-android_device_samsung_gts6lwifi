@@ -59,3 +59,11 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-25 `03e1d22` **display: Blur the background of windows that ask for it**
   The notification shade, the power menu and others; the GPU draws it.
+
+- 2026-12-25 `facc73d` **sepolicy: Three libraries and a directory that are needed after all**
+  Labels that the cleanup of db845c's policy had taken out: apps couldn't have
+  loaded Mesa with SELinux enforcing.
+
+- 2026-12-25 `62e46ef` **graphics: Leave the composition to the display controller again**
+  The GPU drew nearly every frame since Android 17 QPR2, which looked right,
+  but costs power. A patch to AOSP, upstream's own.

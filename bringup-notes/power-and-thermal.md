@@ -195,3 +195,7 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-25 `5c6df5f` **display: Light the screen for notifications**
   At 28 nits, for some seconds, and not with the cover closed.
+
+- 2026-12-25 `40e456b` **sepolicy: Android 17's class for shared memory files**
+  Most of the denials since launch level 37: shared memory between apps, the
+  framework and the HALs. SELinux is permissive, so nothing had failed.

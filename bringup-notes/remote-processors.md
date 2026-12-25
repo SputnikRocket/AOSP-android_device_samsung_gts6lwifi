@@ -72,3 +72,7 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   The console shows again at shutdown, with messages that Android's services
   had printed as errors, but aren't: a process group's cgroup.kill, or a USB
   driver's place in /sys, that was already gone.
+
+- 2026-12-25 `facc73d` **sepolicy: Three libraries and a directory that are needed after all**
+  Labels that the cleanup of db845c's policy had taken out: apps couldn't have
+  loaded Mesa with SELinux enforcing.
