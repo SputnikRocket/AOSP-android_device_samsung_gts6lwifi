@@ -136,10 +136,11 @@ StreamOutDisplayPort::~StreamOutDisplayPort() {
 
     setRoute(true);
     mPcm = pcm_open(kCard, kDevice, PCM_OUT | PCM_MONOTONIC, &config);
-    if (!pcm_is_ready(mPcm)) {
+    // The DisplayPort link may be down: that shows when the ADSP's port starts, in prepare
+    if (!pcm_is_ready(mPcm) || pcm_prepare(mPcm) != 0) {
         // Keep Android's playback going, and say why there is no sound
-        LOG(ERROR) << __func__ << ": cannot open the display's audio (card " << kCard << ", device "
-                   << kDevice << "): " << pcm_get_error(mPcm);
+        LOG(ERROR) << __func__ << ": cannot start the display's audio (card " << kCard
+                   << ", device " << kDevice << "): " << pcm_get_error(mPcm);
         pcm_close(mPcm);
         mPcm = nullptr;
         setRoute(false);
