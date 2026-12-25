@@ -81,6 +81,11 @@ PRODUCT_PACKAGES += \
     SystemUIOverlayGts6lwifi \
     TetheringOverlayGts6lwifi
 
+# Log which privileged apps ask for a permission that no list gives them. To
+# refuse them, as Cuttlefish does (enforce), Android doesn't start if one asks.
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.control_privapp_permissions=log
+
 # Wallpaper & style: colours, the lock screen's clock and shortcuts, icons
 PRODUCT_PACKAGES += \
     ThemePicker \
