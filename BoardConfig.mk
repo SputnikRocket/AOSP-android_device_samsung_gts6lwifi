@@ -110,8 +110,13 @@ BOARD_KERNEL_CMDLINE += reboot=warm
 # Where init restarts to when it can't go on: TWRP, with adb and one step from
 # the next boot, rather than the bootloader, which is Samsung's download mode
 BOARD_KERNEL_CMDLINE += androidboot.init_fatal_reboot_target=recovery
-# Bring-up: SELinux denials are logged, not enforced (userdebug and eng only)
+# SELinux logs what it would deny, on userdebug and eng builds: a user build
+# ignores this, and enforces. TARGET_SELINUX_PERMISSIVE=false enforces on all
+# (see README.md).
+TARGET_SELINUX_PERMISSIVE ?= true
+ifeq ($(TARGET_SELINUX_PERMISSIVE),true)
 BOARD_KERNEL_CMDLINE += androidboot.selinux=permissive
+endif
 
 # The stock vbmeta has to be replaced with one that disables verification
 BOARD_AVB_ENABLE := false
