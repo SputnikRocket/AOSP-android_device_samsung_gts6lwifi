@@ -116,4 +116,8 @@
          the lowest brightness, which can't be read by day -->
     <string name="config_dozeComponent">com.android.systemui/com.android.systemui.doze.DozeService</string>
     <item name="config_screenBrightnessDozeFloat" format="float" type="dimen">0.0664</item>
+
+    <!-- A setting of its own for the keyboard's vibration, without a strength:
+         the motor is on or off -->
+    <bool name="config_keyboardVibrationSettingsSupported">true</bool>
 </resources>
