@@ -32,6 +32,8 @@ endif
 
 $(call inherit-product, $(SRC_TARGET_DIR)/product/updatable_apex.mk)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/emulated_storage.mk)
+# Settings in two panes, and apps' activities side by side
+$(call inherit-product, $(SRC_TARGET_DIR)/product/large_screen_common.mk)
 # The tablet has 6 GiB of RAM (8 GiB in the 256 GB model): AOSP's heap sizes
 # for it
 $(call inherit-product, frameworks/native/build/phone-xhdpi-6144-dalvik-heap.mk)
