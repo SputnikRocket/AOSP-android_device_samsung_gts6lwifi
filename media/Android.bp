@@ -28,14 +28,26 @@ cc_binary {
     init_rc: ["android.hardware.media.c2-service.gts6lwifi.rc"],
     vintf_fragments: ["android.hardware.media.c2-service.gts6lwifi.xml"],
     defaults: ["libcodec2-aidl-defaults"],
-    srcs: ["service.cpp"],
+    srcs: [
+        "Encoder.cpp",
+        "GpuConverter.cpp",
+        "service.cpp",
+    ],
+    header_libs: ["libdrm_headers"],
     shared_libs: [
         "//external/v4l2_codec2:libv4l2_codec2_v4l2",
         "libavservices_minijail",
+        "libEGL",
+        "libGLESv2",
         "libbase",
         "libbinder_ndk",
+        "libcutils",
+        "libnativewindow",
+        "libutils",
     ],
     cflags: [
+        "-DEGL_EGLEXT_PROTOTYPES",
+        "-DGL_GLEXT_PROTOTYPES",
         "-Wall",
         "-Werror",
     ],
@@ -58,4 +70,30 @@ prebuilt_etc {
             src: "seccomp_policy/android.hardware.media.c2-extended-arm64.policy",
         },
     },
+}
+
+// The GPU's conversion of RGB to NV12, against its formula, and its time. It
+// needs the tablet: run it there.
+cc_test {
+    name: "gts6lwifi_gpu_converter_test",
+    vendor: true,
+    srcs: [
+        "GpuConverter.cpp",
+        "GpuConverterTest.cpp",
+    ],
+    header_libs: ["libdrm_headers"],
+    shared_libs: [
+        "libEGL",
+        "libGLESv2",
+        "libbase",
+        "libcutils",
+        "libnativewindow",
+    ],
+    cflags: [
+        "-DEGL_EGLEXT_PROTOTYPES",
+        "-DGL_GLEXT_PROTOTYPES",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
 }

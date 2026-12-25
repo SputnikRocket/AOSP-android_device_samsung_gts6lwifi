@@ -9,3 +9,10 @@ getcwd: 1
 pselect6: 1
 statfs: 1
 sysinfo: 1
+# Mesa's, for the encoders' conversion on the GPU: telling file descriptions
+# apart, and its threads' processors and priorities
+fcntl: 1
+getcpu: 1
+sched_getaffinity: 1
+sched_setaffinity: 1
+sched_setscheduler: 1
