@@ -44,4 +44,8 @@
     <string name="surround_multichannel">Use for 4 or more channels</string>
     <string name="surround_multichannel_summary">Films in 5.1 and the like get surround sound too, with each channel on more speakers. When off, each channel keeps to its own corner.</string>
     <string name="surround_details">Surround sound places a video\'s or a song\'s sound around you, and evens out quiet and loud parts. It works with the tablet\'s speakers, and with Bluetooth headphones and speakers. On the tablet\'s speakers, games and system sounds stay as they are, without the short delay it needs.</string>
+
+    <string name="desktop_mode_title">Enable desktop mode for primary display</string>
+    <string name="desktop_mode_summary">Keeps the taskbar on the home screen, and opens apps in windows. Restart the tablet to apply.</string>
+    <string name="desktop_mode_unavailable">Only available on userdebug and eng builds</string>
 </resources>

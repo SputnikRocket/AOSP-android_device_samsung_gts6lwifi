@@ -15,7 +15,7 @@
      limitations under the License.
 -->
 <!-- Settings injects the activities into its Display, Battery
-     and Sound pages -->
+     and Sound pages, and the provider's switch into Developer options -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.gts6lwifi.settings">
 
@@ -68,5 +68,15 @@
                 android:name="com.android.settings.summary"
                 android:resource="@string/surround_summary" />
         </activity>
+
+        <provider
+            android:name=".DeveloperOptionsProvider"
+            android:authorities="org.gts6lwifi.settings.developer"
+            android:exported="true"
+            android:permission="android.permission.WRITE_SECURE_SETTINGS">
+            <intent-filter>
+                <action android:name="com.android.settings.action.IA_SETTINGS" />
+            </intent-filter>
+        </provider>
     </application>
 </manifest>

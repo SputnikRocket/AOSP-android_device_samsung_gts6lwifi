@@ -19,11 +19,12 @@ package {
 }
 
 // The tablet's own settings, in Settings: the sunlight boost (Display), the
-// charge limit (Battery) and the surround sound (Sound). On system_ext, as it
-// talks to the platform's property service and the health HAL as a system app;
-// without it (under a generic system image) they stay as they were, off at
-// first. The pages are made of SettingsLib's parts, as Settings' own are:
-// Material 3 Expressive.
+// charge limit (Battery), the surround sound (Sound), and desktop mode for the
+// tablet's display (Developer options). On system_ext, as it talks to the
+// platform's property service and the health HAL as a system app; without it
+// (under a generic system image) they stay as they were, off at first. The
+// pages are made of SettingsLib's parts, as Settings' own are: Material 3
+// Expressive.
 android_app {
     name: "Gts6lwifiSettings",
     srcs: ["src/**/*.java"],
@@ -39,6 +40,7 @@ android_app {
         "SettingsLibMainSwitchPreference",
         "SettingsLibSelectorWithWidgetPreference",
         "SettingsLibSettingsTheme",
+        "SettingsLibTile",
         "android.hardware.health-V2-java",
         "androidx.fragment_fragment",
         "androidx.preference_preference",
