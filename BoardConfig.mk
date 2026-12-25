@@ -92,7 +92,6 @@ BOARD_DTBOIMG_PARTITION_SIZE := 10485760
 BOARD_KERNEL_CMDLINE := \
     androidboot.hardware=gts6lwifi \
     androidboot.boot_devices=soc@0/1d84000.ufshc \
-    androidboot.memcg=1 \
     androidboot.verifiedbootstate=orange \
     firmware_class.path=/vendor/firmware \
     printk.devkmsg=on \
@@ -117,6 +116,10 @@ TARGET_SELINUX_PERMISSIVE ?= true
 ifeq ($(TARGET_SELINUX_PERMISSIVE),true)
 BOARD_KERNEL_CMDLINE += androidboot.selinux=permissive
 endif
+
+# The vendor partition is built from the same sources as the system. KeyMint
+# marks its keys with both patch levels, and takes neither without this one.
+VENDOR_SECURITY_PATCH = $(PLATFORM_SECURITY_PATCH)
 
 # The stock vbmeta has to be replaced with one that disables verification
 BOARD_AVB_ENABLE := false
