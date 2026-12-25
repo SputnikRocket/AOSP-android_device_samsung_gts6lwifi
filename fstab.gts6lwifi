@@ -49,4 +49,3 @@ vendor                                             /vendor              erofs  r
 # when it is portable storage: without it, it is mounted for the system
 # only
 /devices/platform/soc@0/8804000.mmc/mmc_host/mmc*  auto                 auto   defaults                                                                                               voldmanaged=sdcard1:auto,encryptable=userdata
-/dev/block/zram0                                   none                 swap   defaults                                                                                               zramsize=50%

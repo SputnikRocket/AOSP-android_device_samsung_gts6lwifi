@@ -117,8 +117,11 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/init.gts6lwifi.usb.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.$(TARGET_HARDWARE).usb.rc \
     $(LOCAL_PATH)/ueventd.gts6lwifi.rc:$(TARGET_COPY_OUT_VENDOR)/etc/ueventd.rc
 
+# Compressed swap (zram), half the size of the RAM, which Android's memory
+# management daemon sets up once the boot is complete
 PRODUCT_VENDOR_PROPERTIES += \
-    persist.sys.zram_enabled=1
+    mmd.zram.enabled=true \
+    mmd.zram.comp_algorithm=lz4
 
 #
 # Graphics: Mesa freedreno (OpenGL ES 3.2) and turnip (Vulkan 1.3) on the MSM

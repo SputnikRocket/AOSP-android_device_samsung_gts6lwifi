@@ -1,4 +1,5 @@
-/dev/block/zram0						u:object_r:swap_block_device:s0
+# init may only switch the swap off, at shutdown, with this label
+/dev/block/zram0			u:object_r:swap_block_device:s0
 
 /dev/dri				u:object_r:dri_device:s0
 /dev/dri/card0				u:object_r:graphics_device:s0
