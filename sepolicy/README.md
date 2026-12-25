@@ -21,6 +21,10 @@
   (main, 755a64e), the policy for the thermal HAL, without the logging and
   control scripts, Tensor's debugfs and the statsd client.
 
-What was left out fails AOSP's Treble labeling check, enforced from board
-API level 202604: vendor policy must not use `coredomain` or label files on
-the system partition. The device uses neither tinymix nor a system libdrm.
+Vendor policy must not use `coredomain` or label files on the system partition:
+AOSP's Treble labeling check rejects db845c's tinymix domain and its label for
+the system's libdrm, which this tablet doesn't use.
+
+The tablet's settings app has its domain in
+[`../sepolicy_system_ext`](../sepolicy_system_ext). How to see what would be
+denied, and to enforce the policy: [Security](../README.md#security).

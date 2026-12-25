@@ -214,10 +214,8 @@ WIFI_HIDL_UNIFIED_SUPPLICANT_SERVICE_RC_ENTRY := true
 # channel (android.hardware.bluetooth-service.default)
 BOARD_HAVE_BLUETOOTH := true
 
-# Copies of device/linaro/dragonboard's sepolicy and its minigbm_msm one,
-# without what fails the Treble labeling check (enforced from board API
-# level 202604): the tinymix domain (coredomain, /system/bin/tinymix) and
-# the /system libdrm label. See sepolicy/README.md.
+# What this tablet needs of db845c's and Pixel's policies, and its own: see
+# sepolicy/README.md
 BOARD_SEPOLICY_DIRS += \
     device/samsung/gts6lwifi/sepolicy/dragonboard \
     device/samsung/gts6lwifi/sepolicy/minigbm_msm \

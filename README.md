@@ -13,9 +13,8 @@ Everything for this hardware is on the vendor partition (see [GSI](#gsi)).
 
 ## Status
 
-**Bring-up.** The tablet boots Android 17. SELinux is permissive
-(`androidboot.selinux=permissive`) and still logs denials. Each feature's
-history, commit by commit, is in [bringup-notes](bringup-notes/README.md),
+**Bring-up.** The tablet boots Android 17. SELinux is still permissive (see
+[Security](#security)). Each feature's history, commit by commit, is in [bringup-notes](bringup-notes/README.md),
 and the kernel tree has its own.
 
 | Area | State | Notes |
@@ -37,7 +36,7 @@ and the kernel tree has its own.
 | Temperatures, performance | Google's Pixel thermal HAL and power HAL (libperfmgr), configured for this tablet: stock's touch, app launch, storage and game loading boosts, and sustained performance mode. | [power and thermal](bringup-notes/power-and-thermal.md) |
 | Vibrator | This device's HAL, over the kernel's regulator-haptic: effects as pulses the coin motor can play | [vibrator](bringup-notes/vibrator.md) |
 | Keys and cover | Work; the cover puts the tablet to sleep and wakes it | [keys and cover](bringup-notes/keys-and-cover.md) |
-| KeyMint, Gatekeeper | Software implementations: the mainline kernel has no Qualcomm TEE (qseecom) driver | |
+| KeyMint, Gatekeeper | Software implementations: the mainline kernel has no Qualcomm TEE (qseecom) driver (see [Security](#security)) | |
 | S Pen, fingerprint, GNSS | Not yet | |
 
 ## Partitions
@@ -80,7 +79,13 @@ and 64 GB of RAM.
    mkdir -p .repo/local_manifests
    curl -o .repo/local_manifests/gts6lwifi.xml https://raw.githubusercontent.com/SputnikRocket/AOSP-android_device_samsung_gts6lwifi/main/local_manifests/gts6lwifi.xml
    repo sync -c -j8
+   device/samsung/gts6lwifi/patches/apply.sh
    ```
+
+   The last command, to run after every `repo sync`, applies what this tablet
+   needs in AOSP itself ([`patches`](patches/README.md)): Android 17 supports
+   kernels up to 6.18, and doesn't start on 7.3 without. The build stops if
+   it is missing.
 
    hexagonrpc is in this repository ([`hexagonrpc`](hexagonrpc)): a tree
    that also has `external/hexagonrpc` doesn't build, so remove that.
@@ -283,9 +288,10 @@ with the files from the new run.
   are small, 4-6 big, 7 the prime core): background tasks on two small
   cores; the system's background tasks, and those Android throttles with
   the screen off, on the small cores, as on stock; foreground apps off the
-  prime core. zram (half the RAM, lz4) is turned on, and the
-  kernel's console prints errors only: it is behind Android's display from
-  then on, and drawing each message would only cost power.
+  prime core. Android's memory management daemon turns zram on (half the
+  RAM, lz4: `mmd.zram.*` in `device.mk`), and the kernel's console prints
+  errors only: it is behind Android's display from then on, and drawing each
+  message would only cost power.
 * The kernel command line has `reboot=warm`: the bootloader acts on a
   restart reason (recovery, bootloader) only after a warm reset.
 * When init can't go on, it restarts into TWRP
@@ -519,6 +525,42 @@ device's own. It isn't Dolby Atmos, doesn't sound the same, and Android plays
 an Atmos track only if the app decodes it. Stock has no Dolby Vision: its HDR
 video is HDR10 and HDR10+.
 
+## Security
+
+The vendor partition follows what Android 17 asks of devices that launch with
+it (`PRODUCT_SHIPPING_API_LEVEL` 37, interface level 202604), though the tablet
+launched with Android 9: nothing here is from then. So there are no HIDL
+services, the build checks the vendor's SELinux labels, and debugfs is only
+mounted while a debuggable build starts (`setprop
+persist.dbg.keep_debugfs_mounted 1`, then a restart, keeps it).
+
+* **Services.** Each runs in a domain of its own, as a user other than root,
+  with only the capabilities it needs. The exceptions run as root: rmtfs and
+  `set_bdaddr.sh` with `NET_ADMIN`, tqftpserv with none, and the power HAL,
+  which schedules other processes' threads, with `SYS_NICE`; wpa_supplicant
+  starts as root, and becomes `wifi`. The video codecs' service has a seccomp
+  filter as well.
+* **SELinux** is permissive on `userdebug` and `eng` builds
+  (`androidboot.selinux=permissive`): it logs what it would deny. The policy
+  compiles with all of AOSP's neverallow rules, and is meant to be enforced. To
+  find out if something is missing, use the tablet for a while, then read the
+  denials:
+
+  ```bash
+  adb root
+  adb logcat -d -b all | grep "avc: "
+  ```
+
+  `adb shell setenforce 1` enforces the policy until the next restart, which is
+  the way to try it. `TARGET_SELINUX_PERMISSIVE=false` builds a `boot.img` that
+  enforces it from the start.
+* **Data** is encrypted: files with their own keys, and the file system's
+  metadata, by the UFS controller. The keys are protected by software KeyMint
+  and Gatekeeper, as the mainline kernel has no driver for Qualcomm's TEE: this
+  is weaker than stock.
+* **Verified boot** is off: the bootloader is unlocked, and only accepts
+  Samsung's keys.
+
 ## GSI
 
 Everything for this hardware is on the vendor partition, so that a generic
@@ -538,8 +580,8 @@ system image can take the place of `system`:
 
 One part is on `system_ext`: the tablet's settings app
 ([`settings`](settings)), for Settings' Sunlight boost, Surround sound and
-Protect battery switches, which sets system properties and calls the health HAL
-as a system app. Its pages are made of SettingsLib's parts, in Material 3
+Protect battery switches, which sets system properties and calls the health HAL,
+in an SELinux domain of its own. Its pages are made of SettingsLib's parts, in Material 3
 Expressive as Settings' own. Under a GSI it is absent, and all of them stay off.
 
 A GSI has not run on the tablet yet. It has to be Android 17 or newer: the
