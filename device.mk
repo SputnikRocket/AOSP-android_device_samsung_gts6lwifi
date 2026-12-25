@@ -78,7 +78,14 @@ PRODUCT_VENDOR_PROPERTIES += \
 PRODUCT_PACKAGES += \
     FrameworkOverlayGts6lwifi \
     SettingsProviderOverlayGts6lwifi \
+    SystemUIOverlayGts6lwifi \
     TetheringOverlayGts6lwifi
+
+# Wallpaper & style: colours, the lock screen's clock and shortcuts, icons
+PRODUCT_PACKAGES += \
+    ThemePicker \
+    preinstalled-packages-platform-aosp-product.xml \
+    privapp-permissions-gts6lwifi-wallpaper.xml
 
 # The tablet's own settings, in Settings (settings/): on system_ext, so
 # absent under a generic system image, where they stay off
