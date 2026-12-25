@@ -95,4 +95,9 @@
         <item>1</item>
         <item>2</item>
     </integer-array>
+
+    <!-- Night Light and Extra dim (Settings, Display and Accessibility): the
+         display controller applies their colour matrix (its DSPPs' PCC),
+         without the GPU -->
+    <bool name="config_setColorTransformAccelerated">true</bool>
 </resources>
