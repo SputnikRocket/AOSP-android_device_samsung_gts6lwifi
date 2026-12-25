@@ -192,6 +192,12 @@ PRODUCT_VENDOR_PROPERTIES += \
 PRODUCT_VENDOR_PROPERTIES += \
     ro.sf.lcd_density=320
 
+# Blurred backgrounds, for the notification shade, the power menu and other
+# windows that ask for it. "Reduce blur effects", in Settings' accessibility
+# pages, turns them off.
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.surface_flinger.supports_background_blur=1
+
 # The panel's brightness in nits, and stock's default and thermal limits,
 # for the display manager
 PRODUCT_COPY_FILES += \
