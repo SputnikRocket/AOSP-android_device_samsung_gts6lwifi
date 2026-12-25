@@ -123,6 +123,20 @@ on sys-boot-completed-set && property:persist.sys.zram_enabled=1
 on shutdown
     stop rmtfs
 
+# The composer's APEX defines this service too, in class early_hal: init reads
+# /vendor/etc/init before the APEXes' scripts, and ignores the later definition.
+# So early, before the APEXes in /data are there, the composer can't load the
+# graphics mapper from /vendor, and its start fails for good: AOSP's early start
+# is for devices without compressed APEXes, which mount all of them at once.
+service vendor.hwcomposer-3 /apex/com.android.hardware.graphics.composer/bin/hw/android.hardware.composer.hwc3-service.drm
+    class hal animation
+    interface aidl android.hardware.graphics.composer3.IComposer/default
+    user system
+    group graphics drmrpc
+    capabilities SYS_NICE
+    onrestart restart surfaceflinger
+    task_profiles ServiceCapacityLow
+
 # -s: rmtfs starts the modem (and the WLAN firmware with it) once it serves
 # the modem's file system. Both log to the kernel log (userdebug and eng
 # builds): what the modem asks for, and what fails; rmtfs (-v) each request
