@@ -1,0 +1,90 @@
+EGL: Have room for 512 functions from eglGetProcAddress
+
+libEGL has a slot for each function that it doesn't know itself and an app asks
+eglGetProcAddress for, 256 for each process, and answers null when they are
+used up. Mesa has an address for each of desktop OpenGL's functions as well, so
+an app that asks for all functions it knows, as Skia's and other loaders do,
+runs out of them, and then lacks some that it needs: one closed right after its
+start, "Could not create Skia Direct Context from GL interface". About 325 were
+asked for.
+
+---
+diff --git a/opengl/libs/EGL/getProcAddress.cpp b/opengl/libs/EGL/getProcAddress.cpp
+index e0ba946..ab61548 100644
+--- a/opengl/libs/EGL/getProcAddress.cpp
++++ b/opengl/libs/EGL/getProcAddress.cpp
+@@ -44,6 +44,7 @@ namespace android {
+             "ldr   r12, [r12, %[tls]] \n"                       \
+             "cmp   r12, #0            \n"                       \
+             "addne r12, %[api]        \n"                       \
++            "addne r12, %[api_hi]     \n"                       \
+             "ldrne r12, [r12, %[ext]] \n"                       \
+             "cmpne r12, #0            \n"                       \
+             "bxne  r12                \n"                       \
+@@ -52,7 +53,8 @@ namespace android {
+             : [tls] "J"(TLS_SLOT_OPENGL_API*4),                 \
+               [ext] "J"(__builtin_offsetof(gl_hooks_t,          \
+                                       ext.extensions[0])),      \
+-              [api] "I"(_api*sizeof(void*))                     \
++              [api] "I"((_api*sizeof(void*)) & 0x3fc),          \
++              [api_hi] "I"((_api*sizeof(void*)) & ~0x3fc)       \
+             : "r12"                                             \
+             );
+ 
+@@ -191,7 +193,39 @@ namespace android {
+     name(224) name(225) name(226) name(227) name(228) name(229) name(230) name(231) \
+     name(232) name(233) name(234) name(235) name(236) name(237) name(238) name(239) \
+     name(240) name(241) name(242) name(243) name(244) name(245) name(246) name(247) \
+-    name(248) name(249) name(250) name(251) name(252) name(253) name(254) name(255)
++    name(248) name(249) name(250) name(251) name(252) name(253) name(254) name(255) \
++    name(256) name(257) name(258) name(259) name(260) name(261) name(262) name(263) \
++    name(264) name(265) name(266) name(267) name(268) name(269) name(270) name(271) \
++    name(272) name(273) name(274) name(275) name(276) name(277) name(278) name(279) \
++    name(280) name(281) name(282) name(283) name(284) name(285) name(286) name(287) \
++    name(288) name(289) name(290) name(291) name(292) name(293) name(294) name(295) \
++    name(296) name(297) name(298) name(299) name(300) name(301) name(302) name(303) \
++    name(304) name(305) name(306) name(307) name(308) name(309) name(310) name(311) \
++    name(312) name(313) name(314) name(315) name(316) name(317) name(318) name(319) \
++    name(320) name(321) name(322) name(323) name(324) name(325) name(326) name(327) \
++    name(328) name(329) name(330) name(331) name(332) name(333) name(334) name(335) \
++    name(336) name(337) name(338) name(339) name(340) name(341) name(342) name(343) \
++    name(344) name(345) name(346) name(347) name(348) name(349) name(350) name(351) \
++    name(352) name(353) name(354) name(355) name(356) name(357) name(358) name(359) \
++    name(360) name(361) name(362) name(363) name(364) name(365) name(366) name(367) \
++    name(368) name(369) name(370) name(371) name(372) name(373) name(374) name(375) \
++    name(376) name(377) name(378) name(379) name(380) name(381) name(382) name(383) \
++    name(384) name(385) name(386) name(387) name(388) name(389) name(390) name(391) \
++    name(392) name(393) name(394) name(395) name(396) name(397) name(398) name(399) \
++    name(400) name(401) name(402) name(403) name(404) name(405) name(406) name(407) \
++    name(408) name(409) name(410) name(411) name(412) name(413) name(414) name(415) \
++    name(416) name(417) name(418) name(419) name(420) name(421) name(422) name(423) \
++    name(424) name(425) name(426) name(427) name(428) name(429) name(430) name(431) \
++    name(432) name(433) name(434) name(435) name(436) name(437) name(438) name(439) \
++    name(440) name(441) name(442) name(443) name(444) name(445) name(446) name(447) \
++    name(448) name(449) name(450) name(451) name(452) name(453) name(454) name(455) \
++    name(456) name(457) name(458) name(459) name(460) name(461) name(462) name(463) \
++    name(464) name(465) name(466) name(467) name(468) name(469) name(470) name(471) \
++    name(472) name(473) name(474) name(475) name(476) name(477) name(478) name(479) \
++    name(480) name(481) name(482) name(483) name(484) name(485) name(486) name(487) \
++    name(488) name(489) name(490) name(491) name(492) name(493) name(494) name(495) \
++    name(496) name(497) name(498) name(499) name(500) name(501) name(502) name(503) \
++    name(504) name(505) name(506) name(507) name(508) name(509) name(510) name(511)
+ 
+ 
+ GL_EXTENSION_LIST(GL_EXTENSION)
+diff --git a/opengl/libs/hooks.h b/opengl/libs/hooks.h
+index 86fec21..7112942 100644
+--- a/opengl/libs/hooks.h
++++ b/opengl/libs/hooks.h
+@@ -42,8 +42,9 @@
+ // maximum number of GL extensions that can be used simultaneously in
+ // a given process. this limitation exists because we need to have
+ // a static function for each extension and currently these static functions
+-// are generated at compile time.
+-#define MAX_NUMBER_OF_GL_EXTENSIONS 256
++// are generated at compile time. Mesa also has addresses for desktop OpenGL's
++// functions, so an app that asks for all it knows of needs more than 256.
++#define MAX_NUMBER_OF_GL_EXTENSIONS 512
+ 
+ 
+ #include <bionic/tls.h>  /* special private C library header */
