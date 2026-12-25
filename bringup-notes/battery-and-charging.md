@@ -141,3 +141,7 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-24 `9ce019b` **README: Format the sources as AOSP does**
   The lines that had grown past 100 columns, and some alignment. Only white
   space changes.
+
+- 2026-12-25 `af021dd` **settings: Run the tablet's settings app as itself, not as the system user**
+  The settings app ran as the system user, for two things: the charging policy
+  and three properties. It has a user ID and an SELinux domain of its own now.

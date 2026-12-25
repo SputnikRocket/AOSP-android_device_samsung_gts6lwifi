@@ -161,3 +161,21 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-24 `091f91b` **Include the C++ headers for what is used**
   The thermal HAL didn't build with Android 17 QPR2's C++ library.
+
+- 2026-12-25 `49392c2` **boot: Patch netd's BPF programs in for Linux 7.3 on Android 17 QPR2**
+  The tablet restarted at each boot. netd's BPF programs, which count and
+  filter the network's traffic, are written for the kernels that an Android
+  release supports: Android 17's know 7.3 as a kernel for Android 18 only, so
+  three that must be there had no version to load. patches/apply.sh lets them
+  load, and the build stops if it wasn't run. Android 17 supports kernels up
+  to 6.18.
+
+- 2026-12-25 `d5f58ce` **boot: Launch level 37, as the vendor partition is Android 17's own**
+  With the level of the stock software (Android 9), Android 17 treated the
+  vendor partition as an old one: HIDL's service managers came back, the build
+  left out checks, and Android turned off 10-bit video formats and stable
+  identities for monitors. The vendor partition is Android 17's own, so say
+  so. wificond is gone with it: the framework scans for Wi-Fi networks itself.
+  A microSD card adopted before has to be formatted again: adopted storage is
+  encrypted with dm-default-key now, not dm-crypt. /data's encryption is the
+  same.

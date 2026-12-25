@@ -96,3 +96,20 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-24 `9ce019b` **README: Format the sources as AOSP does**
   The lines that had grown past 100 columns, and some alignment. Only white
   space changes.
+
+- 2026-12-25 `f7fa8b8` **sepolicy: Only what this tablet needs of db845c's policy, and what QPR2 needs**
+  db845c's policy had come as a whole, with domains of tools that aren't here
+  and permissions that this tablet has no use for. What Android 17 QPR2 needs
+  is added: minigbm's new options, the disk's discard limit whatever the
+  disk's name, servicemanager's calls back to the HALs that wait for another
+  one, and KeyMint's look at the serial number.
+
+- 2026-12-25 `d5f58ce` **boot: Launch level 37, as the vendor partition is Android 17's own**
+  With the level of the stock software (Android 9), Android 17 treated the
+  vendor partition as an old one: HIDL's service managers came back, the build
+  left out checks, and Android turned off 10-bit video formats and stable
+  identities for monitors. The vendor partition is Android 17's own, so say
+  so. wificond is gone with it: the framework scans for Wi-Fi networks itself.
+  A microSD card adopted before has to be formatted again: adopted storage is
+  encrypted with dm-default-key now, not dm-crypt. /data's encryption is the
+  same.

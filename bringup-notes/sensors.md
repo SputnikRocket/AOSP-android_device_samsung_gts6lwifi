@@ -161,3 +161,7 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   After a restart of Android's framework, direct channels stayed open, and
   kept their sensors running. And the step counter's total went back when the
   SLPI had restarted.
+
+- 2026-12-25 `d38f028` **boot: Leave out what Android 17 has as its default**
+  With the launch level at 37, more is Android's default, and nothing here has
+  to ask for it: device features, properties, and build variables.

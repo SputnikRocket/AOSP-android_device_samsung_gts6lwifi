@@ -79,3 +79,59 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-24 `3936e15` **boot: Mount debugfs on debuggable builds only**
   db845c's script mounted it on every build, and let everyone write the
   kernel's test interface for fences.
+
+- 2026-12-25 `49392c2` **boot: Patch netd's BPF programs in for Linux 7.3 on Android 17 QPR2**
+  The tablet restarted at each boot. netd's BPF programs, which count and
+  filter the network's traffic, are written for the kernels that an Android
+  release supports: Android 17's know 7.3 as a kernel for Android 18 only, so
+  three that must be there had no version to load. patches/apply.sh lets them
+  load, and the build stops if it wasn't run. Android 17 supports kernels up
+  to 6.18.
+
+- 2026-12-25 `e693433` **graphics: Start the composer when the graphics mapper can be loaded**
+  The composer started before the APEXes on /data were mounted, as AOSP has it
+  from Android 17 QPR2 on, where it can't load the graphics mapper from the
+  vendor partition, and Android never got a display. AOSP means that early
+  start for devices that mount all APEXes at once. Start it with the other
+  HALs, as before.
+
+- 2026-12-25 `f7fa8b8` **sepolicy: Only what this tablet needs of db845c's policy, and what QPR2 needs**
+  db845c's policy had come as a whole, with domains of tools that aren't here
+  and permissions that this tablet has no use for. What Android 17 QPR2 needs
+  is added: minigbm's new options, the disk's discard limit whatever the
+  disk's name, servicemanager's calls back to the HALs that wait for another
+  one, and KeyMint's look at the serial number.
+
+- 2026-12-25 `3809718` **boot: A switch for enforcing SELinux**
+  A build that enforces the policy on userdebug, too, without editing the
+  kernel command line.
+
+- 2026-12-25 `b092f14` **boot: Limit the root services to the capabilities they need**
+  rmtfs, tqftpserv and the power HAL ran as root with every capability.
+
+- 2026-12-25 `d5f58ce` **boot: Launch level 37, as the vendor partition is Android 17's own**
+  With the level of the stock software (Android 9), Android 17 treated the
+  vendor partition as an old one: HIDL's service managers came back, the build
+  left out checks, and Android turned off 10-bit video formats and stable
+  identities for monitors. The vendor partition is Android 17's own, so say
+  so. wificond is gone with it: the framework scans for Wi-Fi networks itself.
+  A microSD card adopted before has to be formatted again: adopted storage is
+  encrypted with dm-default-key now, not dm-crypt. /data's encryption is the
+  same.
+
+- 2026-12-25 `ef99cd5` **storage: Leave the compressed swap to Android's memory management daemon**
+  Android 17's memory management daemon (mmd) sets zram up, from properties,
+  in place of the fstab and swapon_all.
+
+- 2026-12-25 `926ce3a` **boot: Give the vendor partition its security patch level**
+  Without the vendor partition's patch level, the software KeyMint marked no
+  key with Android's version or patch levels.
+
+- 2026-12-25 `d38f028` **boot: Leave out what Android 17 has as its default**
+  With the launch level at 37, more is Android's default, and nothing here has
+  to ask for it: device features, properties, and build variables.
+
+- 2026-12-25 `20b300d` **boot: Print only critical kernel messages behind Android's display**
+  The console shows again at shutdown, with messages that Android's services
+  had printed as errors, but aren't: a process group's cgroup.kill, or a USB
+  driver's place in /sys, that was already gone.

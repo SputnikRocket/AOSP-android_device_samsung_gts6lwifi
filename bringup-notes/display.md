@@ -171,3 +171,35 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-24 `f94a78f` **display: Freeform windows on the tablet's own display**
   As on an external one. Apps still open full screen.
+
+- 2026-12-25 `e693433` **graphics: Start the composer when the graphics mapper can be loaded**
+  The composer started before the APEXes on /data were mounted, as AOSP has it
+  from Android 17 QPR2 on, where it can't load the graphics mapper from the
+  vendor partition, and Android never got a display. AOSP means that early
+  start for devices that mount all APEXes at once. Start it with the other
+  HALs, as before.
+
+- 2026-12-25 `f7fa8b8` **sepolicy: Only what this tablet needs of db845c's policy, and what QPR2 needs**
+  db845c's policy had come as a whole, with domains of tools that aren't here
+  and permissions that this tablet has no use for. What Android 17 QPR2 needs
+  is added: minigbm's new options, the disk's discard limit whatever the
+  disk's name, servicemanager's calls back to the HALs that wait for another
+  one, and KeyMint's look at the serial number.
+
+- 2026-12-25 `d5f58ce` **boot: Launch level 37, as the vendor partition is Android 17's own**
+  With the level of the stock software (Android 9), Android 17 treated the
+  vendor partition as an old one: HIDL's service managers came back, the build
+  left out checks, and Android turned off 10-bit video formats and stable
+  identities for monitors. The vendor partition is Android 17's own, so say
+  so. wificond is gone with it: the framework scans for Wi-Fi networks itself.
+  A microSD card adopted before has to be formatted again: adopted storage is
+  encrypted with dm-default-key now, not dm-crypt. /data's encryption is the
+  same.
+
+- 2026-12-25 `af021dd` **settings: Run the tablet's settings app as itself, not as the system user**
+  The settings app ran as the system user, for two things: the charging policy
+  and three properties. It has a user ID and an SELinux domain of its own now.
+
+- 2026-12-25 `d38f028` **boot: Leave out what Android 17 has as its default**
+  With the launch level at 37, more is Android's default, and nothing here has
+  to ask for it: device features, properties, and build variables.

@@ -65,3 +65,7 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-23 `81eb3ab` **audio: Surround sound, for media on the speakers and for Bluetooth**
   See audio.md: it is applied to what goes to headphones and speakers over
   A2DP.
+
+- 2026-12-25 `d38f028` **boot: Leave out what Android 17 has as its default**
+  With the launch level at 37, more is Android's default, and nothing here has
+  to ask for it: device features, properties, and build variables.

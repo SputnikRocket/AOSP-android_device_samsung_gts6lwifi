@@ -178,3 +178,17 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-24 `091f91b` **Include the C++ headers for what is used**
   The thermal HAL didn't build with Android 17 QPR2's C++ library.
+
+- 2026-12-25 `f7fa8b8` **sepolicy: Only what this tablet needs of db845c's policy, and what QPR2 needs**
+  db845c's policy had come as a whole, with domains of tools that aren't here
+  and permissions that this tablet has no use for. What Android 17 QPR2 needs
+  is added: minigbm's new options, the disk's discard limit whatever the
+  disk's name, servicemanager's calls back to the HALs that wait for another
+  one, and KeyMint's look at the serial number.
+
+- 2026-12-25 `b092f14` **boot: Limit the root services to the capabilities they need**
+  rmtfs, tqftpserv and the power HAL ran as root with every capability.
+
+- 2026-12-25 `ef99cd5` **storage: Leave the compressed swap to Android's memory management daemon**
+  Android 17's memory management daemon (mmd) sets zram up, from properties,
+  in place of the fstab and swapon_all.

@@ -64,3 +64,11 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   the USB port; thermal by this device's HAL over the kernel's thermal zones
   and cooling devices; and the power statistics HAL, with no rail monitors to
   read, is left out.
+
+- 2026-12-25 `b092f14` **boot: Limit the root services to the capabilities they need**
+  rmtfs, tqftpserv and the power HAL ran as root with every capability.
+
+- 2026-12-25 `20b300d` **boot: Print only critical kernel messages behind Android's display**
+  The console shows again at shutdown, with messages that Android's services
+  had printed as errors, but aren't: a process group's cgroup.kill, or a USB
+  driver's place in /sys, that was already gone.

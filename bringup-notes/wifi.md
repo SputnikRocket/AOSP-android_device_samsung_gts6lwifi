@@ -125,3 +125,25 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   IPv4 addresses for wake on WLAN, and its question for the interface
   (RTM_GETLINK) was denied: only logged while SELinux is permissive, but a
   user build of a GSI enforces it. Allow the two messages it sends.
+
+- 2026-12-25 `49392c2` **boot: Patch netd's BPF programs in for Linux 7.3 on Android 17 QPR2**
+  The tablet restarted at each boot. netd's BPF programs, which count and
+  filter the network's traffic, are written for the kernels that an Android
+  release supports: Android 17's know 7.3 as a kernel for Android 18 only, so
+  three that must be there had no version to load. patches/apply.sh lets them
+  load, and the build stops if it wasn't run. Android 17 supports kernels up
+  to 6.18.
+
+- 2026-12-25 `d5f58ce` **boot: Launch level 37, as the vendor partition is Android 17's own**
+  With the level of the stock software (Android 9), Android 17 treated the
+  vendor partition as an old one: HIDL's service managers came back, the build
+  left out checks, and Android turned off 10-bit video formats and stable
+  identities for monitors. The vendor partition is Android 17's own, so say
+  so. wificond is gone with it: the framework scans for Wi-Fi networks itself.
+  A microSD card adopted before has to be formatted again: adopted storage is
+  encrypted with dm-default-key now, not dm-crypt. /data's encryption is the
+  same.
+
+- 2026-12-25 `d38f028` **boot: Leave out what Android 17 has as its default**
+  With the launch level at 37, more is Android's default, and nothing here has
+  to ask for it: device features, properties, and build variables.
