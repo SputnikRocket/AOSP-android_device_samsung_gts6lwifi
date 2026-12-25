@@ -141,7 +141,6 @@ TARGET_COPY_OUT_VENDOR := vendor
 BOARD_USES_METADATA_PARTITION := true
 TARGET_USERIMAGES_USE_F2FS := true
 TARGET_USERIMAGES_USE_EXT4 := true
-BOARD_F2FS_BLOCKSIZE := 4096
 # Raw images, to write them with dd or TWRP's "Install Image"
 TARGET_USERIMAGES_SPARSE_EROFS_DISABLED := true
 TARGET_USERIMAGES_SPARSE_EXT_DISABLED := true
@@ -172,9 +171,6 @@ AB_OTA_UPDATER := false
 #
 # Graphics
 #
-BOARD_USES_DRM_HWCOMPOSER := true
-TARGET_USES_HWC2 := true
-
 # Mesa from upstream's main branch, built with its own meson build
 # (vendor/mesa3d/android): freedreno for OpenGL ES, turnip for Vulkan.
 # local_manifests/gts6lwifi.xml puts it in vendor/mesa3d, next to AOSP's

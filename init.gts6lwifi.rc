@@ -16,15 +16,6 @@
 
 import /vendor/etc/init/hw/init.${ro.hardware}.usb.rc
 
-on init
-    symlink /sdcard /storage/sdcard0
-
-    # Boot-time cpusets; narrowed once boot completes
-    write /dev/cpuset/foreground/cpus 0-7
-    write /dev/cpuset/background/cpus 0-7
-    write /dev/cpuset/system-background/cpus 0-7
-    write /dev/cpuset/top-app/cpus 0-7
-
 on early-fs
     mkdir /mnt/vendor/sec_efs 0755 root root
     mkdir /mnt/vendor/persist 0755 root root

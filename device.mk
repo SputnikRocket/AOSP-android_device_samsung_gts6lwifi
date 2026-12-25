@@ -149,14 +149,13 @@ PRODUCT_PACKAGES += \
 # level 1, which freedreno and turnip support on the A640. The dEQP levels
 # are what Vulkan 1.3 requires at least.
 #
-# The UI renders with OpenGL ES (skiagl), as on db845c: to try Vulkan,
-# setprop debug.hwui.renderer skiavk, then restart the framework
+# The UI renders with OpenGL ES, as TARGET_USES_VULKAN isn't set: to try
+# Vulkan, setprop debug.hwui.renderer skiavk, then restart the framework
 # (stop; start).
 PRODUCT_VENDOR_PROPERTIES += \
     ro.hardware.egl=mesa \
     ro.hardware.vulkan=freedreno \
-    ro.opengles.version=196610 \
-    debug.hwui.renderer=skiagl
+    ro.opengles.version=196610
 
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.opengles.aep.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.opengles.aep.xml \
@@ -184,11 +183,8 @@ PRODUCT_VENDOR_PROPERTIES += \
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/display/display_port_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/displayconfig/display_port_0.xml
 
-TARGET_USES_VULKAN := true
-
 #
-# Device features. IPsec tunnels (Android's own IKEv2/IPsec VPN) need the
-# kernel's XFRM interfaces, which GKI has. Freeform windows are for the
+# Device features: AOSP's for tablets, and more. Freeform windows are for the
 # desktop, on the tablet's display and an external one
 # (config_isDesktopModeSupported in the framework overlay): the window manager
 # only lets a display host a desktop when the device has this feature.
@@ -197,13 +193,7 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/tablet_core_hardware.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/tablet_core_hardware.xml \
     frameworks/native/data/etc/android.hardware.touchscreen.multitouch.jazzhand.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.touchscreen.multitouch.jazzhand.xml \
     frameworks/native/data/etc/android.hardware.usb.host.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.usb.host.xml \
-    frameworks/native/data/etc/android.software.app_widgets.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.app_widgets.xml \
-    frameworks/native/data/etc/android.software.backup.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.backup.xml \
-    frameworks/native/data/etc/android.software.device_admin.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.device_admin.xml \
-    frameworks/native/data/etc/android.software.freeform_window_management.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.freeform_window_management.xml \
-    frameworks/native/data/etc/android.software.ipsec_tunnels.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.ipsec_tunnels.xml \
-    frameworks/native/data/etc/android.software.print.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.print.xml \
-    frameworks/native/data/etc/android.software.voice_recognizers.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.voice_recognizers.xml
+    frameworks/native/data/etc/android.software.freeform_window_management.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.freeform_window_management.xml
 
 #
 # HALs. There is no TEE support (qseecom) in the mainline kernel, so
@@ -292,7 +282,6 @@ PRODUCT_COPY_FILES += \
 # Media: the software codecs, with db845c's (board independent) configuration
 PRODUCT_COPY_FILES += \
     device/linaro/dragonboard/etc/media_codecs.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs.xml \
-    frameworks/av/media/libeffects/data/audio_effects.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_effects.xml \
     frameworks/av/media/libstagefright/data/media_codecs_google_video.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs_google_video.xml \
     frameworks/av/media/libstagefright/data/media_codecs_google_audio.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs_google_audio.xml
 
@@ -369,8 +358,6 @@ PRODUCT_PACKAGES += \
 
 # The sensors stock declares (as LineageOS's tree for the LTE model does)
 PRODUCT_COPY_FILES += \
-    frameworks/native/data/etc/android.hardware.sensor.accelerometer.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.accelerometer.xml \
-    frameworks/native/data/etc/android.hardware.sensor.compass.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.compass.xml \
     frameworks/native/data/etc/android.hardware.sensor.gyroscope.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.gyroscope.xml \
     frameworks/native/data/etc/android.hardware.sensor.light.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.light.xml \
     frameworks/native/data/etc/android.hardware.sensor.stepcounter.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.stepcounter.xml \
@@ -415,7 +402,6 @@ PRODUCT_PACKAGES += \
     wpa_supplicant.conf
 
 PRODUCT_VENDOR_PROPERTIES += \
-    wifi.interface=wlan0 \
     wifi.direct.interface=p2p-dev-wlan0
 
 PRODUCT_COPY_FILES += \
@@ -434,7 +420,6 @@ PRODUCT_PACKAGES += \
     set_bdaddr.sh
 
 PRODUCT_COPY_FILES += \
-    frameworks/native/data/etc/android.hardware.bluetooth.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.bluetooth.xml \
     frameworks/native/data/etc/android.hardware.bluetooth_le.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.bluetooth_le.xml
 
 # The Bluetooth profiles, which the stack only enables when told to (db845c's
@@ -449,7 +434,6 @@ PRODUCT_VENDOR_PROPERTIES += \
     bluetooth.profile.asha.central.enabled=true \
     bluetooth.profile.avrcp.target.enabled=true \
     bluetooth.profile.bas.client.enabled=true \
-    bluetooth.profile.gatt.enabled=true \
     bluetooth.profile.hfp.ag.enabled=true \
     bluetooth.profile.hid.device.enabled=true \
     bluetooth.profile.hid.host.enabled=true \
@@ -457,13 +441,7 @@ PRODUCT_VENDOR_PROPERTIES += \
     bluetooth.profile.opp.enabled=true \
     bluetooth.profile.pan.nap.enabled=true \
     bluetooth.profile.pan.panu.enabled=true \
-    bluetooth.profile.pbap.server.enabled=true \
-    bluetooth.profile.bap.broadcast.assist.enabled=false \
-    bluetooth.profile.bap.unicast.client.enabled=false \
-    bluetooth.profile.ccp.server.enabled=false \
-    bluetooth.profile.csip.set_coordinator.enabled=false \
-    bluetooth.profile.hap.client.enabled=false \
-    bluetooth.profile.vcp.controller.enabled=false
+    bluetooth.profile.pbap.server.enabled=true
 
 DEVICE_MANIFEST_FILE := $(LOCAL_PATH)/manifest.xml
 
