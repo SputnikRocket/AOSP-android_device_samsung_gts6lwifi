@@ -108,4 +108,12 @@
 
     <!-- Widgets on the lock screen (see SystemUIOverlay), on by default -->
     <bool name="config_glanceableHubEnabledByDefault">true</bool>
+
+    <!-- With the screen off, a notification lights it for some seconds
+         (Settings, Display, Lock screen): the only part of the ambient display
+         here. The always-on one would keep the tablet from suspending. The
+         cover, when closed, keeps the screen off. 28 nits: AOSP's default is
+         the lowest brightness, which can't be read by day -->
+    <string name="config_dozeComponent">com.android.systemui/com.android.systemui.doze.DozeService</string>
+    <item name="config_screenBrightnessDozeFloat" format="float" type="dimen">0.0664</item>
 </resources>
