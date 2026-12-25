@@ -7,6 +7,9 @@ allow tqftpserv vendor_firmware_file:lnk_file read;
 allow tqftpserv mnt_vendor_file:dir search;
 allow tqftpserv gts6lwifi_apnhlos_file:dir search;
 
+# Both look for the modem in /sys/class/remoteproc
+allow { rmtfs tqftpserv } sysfs:dir { open read };
+
 # Their output, to the kernel log (stdio_to_kmsg)
 userdebug_or_eng(`
   allow tqftpserv kmsg_debug_device:chr_file { getattr ioctl write };
