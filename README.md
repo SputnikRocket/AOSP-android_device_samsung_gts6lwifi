@@ -34,6 +34,7 @@ and the kernel tree has its own.
 | Battery | Level, temperature, health (the measured capacity's share of the design's), charge left and charge cycles, through AOSP's health HAL with a cycle counter; stock's charge currents, temperature limits and ageing compensation (a lower full voltage as the cycles add up). Fast charging as stock: Samsung AFC and Quick Charge 2.0 at 9 V, and a USB Type-C or Power Delivery charger's current, up to 15 W, less when the tablet or the charger is hot. Settings, Battery, Protect battery charges to 85%, as stock's battery protection | [battery and charging](bringup-notes/battery-and-charging.md) |
 | Suspend, Doze | Works: the tablet suspends with the screen off, and wakes on the power key, a double tap, or the charger's checks. Doze holds apps' background work to maintenance windows, as on stock | [power and thermal](bringup-notes/power-and-thermal.md) |
 | Temperatures, performance | Google's Pixel thermal HAL and power HAL (libperfmgr), configured for this tablet: stock's touch, app launch, storage and game loading boosts, and sustained performance mode. | [power and thermal](bringup-notes/power-and-thermal.md) |
+| Interface | AOSP's for a tablet: Settings in two panes, Wallpaper & style (colours, the lock screen's clock and shortcuts), blurred backgrounds, Night Light and Extra dim, up to four users and a guest, widgets on the lock screen, a notification lights the screen for some seconds, and desktop windows. No always-on display: it would keep the tablet from suspending | [display](bringup-notes/display.md) |
 | Vibrator | This device's HAL, over the kernel's regulator-haptic: effects as pulses the coin motor can play | [vibrator](bringup-notes/vibrator.md) |
 | Keys and cover | Work; the cover puts the tablet to sleep and wakes it | [keys and cover](bringup-notes/keys-and-cover.md) |
 | KeyMint, Gatekeeper | Software implementations: the mainline kernel has no Qualcomm TEE (qseecom) driver (see [Security](#security)) | |
@@ -574,16 +575,16 @@ system image can take the place of `system`:
   and the kernel modules;
 * the init scripts, the fstab, ueventd's rules and the SELinux policy
   (Treble compliant: no `coredomain`, no labels on system files);
-* the framework's, the settings' defaults and the Wi-Fi service's settings,
-  as runtime resource overlays on `/vendor/overlay`, and the properties
+* the framework's, the system UI's, Settings' and the Wi-Fi service's
+  configuration, as runtime resource overlays on `/vendor/overlay`, and the properties
   (display density, graphics, Wi-Fi interfaces, Bluetooth profiles) in
   `vendor/build.prop`.
 
 One part is on `system_ext`: the tablet's settings app
 ([`settings`](settings)), for Settings' Sunlight boost, Surround sound and
 Protect battery switches, which sets system properties and calls the health HAL,
-in an SELinux domain of its own. Its pages are made of SettingsLib's parts, in Material 3
-Expressive as Settings' own. Under a GSI it is absent, and all of them stay off.
+in an SELinux domain of its own. Its pages are made of SettingsLib's parts, in
+Material 3 Expressive as Settings' own. Under a GSI it is absent, and all of them stay off.
 
 A GSI has not run on the tablet yet. It has to be Android 17 or newer: the
 vendor's SELinux policy is Android 17's (202604), and init stops on a system
