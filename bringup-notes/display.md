@@ -234,3 +234,7 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-25 `a204061` **settings: Desktop mode for the tablet's display, in Developer options**
   On the home screen, the launcher's own row of apps takes the taskbar's
   place, unless the display is in desktop mode. Off by default.
+
+- 2026-12-25 `b0420e9` **graphics: Draw the interface with Vulkan**
+  The display controller can flip and turn a picture by 180 degrees, but not
+  by 90, and the panel is a landscape one.

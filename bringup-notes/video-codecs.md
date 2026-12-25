@@ -113,3 +113,11 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   A microSD card adopted before has to be formatted again: adopted storage is
   encrypted with dm-default-key now, not dm-crypt. /data's encryption is the
   same.
+
+- 2026-12-25 `64a9f22` **media: Convert screen recordings from cached memory**
+  The recording's frames came to the CPU through memory that it reads slowly,
+  by minigbm's choice for all buffers. A patch to minigbm.
+
+- 2026-12-25 `1ad0af4` **media: Ask for a video frame's display time only when it's due**
+  The media server used 5 to 11 % more of a core for a video since Android 17
+  QPR2. This is the likely reason; it isn't measured yet. A patch to AOSP.

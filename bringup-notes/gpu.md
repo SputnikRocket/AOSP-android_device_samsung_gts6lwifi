@@ -67,3 +67,11 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-25 `62e46ef` **graphics: Leave the composition to the display controller again**
   The GPU drew nearly every frame since Android 17 QPR2, which looked right,
   but costs power. A patch to AOSP, upstream's own.
+
+- 2026-12-25 `64a9f22` **media: Convert screen recordings from cached memory**
+  The recording's frames came to the CPU through memory that it reads slowly,
+  by minigbm's choice for all buffers. A patch to minigbm.
+
+- 2026-12-25 `b0420e9` **graphics: Draw the interface with Vulkan**
+  The display controller can flip and turn a picture by 180 degrees, but not
+  by 90, and the panel is a landscape one.

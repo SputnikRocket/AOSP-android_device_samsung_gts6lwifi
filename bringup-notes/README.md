@@ -7,10 +7,10 @@ each. Commits that only edit the documentation are left out.
 
 | Feature | Commits |
 | --- | --- |
-| [Display](display.md) | 44 |
+| [Display](display.md) | 45 |
 | [Touchscreen](touchscreen.md) | 3 |
-| [GPU](gpu.md) | 9 |
-| [Video codecs](video-codecs.md) | 14 |
+| [GPU](gpu.md) | 11 |
+| [Video codecs](video-codecs.md) | 16 |
 | [Cameras](cameras.md) | 5 |
 | [Audio](audio.md) | 58 |
 | [USB-C and DisplayPort](usb-c-and-displayport.md) | 11 |
@@ -24,4 +24,4 @@ each. Commits that only edit the documentation are left out.
 | [Storage](storage.md) | 19 |
 | [Power and thermal](power-and-thermal.md) | 27 |
 | [Boot and diagnostics](boot-and-diagnostics.md) | 23 |
-| [Build and CI](build-and-ci.md) | 25 |
+| [Build and CI](build-and-ci.md) | 26 |
