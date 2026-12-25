@@ -83,3 +83,11 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   had most likely asked for the functions that the app lacks now. What the
   media server spends its time on is system calls: each frame's buffer is
   imported anew, by AOSP's design.
+
+- 2026-12-25 `680d043` **media: Convert screen recordings on the GPU**
+  Android waits for a picture to be finished before it queues it, and the
+  encoder's driver doesn't wait for the GPU, so the thread does. Three NV12
+  pictures are enough: v4l2_codec2 has two at the driver. An app's or
+  SurfaceFlinger's buffers are imported once each, and told apart by their
+  dma-buf's inode number. The conversion has a test, which compares each value
+  with the formula.
