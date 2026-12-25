@@ -71,9 +71,12 @@ on property:sys.boot_completed=1
     write /dev/cpuset/system-background/cpus 0-3
     write /dev/cpuset/restricted/cpus 0-3
     # The kernel's console is behind Android's display from here on, but
-    # still draws each message it prints, a whole screen for each line:
-    # errors only, now. An oops or a panic still prints in full.
-    write /proc/sys/kernel/printk 4
+    # still draws each message it prints, a whole screen for each line, and
+    # shows them all when the display is given up at shutdown. Critical ones
+    # only, now: Android's own services log as errors what isn't one, such as
+    # a cgroup.kill or a USB driver that is already gone. An oops or a panic
+    # still prints in full, and dmesg has everything.
+    write /proc/sys/kernel/printk 3
     # The power HAL applies hints from now on (libperfmgr waits for this)
     setprop vendor.powerhal.init 1
     trigger sys-boot-completed-set
@@ -101,6 +104,10 @@ on property:persist.sys.gts6lwifi.sunlight_boost=*
 on property:persist.vendor.gts6lwifi.ubwc=0
     setprop vendor.minigbm.debug nocompression
 
+# Killed, before init asks all services to end: rmtfs would stop the modem
+# then, and the WLAN firmware with it, while wpa_supplicant and the Wi-Fi HAL
+# still leave the network. The modem has nothing to save, as rmtfs writes
+# nothing (-r), and runs until the power goes.
 on shutdown
     stop rmtfs
 

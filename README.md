@@ -290,8 +290,9 @@ with the files from the new run.
   the screen off, on the small cores, as on stock; foreground apps off the
   prime core. Android's memory management daemon turns zram on (half the
   RAM, lz4: `mmd.zram.*` in `device.mk`), and the kernel's console prints
-  errors only: it is behind Android's display from then on, and drawing each
-  message would only cost power.
+  critical messages only: it is behind Android's display from then on, and
+  drawing each message would only cost power. It shows again for a moment at
+  shutdown.
 * The kernel command line has `reboot=warm`: the bootloader acts on a
   restart reason (recovery, bootloader) only after a warm reset.
 * When init can't go on, it restarts into TWRP
