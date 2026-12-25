@@ -135,3 +135,6 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   The console shows again at shutdown, with messages that Android's services
   had printed as errors, but aren't: a process group's cgroup.kill, or a USB
   driver's place in /sys, that was already gone.
+
+- 2026-12-25 `611f406` **boot: Log privileged apps' permissions that no list gives them**
+  To see whether any is missing before Android refuses them.

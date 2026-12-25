@@ -192,3 +192,6 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-25 `ef99cd5` **storage: Leave the compressed swap to Android's memory management daemon**
   Android 17's memory management daemon (mmd) sets zram up, from properties,
   in place of the fstab and swapon_all.
+
+- 2026-12-25 `5c6df5f` **display: Light the screen for notifications**
+  At 28 nits, for some seconds, and not with the cover closed.

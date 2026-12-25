@@ -203,3 +203,26 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-25 `d38f028` **boot: Leave out what Android 17 has as its default**
   With the launch level at 37, more is Android's default, and nothing here has
   to ask for it: device features, properties, and build variables.
+
+- 2026-12-25 `734e8d0` **display: Night Light and Extra dim**
+  They were missing from Settings: Android has to be told that the display
+  controller applies the colour matrix by itself.
+
+- 2026-12-25 `4fc219d` **settings: Two panes, as on AOSP's large screens**
+  The list on the left, the page on the right: AOSP's setup for large screens.
+
+- 2026-12-25 `c3f6037` **settings: Wallpaper & style**
+  There was no app for the colours and the lock screen, only for live
+  wallpapers.
+
+- 2026-12-25 `03e1d22` **display: Blur the background of windows that ask for it**
+  The notification shade, the power menu and others; the GPU draws it.
+
+- 2026-12-25 `c95e0ef` **settings: Several users, and a guest**
+  Up to four, and a guest.
+
+- 2026-12-25 `662113d` **settings: Widgets on the lock screen**
+  A page of widgets, with a swipe from the lock screen's edge.
+
+- 2026-12-25 `5c6df5f` **display: Light the screen for notifications**
+  At 28 nits, for some seconds, and not with the cover closed.

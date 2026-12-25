@@ -72,3 +72,7 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-24 `9ce019b` **README: Format the sources as AOSP does**
   The lines that had grown past 100 columns, and some alignment. Only white
   space changes.
+
+- 2026-12-25 `72b2deb` **vibrator: A setting for the keyboard's vibration**
+  Apart from touch feedback's. The motor is on or off, so there is no
+  strength.

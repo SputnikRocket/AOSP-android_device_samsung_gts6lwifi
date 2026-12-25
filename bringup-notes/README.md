@@ -7,9 +7,9 @@ each. Commits that only edit the documentation are left out.
 
 | Feature | Commits |
 | --- | --- |
-| [Display](display.md) | 35 |
+| [Display](display.md) | 42 |
 | [Touchscreen](touchscreen.md) | 3 |
-| [GPU](gpu.md) | 6 |
+| [GPU](gpu.md) | 7 |
 | [Video codecs](video-codecs.md) | 14 |
 | [Cameras](cameras.md) | 5 |
 | [Audio](audio.md) | 58 |
@@ -19,9 +19,9 @@ each. Commits that only edit the documentation are left out.
 | [Bluetooth](bluetooth.md) | 10 |
 | [Remote processors](remote-processors.md) | 9 |
 | [Sensors](sensors.md) | 23 |
-| [Vibrator](vibrator.md) | 11 |
+| [Vibrator](vibrator.md) | 12 |
 | [Keys and cover](keys-and-cover.md) | 6 |
 | [Storage](storage.md) | 19 |
-| [Power and thermal](power-and-thermal.md) | 25 |
-| [Boot and diagnostics](boot-and-diagnostics.md) | 20 |
+| [Power and thermal](power-and-thermal.md) | 26 |
+| [Boot and diagnostics](boot-and-diagnostics.md) | 21 |
 | [Build and CI](build-and-ci.md) | 24 |

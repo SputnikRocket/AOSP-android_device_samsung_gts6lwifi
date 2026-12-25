@@ -56,3 +56,6 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-24 `318a7fb` **graphics: Leave out AOSP's turnip, which has ours' name**
   Android 17 QPR2 has a new Mesa, with a Vulkan driver of the same name as
   ours. The local manifest makes the build skip it.
+
+- 2026-12-25 `03e1d22` **display: Blur the background of windows that ask for it**
+  The notification shade, the power menu and others; the GPU draws it.
