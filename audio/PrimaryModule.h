@@ -34,6 +34,9 @@ class PrimaryModule final : public Module {
     ndk::ScopedAStatus updateScreenRotation(ScreenRotation rotation) override;
 
   protected:
+    ndk::ScopedAStatus populateConnectedDevicePort(
+            ::aidl::android::media::audio::common::AudioPort* audioPort,
+            int32_t nextPortId) override;
     ndk::ScopedAStatus createInputStream(
             StreamContext&& context,
             const ::aidl::android::hardware::audio::common::SinkMetadata& sinkMetadata,

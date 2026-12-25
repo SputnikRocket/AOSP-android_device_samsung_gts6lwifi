@@ -35,6 +35,7 @@ using aidl::android::media::audio::common::AudioFormatType;
 using aidl::android::media::audio::common::AudioIoFlags;
 using aidl::android::media::audio::common::AudioOffloadInfo;
 using aidl::android::media::audio::common::AudioOutputFlags;
+using aidl::android::media::audio::common::AudioPort;
 using aidl::android::media::audio::common::AudioPortConfig;
 using aidl::android::media::audio::common::MicrophoneInfo;
 
@@ -76,6 +77,15 @@ PrimaryModule::PrimaryModule(std::unique_ptr<Configuration>&& config)
 ndk::ScopedAStatus PrimaryModule::updateScreenRotation(ScreenRotation rotation) {
     LOG(DEBUG) << __func__ << ": " << toString(rotation);
     mRotation->store(rotation);
+    return ndk::ScopedAStatus::ok();
+}
+
+// Android connects an external display's speakers, the module's only external
+// device. Their port has its one format from the audio policy configuration,
+// so there is nothing to fill in, but AOSP's default refuses the connection.
+ndk::ScopedAStatus PrimaryModule::populateConnectedDevicePort(AudioPort* audioPort,
+                                                              int32_t /*nextPortId*/) {
+    LOG(DEBUG) << __func__ << ": " << audioPort->toString();
     return ndk::ScopedAStatus::ok();
 }
 
