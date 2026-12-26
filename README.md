@@ -37,7 +37,7 @@ and the kernel tree has its own.
 | Interface | AOSP's for a tablet: Settings in two panes, Wallpaper & style (colours, the lock screen's clock and shortcuts), blurred backgrounds, Night Light and Extra dim, up to four users and a guest, widgets on the lock screen, a notification lights the screen for some seconds, and desktop windows, which Developer options can make the default ("Enable desktop mode for primary display": the taskbar stays on the home screen, and apps open in windows). No always-on display: it would keep the tablet from suspending | [display](bringup-notes/display.md) |
 | Vibrator | This device's HAL, over the kernel's regulator-haptic: effects as pulses the coin motor can play | [vibrator](bringup-notes/vibrator.md) |
 | Keys and cover | Work; the cover puts the tablet to sleep and wakes it. The keyboard cover (EF-DT860), with its touchpad, is written, to be tested | [keys and cover](bringup-notes/keys-and-cover.md) |
-| KeyMint, Gatekeeper | Software implementations: the mainline kernel has no Qualcomm TEE (qseecom) driver (see [Security](#security)) | |
+| KeyMint, Gatekeeper | Software implementations (see [Security](#security)). The kernel's driver for Samsung's trusted applications (qseecom), and [the daemon that serves them](qsee-supplicant/README.md), are there to be tested; no HAL uses them yet | [secure world](bringup-notes/secure-world.md) |
 | S Pen (Wacom W9021) | To be tested: position, pressure, tilt, hovering and the side button, through the kernel's input driver, without a HAL. Not there: the pen's Bluetooth button and gestures | [S Pen](bringup-notes/s-pen.md) |
 | Fingerprint, GNSS | Not yet | |
 
@@ -127,7 +127,7 @@ and 64 GB of RAM.
    ```bash
    mkdir -p device/samsung/gts6lwifi-kernel/modules /tmp/gts6lwifi-modules
    tar -xzf modules-*.tar.gz -C /tmp/gts6lwifi-modules
-   for m in qcom_pil_info qcom_common qcom_q6v5 qcom_q6v5_pas libarc4 cfg80211 mac80211 ath ath10k_core ath10k_snoc btqca hci_uart venus-core venus-dec venus-enc qcom-camss; do
+   for m in qcom_pil_info qcom_common qcom_q6v5 qcom_q6v5_pas libarc4 cfg80211 mac80211 ath ath10k_core ath10k_snoc btqca hci_uart matrix-keymap samsung-ef-dt860 venus-core venus-dec venus-enc qcom-camss tee qseecomtee; do
      find /tmp/gts6lwifi-modules -name "$m.ko" -exec cp {} device/samsung/gts6lwifi-kernel/modules/ \;
    done
    ```
@@ -278,6 +278,10 @@ with the files from the new run.
     comes after Venus so that Venus gets `/dev/video0` and `1`: Android's
     V4L2 codecs (v4l2_codec2) only look for theirs among `/dev/video0` to
     `9`.
+
+  `qseecomtee`, the driver for the secure world's trusted applications, is
+  there too, but isn't loaded: nothing uses it yet
+  ([how to test it](qsee-supplicant/README.md)).
 * **`on post-fs-data`** starts rmtfs, which serves the modem its file
   system (read-only) and starts it, and tqftpserv, which serves the modem
   its configuration and the WLAN firmware. The modem then starts the WLAN
@@ -564,8 +568,8 @@ persist.dbg.keep_debugfs_mounted 1`, then a restart, keeps it).
   enforces it from the start.
 * **Data** is encrypted: files with their own keys, and the file system's
   metadata, by the UFS controller. The keys are protected by software KeyMint
-  and Gatekeeper, as the mainline kernel has no driver for Qualcomm's TEE: this
-  is weaker than stock.
+  and Gatekeeper, as no HAL uses Qualcomm's TEE yet: this is weaker than
+  stock.
 * **Verified boot** is off: the bootloader is unlocked, and only accepts
   Samsung's keys.
 
