@@ -26,8 +26,9 @@ files from here, in a Soong namespace of its own.
    generators needs. Then it applies the
    [patches](../../patches/external/libcamera-upstream) to upstream's files.
 
-`device.mk` builds libcamera, the software ISP's IPA, the tuning, and
-`cam` (userdebug) only once the checkout has its `Android.bp`.
+`device.mk` builds libcamera, the software ISP's IPA, the tuning, the camera
+HAL ([`../hal`](../hal)) and `cam` (userdebug) only once the checkout has its
+`Android.bp`.
 
 ## What the build has
 
@@ -72,6 +73,9 @@ Device specifics:
   [`25-agc-flicker.patch`](../../patches/external/libcamera-upstream/25-agc-flicker.patch)
   adds `AeFlickerMode` and `AeFlickerPeriod`, against the flicker of lamps
   on 50 and 60 Hz mains.
+* **White balance.** [`27-awb-hold.patch`](../../patches/external/libcamera-upstream/27-awb-hold.patch)
+  has `AwbEnable` keep the last values when it is turned off, for Android's
+  lock.
 * **Autofocus** for the rear camera, which the software ISP lacks:
   [`50-softisp-autofocus.patch`](../../patches/external/libcamera-upstream/50-softisp-autofocus.patch),
   which `setup.sh` applies. It measures the contrast in the middle of the
@@ -106,10 +110,3 @@ LIBCAMERA_LOG_LEVELS='AfContrast:DEBUG' cam -c 1 -C150 --metadata --script=af.ya
 
 The log has the contrast and the lens position of each scan, and the
 metadata `AfState`: 1 while it scans, 2 when focused, 3 if it failed.
-
-## Not yet
-
-An Android camera HAL. libcamera's own (`src/android`) needs a YUV stream
-for each Android stream, and more than one stream per camera, while the
-software ISP gives one RGB stream; Android's camera apps ask for a preview
-and a full size JPEG at once.
