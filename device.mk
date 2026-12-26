@@ -98,6 +98,13 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     Gts6lwifiSettings
 
+# Keeps the interface's brightness under HDR with the sunlight boost on: loaded
+# by the display service, from the path in the framework's overlay
+PRODUCT_PACKAGES += \
+    gts6lwifi-display-plugin
+PRODUCT_STANDALONE_SYSTEM_SERVER_JARS += \
+    system_ext:gts6lwifi-display-plugin
+
 PRODUCT_SOONG_NAMESPACES += \
     device/samsung/gts6lwifi \
     device/linaro/dragonboard
@@ -191,6 +198,19 @@ PRODUCT_COPY_FILES += \
 # but keeps DRM minor 1: there is no card0 for drm_hwcomposer to start from.
 PRODUCT_VENDOR_PROPERTIES += \
     vendor.hwc.drm.device=/dev/dri/card1
+
+# HDR (HDR10 and HLG) and wide colour. The panel takes neither as a signal:
+# SurfaceFlinger tone-maps HDR on the GPU, to Display P3, which is the panel's
+# native gamut to within a few percent, and the composer switches the panel
+# between that (the driver's auto) and the stock calibration's sRGB
+# (patches/external/drm_hwcomposer). The luminance is stock's, from its
+# panel's device tree: at most, at most on average, and black, in nits.
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.surface_flinger.has_HDR_display=true \
+    ro.surface_flinger.has_wide_color_display=true \
+    ro.vendor.hwc.drm.panel_color_mode_path=/sys/bus/mipi-dsi/devices/ae94000.dsi.0/screen_mode \
+    ro.vendor.hwc.drm.panel_color_modes=native:auto,srgb:srgb,display_p3:auto \
+    ro.vendor.hwc.drm.panel_hdr_luminance=564.3,200,0.6134
 
 # 2560x1600 on 10.5": 287 dpi
 PRODUCT_VENDOR_PROPERTIES += \

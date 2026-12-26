@@ -1,5 +1,7 @@
-# drm_hwcomposer's settings (vendor.hwc.drm.device), set by vendor init
+# drm_hwcomposer's settings (vendor.hwc.drm.device), set by vendor init, and
+# the panel's colours (ro.vendor.hwc.drm.panel_*), from the vendor build.prop
 vendor.hwc.			u:object_r:vendor_hwc_prop:s0
+ro.vendor.hwc.			u:object_r:vendor_hwc_prop:s0
 # minigbm's options for 10-bit formats, next to vendor.minigbm.debug
 vendor.minigbm.p010		u:object_r:vendor_minigbm_debug_prop:s0
 vendor.minigbm.p210		u:object_r:vendor_minigbm_debug_prop:s0
