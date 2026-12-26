@@ -1,3 +1,8 @@
 # set_bdaddr.sh (device/linaro/dragonboard's domain, in dragonboard/) greps
 # the serial number from /proc/cmdline, and grep stats the file first
 allow set_bdaddr proc_cmdline:file getattr;
+
+# The factory's Bluetooth address, on stock's efs, mounted read-only
+allow set_bdaddr mnt_vendor_file:dir search;
+allow set_bdaddr gts6lwifi_vendor_efs_file:dir search;
+allow set_bdaddr gts6lwifi_vendor_efs_file:file r_file_perms;

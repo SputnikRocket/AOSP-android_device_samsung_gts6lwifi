@@ -146,11 +146,12 @@ prebuilt_etc {
     sub_dir: "wifi",
 }
 
-// The Bluetooth address, run by db845c's set_bdaddr service (bdaddr.rc)
+// The Bluetooth address, set with db845c's bdaddr
 sh_binary {
     name: "set_bdaddr.sh",
     vendor: true,
     src: "set_bdaddr.sh",
+    init_rc: ["set_bdaddr.rc"],
 }
 
 // The remote processor firmware and the GPU zap shader are signed for this

@@ -443,8 +443,8 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/wifi/p2p_supplicant_overlay.conf:$(TARGET_COPY_OUT_VENDOR)/etc/wifi/p2p_supplicant_overlay.conf
 
 # Bluetooth, through the kernel's HCI user channel; bdaddr (db845c's) gives
-# the controller an address at boot (set_bdaddr.sh). A2DP audio goes through
-# the audio HAL's Bluetooth module (above).
+# the controller its factory address at boot (set_bdaddr.sh). A2DP audio goes
+# through the audio HAL's Bluetooth module (above).
 PRODUCT_PACKAGES += \
     android.hardware.bluetooth-service.default \
     bdaddr \
