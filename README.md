@@ -58,6 +58,7 @@ the [logical partitions](#the-super-partition) are.
 | `apnhlos` | The stock firmware partition, mounted read-only at `/vendor/firmware_mnt`, as on stock |
 | `persist` | Mounted read-only at `/mnt/vendor/persist`, without replaying its journal: the sensors' registry. Never written |
 | `sec_efs` | Samsung's `/efs`, mounted the same way at `/mnt/vendor/sec_efs`: the speakers' calibration. Never written |
+| `efs` | Stock's `/mnt/vendor/efs`, mounted the same way at the same place: the factory's Bluetooth address. Never written |
 | `modem`, `modemst1`, `modemst2`, `fsg`, `fsc` | The modem's firmware and file system, read only (rmtfs `-r`): never written |
 | `vbmeta` | Must be one with verification disabled. Only read when a [dynamic system update](#trying-a-gsi-first-dsu) starts |
 

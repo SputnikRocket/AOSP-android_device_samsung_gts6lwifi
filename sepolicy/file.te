@@ -19,6 +19,11 @@ type gts6lwifi_persist_block_device, dev_type;
 type gts6lwifi_efs_file, fs_type, contextmount_type;
 type gts6lwifi_efs_block_device, dev_type;
 
+# Stock's /mnt/vendor/efs (efs), mounted read-only there: the factory's
+# Bluetooth address
+type gts6lwifi_vendor_efs_file, fs_type, contextmount_type;
+type gts6lwifi_vendor_efs_block_device, dev_type;
+
 # FastRPC, to the DSPs
 type gts6lwifi_fastrpc_device, dev_type;
 

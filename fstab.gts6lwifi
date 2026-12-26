@@ -42,9 +42,12 @@ vendor                                             /vendor              erofs  r
 /dev/block/by-name/persist                         /mnt/vendor/persist  ext4   ro,nosuid,nodev,noatime,noload,context=u:object_r:gts6lwifi_persist_file:s0                             wait
 # Samsung's /efs, the same way: the speakers' calibration (cirrus/), which
 # the audio HAL reads. Its owners and modes are stock's, so the HAL
-# (audioserver) can't read the rest. Named after the partition: stock's
-# /mnt/vendor/efs is another one, efs.
+# (audioserver) can't read the rest. Named after the partition:
+# /mnt/vendor/efs is another one, below.
 /dev/block/by-name/sec_efs                         /mnt/vendor/sec_efs  ext4   ro,nosuid,nodev,noexec,noatime,noload,context=u:object_r:gts6lwifi_efs_file:s0                       wait,nofail
+# And stock's /mnt/vendor/efs, the same way: the factory's Bluetooth address
+# (bluetooth/), which set_bdaddr.sh reads
+/dev/block/by-name/efs                             /mnt/vendor/efs      ext4   ro,nosuid,nodev,noexec,noatime,noload,context=u:object_r:gts6lwifi_vendor_efs_file:s0                wait,nofail
 # The microSD card. Adoptable, which is what makes Android show it to apps
 # when it is portable storage: without it, it is mounted for the system
 # only
