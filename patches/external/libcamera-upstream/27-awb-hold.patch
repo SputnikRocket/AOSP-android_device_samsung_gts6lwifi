@@ -1,0 +1,30 @@
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 20:21:35 +0000
+Subject: [PATCH] ipa: libipa: awb: Hold the last values when disabled
+
+Without ColourGains or ColourTemperature, disabling the algorithm set the
+gains to 1, or to those of an earlier manual setting. The AwbEnable control
+says that the values are then no longer updated: keep the last computed
+ones.
+---
+ src/ipa/libipa/awb.cpp | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/src/ipa/libipa/awb.cpp b/src/ipa/libipa/awb.cpp
+index 3b95fec..d3cb60f 100644
+--- a/src/ipa/libipa/awb.cpp
++++ b/src/ipa/libipa/awb.cpp
+@@ -283,6 +283,13 @@ void AwbAlgorithmBase::queueRequest(awb::ActiveState &state,
+ 	if (awbEnable && *awbEnable != state.autoEnabled) {
+ 		state.autoEnabled = *awbEnable;
+ 
++		/* Hold the last computed values, unless there are others below. */
++		if (!state.autoEnabled) {
++			state.manual.gains = state.automatic.gains;
++			state.manual.colourTemperature =
++				state.automatic.colourTemperature;
++		}
++
+ 		LOG(Awb, Debug)
+ 			<< (*awbEnable ? "Enabling" : "Disabling") << " Awb";
+ 	}
