@@ -16,12 +16,12 @@ each. Commits that only edit the documentation are left out.
 | [USB-C and DisplayPort](usb-c-and-displayport.md) | 13 |
 | [Battery and charging](battery-and-charging.md) | 23 |
 | [Wi-Fi](wifi.md) | 20 |
-| [Bluetooth](bluetooth.md) | 10 |
+| [Bluetooth](bluetooth.md) | 13 |
 | [Remote processors](remote-processors.md) | 10 |
 | [Sensors](sensors.md) | 23 |
 | [Vibrator](vibrator.md) | 12 |
 | [Keys and cover](keys-and-cover.md) | 6 |
-| [Storage](storage.md) | 19 |
+| [Storage](storage.md) | 20 |
 | [Power and thermal](power-and-thermal.md) | 27 |
 | [Boot and diagnostics](boot-and-diagnostics.md) | 23 |
 | [Build and CI](build-and-ci.md) | 26 |
