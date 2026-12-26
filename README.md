@@ -538,11 +538,10 @@ mounted while a debuggable build starts (`setprop
 persist.dbg.keep_debugfs_mounted 1`, then a restart, keeps it).
 
 * **Services.** Each runs in a domain of its own, as a user other than root,
-  with only the capabilities it needs. The exceptions run as root: rmtfs and
-  `set_bdaddr.sh` with `NET_ADMIN`, tqftpserv with none, and the power HAL,
-  which schedules other processes' threads, with `SYS_NICE`; wpa_supplicant
-  starts as root, and becomes `wifi`. The video codecs' service has a seccomp
-  filter as well.
+  with only the capabilities it needs. The exceptions run as root: rmtfs with
+  `NET_ADMIN`, tqftpserv with none, and the power HAL, which schedules other
+  processes' threads, with `SYS_NICE`; wpa_supplicant starts as root, and
+  becomes `wifi`. The video codecs' service has a seccomp filter as well.
 * **SELinux** is permissive on `userdebug` and `eng` builds
   (`androidboot.selinux=permissive`): it logs what it would deny. The policy
   compiles with all of AOSP's neverallow rules, and is meant to be enforced. To
