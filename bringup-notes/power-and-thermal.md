@@ -1,0 +1,201 @@
+# Power and thermal
+
+Google's Pixel power HAL (libperfmgr) and thermal HAL, adapted and configured
+for this tablet's CPU clusters, GPU and thermistors: stock's touch, launch and
+game loading boosts, sustained performance mode, the touchscreen's game mode,
+and the charger slowed for heat. The skin temperature is moderate from 41
+degrees and severe from 43, as on stock, and critical from 45, two above severe
+as on the Pixel 4: the tablet then draws at most 30 frames per second.
+
+See also: the kernel tree's bringup-notes/power-and-thermal.md, for the other tree's side, where it has one.
+
+## Changelog
+
+Every commit in this tree that adds or fixes it, oldest first, and what it adds or fixes.
+
+- 2026-11-27 `8527e48` **Label the remote processors' wakeup sources, let set_bdaddr stat cmdline**
+  system_suspend reads the names of all wakeup sources, and those of the
+  remote processors were labeled sysfs_remoteproc with the rest of their
+  devices; label them sysfs_wakeup as db845c does. set_bdaddr.sh greps the
+  serial number from /proc/cmdline, and grep stats the file before reading it,
+  which db845c's policy doesn't allow.
+
+- 2026-12-01 `663020d` **Fix the build, and replace the made-up HALs: health, thermal, power stats**
+  Two build failures: the audio APEX couldn't list AOSP's effect libraries,
+  which only AOSP's own audio APEX may see, so AOSP's APEX stays whole and
+  this device's core service is installed in /vendor under the same init
+  service name, which init runs in place of the APEX's; and tqftpserv's
+  decompression stubs left a parameter unused. The HALs that reported made-up
+  values are replaced: health by AOSP's HAL, which reads the fuel gauge and
+  the USB port; thermal by this device's HAL over the kernel's thermal zones
+  and cooling devices; and the power statistics HAL, with no rail monitors to
+  read, is left out.
+
+- 2026-12-01 `0d9e504` **thermal: Estimate the skin temperature as the stock firmware does**
+  Android throttles by the skin temperature, which no sensor measures: the
+  stock firmware estimates it from the board's thermistors, near the AP and
+  the Wi-Fi power amplifier, the charger's and the battery's. The kernel now
+  has them as thermal zones (ap-, pa- and charger-thermal) and the battery's
+  as the fuel gauge's.
+
+- 2026-12-01 `245baa6` **thermal: Credit the skin model to LineageOS, not to stock**
+  The weights of the skin temperature model come from LineageOS's tree for the
+  LTE model, which doesn't say where it got them; they aren't in the stock
+  thermal HAL, which reads the same thermistors. Only the 41 and 43 degree
+  thresholds are stock's (its thermal policy, by that tree's notes). Say so.
+
+- 2026-12-01 `806dd85` **pixel: Import the Pixel thermal and power HALs from AOSP**
+  The thermal HAL (android.hardware.thermal-service.pixel) and the power HAL
+  on libperfmgr (android.hardware.power-service.pixel-libperfmgr), which
+  LineageOS uses on this tablet and on many others: configured by JSON files,
+  not by code. AOSP published them in hardware/google/pixel until its Android
+  16 releases; Android 17's manifest no longer has the project.
+
+- 2026-12-01 `3907aed` **pixel: Adapt the thermal and power HALs to Android 17**
+  Both HALs reported to statsd with Pixel's own atoms (pixelstats,
+  pixelatoms), which went with hardware/google/pixel: power: remove the metric
+  uploader, as LineageOS's fork for Android 17
+  (LineageOS/android_hardware_google_pixel, lineage-24.0) does.; thermal: keep
+  the residency stats, for the HAL's dump, and the checks for abnormal
+  sensors, which are now logged; define the abnormality kinds as Pixel's atom
+  numbers them. Drop the reporting functions and what only they used, which
+  -Wunused would catch.
+
+- 2026-12-01 `555bbdd` **sepolicy: The Pixel thermal and power HALs' policy**
+  From hardware/google/pixel-sepolicy/power-libperfmgr (android16-qpr2-
+  release, a40de68) and device/google/gs-common/thermal/sepolicy/ thermal_hal
+  (main, 755a64e), the policy these HALs come with on Pixels, less what only
+  Pixel hardware has (its display daemon's socket, vendor_sched, Tensor's
+  debugfs), the thermal logging and control scripts, and the statsd clients.
+
+- 2026-12-01 `f6ebec6` **Use the Pixel thermal and power HALs**
+  Thermal: the Pixel HAL replaces this device's own, with the same result as
+  configuration (thermal/thermal_info_config.json): the SoC's zones, at the
+  kernel's trip points; the board's thermistors and the battery's; and the
+  skin temperature as the hotter of LineageOS's front and back estimates,
+  moderate from 41 degrees and severe from 43, with 2 degrees of hysteresis.
+  The HAL doesn't start if one of its zones is missing, so it needs a kernel
+  that has all of them, the board's thermistors included. Power: the Pixel HAL
+  on libperfmgr replaces AOSP's example, which did nothing with Android's
+  hints; power/powerhint.json takes the Pixel 4's SM8150 values onto
+  mainline's nodes (cpufreq, the GPU's devfreq).
+
+- 2026-12-02 `07bf67f` **thermal: Drop the zones the kernel doesn't have**
+  The Pixel thermal HAL aborts when a zone of its configuration is missing,
+  and system_server then blocks on it until its watchdog restarts it: the
+  tablet didn't finish booting. The kernel has no gpu-bottom-thermal (only
+  gpu-top-thermal) and no npu-thermal. Every other sensor matches a zone the
+  tablet reports.
+
+- 2026-12-02 `5c5604b` **power, sepolicy: Fix the power and thermal HALs' denials**
+  The power HAL turned energy-aware scheduling off while an app launched, but
+  its sysctl needs CAP_SYS_ADMIN, too much to grant it, and each switch
+  rebuilds the scheduling domains: drop it, the launch boost keeps the CPUs'
+  minimum frequencies; the thermal HAL lists /sys/class/powercap at its start:
+  label it; init limits the UFS disk's discards to 128 MB (AOSP's init.rc),
+  which needs a vendor label for the disk's queue.
+
+- 2026-12-07 `0014ed5` **sepolicy: Mesa's flags library, the codecs' minigbm option, the backlight class, quotas**
+  Upstream Mesa's drivers load libaconfig_storage_read_api_cc from the vendor
+  partition into SurfaceFlinger, apps and the boot animation: label it a same-
+  process HAL library, as the drivers are; the media codecs map graphics
+  buffers through minigbm, which reads its option (vendor.minigbm.debug): let
+  mediaswcodec and mediaserver read it; the composer finds the panel's
+  backlight through /sys/class/backlight, whose entries are links: label the
+  class directory and let it read them; system_suspend reads the keys' wakeup
+  source; installd asks every mounted filesystem for its quotas: not the read-
+  only firmware, persist and EFS partitions, which have none.
+
+- 2026-12-08 `dd4a4f0` **sepolicy: Label the charger's and Wi-Fi's wakeup sources**
+  system_suspend was denied reading the names of two wakeup sources: the
+  charger's own (1-0049), which wakes the tablet every 30 s while plugged in
+  to check the battery's temperature, and the Wi-Fi controller's, which its
+  driver made again when the firmware restarted. Label both sysfs_wakeup, as
+  the others are.
+
+- 2026-12-08 `cc9a3fd` **Wake on a double tap, as stock**
+  The kernel's touchscreen driver now follows the panel: with the panel off,
+  and the touchscreen a wakeup source (power/wakeup), its controller watches
+  for a double tap in its low power mode, as stock's does, and the kernel
+  reports one as KEY_WAKEUP, which wakes the tablet. Wire AOSP's setting to
+  it: config_supportDoubleTapWake shows "Tap to wake" in Settings, on by
+  default, and the power manager passes it to the power HAL as its
+  DOUBLE_TAP_TO_WAKE mode, which, through powerhint.json, enables the
+  touchscreen as a wakeup source while set.
+
+- 2026-12-08 `8203747` **Let the tablet suspend: drop the dragonboard's suspend blocker**
+  suspend_blocker, from device/linaro/dragonboard, holds a wakelock from boot
+  on, for boards that can't suspend: the tablet never suspended with the
+  screen off, as it does on stock. With it stopped, suspend and resume worked:
+  the power key and the charger's alarm woke the tablet, and touch, Wi-Fi and
+  adb came back. Each resume crashed the SLPI's sensor process, which the
+  kernel's FastRPC now avoids, and the sensors HAL streams again after it if
+  it ever does.
+
+- 2026-12-08 `cd0a4db` **pixel: Drop the unused HIDL libraries**
+  The power HAL talks to the thermal HAL over AIDL only, and the virtual
+  temperature estimator's test uses no HIDL: drop android.hardware.thermal@2.0
+  and libhidlbase, which they linked for nothing.
+
+- 2026-12-15 `0557495` **overlay: Turn Doze on**
+  AOSP leaves the device idle controller off unless a device turns it on, so
+  with the screen off, apps' jobs, alarms and network access ran as they
+  asked. With it on, they wait for maintenance windows, which are spaced
+  further apart once the tablet has been still for a while: the sensors HAL's
+  significant motion sensor says when it moves.
+
+- 2026-12-15 `9920be6` **power: Stock's restricted cpuset and swappiness, and a quiet console**
+  Three of stock's settings that were missing: The restricted cpuset, where
+  Android puts the system tasks it throttles while the screen is off, was left
+  on all eight cores. It is on the small ones now, with system-background, as
+  stock has it.; Stock's swappiness, 130: unused apps' memory goes to zram
+  sooner, rather than code and data that would have to be read back from
+  storage.; Once boot completes, the kernel's console prints errors only. It
+  sits behind Android's display from then on, but kept drawing every message,
+  init's and the kernel's, a whole screen for each line it scrolled. An oops
+  or a panic still prints in full, and dmesg keeps everything.
+
+- 2026-12-15 `01a0723` **power: Stock's touch and launch boosts, game loading, sustained performance**
+  - Touch: stock's input booster holds every cluster at 1132.8 MHz or more
+  while the screen is touched (its "touch" booster's first stage). The
+  interaction hint takes that for all three clusters, in place of the Pixel
+  4's 1113.6 and 1286.4 MHz.
+
+- 2026-12-15 `4760b9c` **power: The touchscreen's game mode while a game is in front**
+  Samsung's software puts the touchscreen in its game mode, quicker touch
+  reports at more power, while a game is in front; LineageOS offers it as the
+  high touch polling rate. The kernel driver now has it (game_mode). Android
+  tells the power HAL when a game is in front with its GAME mode: the power
+  HAL sets the touchscreen's game mode for as long as it lasts.
+
+- 2026-12-16 `7d5940b` **thermal: Charge less when the skin or the charger is hot, as stock**
+  Faster charging heats the tablet more. Stock limits the charging for the
+  screen's or an app's heat, and when its charger thermistor passes 80 degrees
+  (chg_high_temp, back below 77).
+
+- 2026-12-24 `58bd281` **thermal: A critical skin temperature, at 45 degrees**
+  Android limits the frame rate from critical on, which the skin never was.
+
+- 2026-12-24 `091f91b` **Include the C++ headers for what is used**
+  The thermal HAL didn't build with Android 17 QPR2's C++ library.
+
+- 2026-12-25 `f7fa8b8` **sepolicy: Only what this tablet needs of db845c's policy, and what QPR2 needs**
+  db845c's policy had come as a whole, with domains of tools that aren't here
+  and permissions that this tablet has no use for. What Android 17 QPR2 needs
+  is added: minigbm's new options, the disk's discard limit whatever the
+  disk's name, servicemanager's calls back to the HALs that wait for another
+  one, and KeyMint's look at the serial number.
+
+- 2026-12-25 `b092f14` **boot: Limit the root services to the capabilities they need**
+  rmtfs, tqftpserv and the power HAL ran as root with every capability.
+
+- 2026-12-25 `ef99cd5` **storage: Leave the compressed swap to Android's memory management daemon**
+  Android 17's memory management daemon (mmd) sets zram up, from properties,
+  in place of the fstab and swapon_all.
+
+- 2026-12-25 `5c6df5f` **display: Light the screen for notifications**
+  At 28 nits, for some seconds, and not with the cover closed.
+
+- 2026-12-25 `40e456b` **sepolicy: Android 17's class for shared memory files**
+  Most of the denials since launch level 37: shared memory between apps, the
+  framework and the HALs. SELinux is permissive, so nothing had failed.

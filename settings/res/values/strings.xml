@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     Copyright (C) 2026 The Android Open Source Project
+
+     Licensed under the Apache License, Version 2.0 (the "License");
+     you may not use this file except in compliance with the License.
+     You may obtain a copy of the License at
+
+          http://www.apache.org/licenses/LICENSE-2.0
+
+     Unless required by applicable law or agreed to in writing, software
+     distributed under the License is distributed on an "AS IS" BASIS,
+     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+     See the License for the specific language governing permissions and
+     limitations under the License.
+-->
+<resources>
+    <string name="app_name">Tablet settings</string>
+
+    <string name="sunlight_boost_title">Sunlight boost</string>
+    <string name="sunlight_boost_summary">Full brightness at up to 500 nits, for the outdoors</string>
+    <string name="sunlight_boost_switch">Use sunlight boost</string>
+    <string name="sunlight_boost_details">At full brightness, the screen goes on to its high brightness mode, as automatic brightness does in bright light. It uses more power and warms the tablet; the brightness comes down as usual when the tablet is hot.</string>
+
+    <string name="charge_limit_title">Protect battery</string>
+    <string name="charge_limit_summary" formatted="false">Charge to 85%, for a longer battery life</string>
+    <string name="charge_limit_switch">Use battery protection</string>
+    <string name="charge_limit_details" formatted="false">The tablet stops charging at 85% and charges again below 80%, as Samsung\'s battery protection does. Keeping the battery from full slows its ageing.</string>
+    <string name="charge_limit_unavailable">The battery service doesn\'t offer this</string>
+
+    <string name="surround_title">Surround sound</string>
+    <string name="surround_summary">Wider sound and clearer voices, on the speakers and Bluetooth</string>
+    <string name="surround_switch">Use surround sound</string>
+    <string name="surround_modes">Mode</string>
+    <string name="surround_auto">Auto</string>
+    <string name="surround_auto_summary">Follows what is playing</string>
+    <string name="surround_movie">Movie</string>
+    <string name="surround_movie_summary">Sound around you, and voices that stand out</string>
+    <string name="surround_music">Music</string>
+    <string name="surround_music_summary">A little wider, and closer to the recording</string>
+    <string name="surround_voice">Voice</string>
+    <string name="surround_voice_summary">For podcasts, audiobooks and talks</string>
+    <string name="surround_videos">Videos with surround sound of their own</string>
+    <string name="surround_multichannel">Use for 4 or more channels</string>
+    <string name="surround_multichannel_summary">Films in 5.1 and the like get surround sound too, with each channel on more speakers. When off, each channel keeps to its own corner.</string>
+    <string name="surround_details">Surround sound places a video\'s or a song\'s sound around you, and evens out quiet and loud parts. It works with the tablet\'s speakers, and with Bluetooth headphones and speakers. On the tablet\'s speakers, games and system sounds stay as they are, without the short delay it needs.</string>
+
+    <string name="desktop_mode_title">Enable desktop mode for primary display</string>
+    <string name="desktop_mode_summary">Keeps the taskbar on the home screen, and opens apps in windows. Restart the tablet to apply.</string>
+    <string name="desktop_mode_unavailable">Only available on userdebug and eng builds</string>
+</resources>

@@ -19,12 +19,18 @@ package {
 }
 
 // AOSP's default audio HAL service, with this device's primary module: the
-// four speakers, which play stereo as the screen is turned
-// (StreamOutSpeakers.cpp), protected by their amplifiers' DSPs
-// (SpeakerAmps.h). The other modules (Bluetooth, remote submix) are
-// AOSP's. It runs in place of the core service of AOSP's audio APEX
-// (com.android.hardware.audio), which provides the rest: the effects, their
-// service, and the VINTF declarations (see the init script).
+// four speakers, which play stereo, or each its own part of sound with more
+// channels, as the screen is turned (StreamOutSpeakers.cpp), with the stock
+// firmware's tuning for them (SpeakerDsp.h), protected by their amplifiers'
+// DSPs (SpeakerAmps.h); the two microphones (StreamInMics.cpp); and an
+// external display's speakers, over DisplayPort (StreamOutDisplayPort.cpp),
+// with music decoded by the ADSP (StreamOutDisplayPortOffload.cpp). Its
+// surround sound (SurroundSound.h) is for media on the speakers and for
+// Bluetooth, whose module is AOSP's but for that (BluetoothModule.cpp). The
+// other modules (USB, remote submix) are AOSP's. It runs in place of the
+// core service of AOSP's audio APEX (com.android.hardware.audio), which
+// provides the rest: the effects, their service, and the VINTF declarations
+// (see the init script).
 //
 // It is installed in an APEX of its own, as AOSP's is in its APEX, with the
 // libraries it links: on /vendor, AOSP's Bluetooth audio provider
@@ -70,13 +76,23 @@ cc_binary {
         "liblog",
         "libmedia_helper",
         "libstagefright_foundation",
+        "libtinycompress",
     ],
     srcs: [
+        "BluetoothModule.cpp",
+        "ChannelBed.cpp",
         "PrimaryModule.cpp",
         "SpeakerAmps.cpp",
         "SpeakerCalibration.cpp",
+        "SpeakerDsp.cpp",
         "SpeakerRouting.cpp",
+        "SpeakerTuning.cpp",
+        "StreamInMics.cpp",
+        "StreamOutDisplayPort.cpp",
+        "StreamOutDisplayPortOffload.cpp",
         "StreamOutSpeakers.cpp",
+        "SurroundControl.cpp",
+        "SurroundSound.cpp",
         "main.cpp",
     ],
     cflags: [
@@ -88,7 +104,22 @@ cc_binary {
     ],
 }
 
-// How the speakers play stereo, for each rotation of the screen
+// How stereo, and sound with more channels, goes onto the corners of the screen
+cc_test {
+    name: "gts6lwifi_channel_bed_test",
+    host_supported: true,
+    srcs: [
+        "ChannelBed.cpp",
+        "ChannelBedTest.cpp",
+    ],
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+}
+
+// Which corner of the screen each speaker plays, for each of its rotations
 cc_test {
     name: "gts6lwifi_speaker_routing_test",
     host_supported: true,
@@ -110,6 +141,41 @@ cc_test {
     srcs: [
         "SpeakerCalibration.cpp",
         "SpeakerCalibrationTest.cpp",
+    ],
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+}
+
+// The speakers' tuning: its filters, dynamics and volume steps
+cc_test {
+    name: "gts6lwifi_speaker_dsp_test",
+    host_supported: true,
+    srcs: [
+        "SpeakerDsp.cpp",
+        "SpeakerDspTest.cpp",
+        "SpeakerTuning.cpp",
+    ],
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+}
+
+// The surround sound: what it does to voices, the sides, the ambience and the
+// loudness, and how it is turned on and off
+cc_test {
+    name: "gts6lwifi_surround_sound_test",
+    host_supported: true,
+    srcs: [
+        "ChannelBed.cpp",
+        "SpeakerDsp.cpp",
+        "SpeakerTuning.cpp",
+        "SurroundSound.cpp",
+        "SurroundSoundTest.cpp",
     ],
     cflags: [
         "-Wall",

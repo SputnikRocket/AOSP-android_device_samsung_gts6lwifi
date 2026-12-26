@@ -23,6 +23,8 @@ SELinux policy in [`../sepolicy`](../sepolicy) (`pixel-thermal/`,
   - Thermal: `utils/thermal_stats_helper.*` keeps its residency stats (for
     the HAL's dump) and its checks for abnormal sensors, which it now logs;
     the abnormality kinds are defined locally, as Pixel's atom numbers them.
+- **`<algorithm>`** included where it is used: the C++ library of Android 17
+  QPR2 no longer brings it along with others.
 - **Power HAL interface 7**, Android 17's: its `AUDIO_PERFORMANCE` session
   mode is declared and not supported, as in LineageOS's fork.
 

@@ -1,10 +1,13 @@
 # Android fstab for the Samsung Galaxy Tab S6 Wi-Fi (SM-T860)
 #
-# The stock partition layout, without dynamic partitions. cache, unused by
-# AOSP, is the metadata partition: it holds the keys of /data, so it can't
-# be wiped on its own. userdata is f2fs, with ext4 as the fallback. Both
-# have to be blank on the first boot, for Android to format them (see
-# README.md): stock data is encrypted with keys AOSP does not have.
+# system and vendor are logical partitions, by name: init finds them in the
+# table at the start of the stock system partition (see BoardConfig.mk). This
+# build's are erofs; a GSI in place of system is ext4. The other partitions
+# are the stock ones, by path. cache, unused by AOSP, is the metadata
+# partition: it holds the keys of /data, so it can't be wiped on its own.
+# userdata is f2fs, with ext4 as the fallback. Both have to be blank on the
+# first boot, for Android to format them (see README.md): stock data is
+# encrypted with keys AOSP does not have.
 #
 # The mount options are those of Google's SM8150 device (Pixel 4): metadata
 # journalled and committed at once, so that a key written survives a power
@@ -14,18 +17,26 @@
 # reserved space.
 #
 #<src>                                             <mnt_point>          <type> <mnt_flags and options>                                                                                <fs_mgr_flags>
-/dev/block/by-name/system                          /system              erofs  ro                                                                                                     wait,first_stage_mount
-/dev/block/by-name/vendor                          /vendor              erofs  ro                                                                                                     wait,first_stage_mount
+system                                             /system              erofs  ro                                                                                                     wait,logical,first_stage_mount
+system                                             /system              ext4   ro                                                                                                     wait,logical,first_stage_mount
+vendor                                             /vendor              erofs  ro                                                                                                     wait,logical,first_stage_mount
 /dev/block/by-name/cache                           /metadata            ext4   noatime,nosuid,nodev,discard,data=journal,commit=1                                                     wait,formattable,first_stage_mount,check
 /dev/block/by-name/userdata                        /data                f2fs   nodev,noatime,nosuid,discard,inlinecrypt,reserve_root=32768,resgid=1065,fsync_mode=nobarrier           latemount,wait,formattable,fileencryption=aes-256-xts:aes-256-cts:v2+inlinecrypt_optimized,keydirectory=/metadata/vold/metadata_encryption,quota,reservedsize=128M,check,fscompress
 /dev/block/by-name/userdata                        /data                ext4   discard,noatime,noauto_da_alloc,data=ordered,user_xattr,barrier=1,inlinecrypt                          latemount,wait,formattable,fileencryption=aes-256-xts:aes-256-cts:v2+inlinecrypt_optimized,keydirectory=/metadata/vold/metadata_encryption,quota,reservedsize=128M,check
 # The bootloader message (BCB): init writes "boot-recovery" there for a
 # restart into recovery, and gives up the restart if it cannot
 /dev/block/by-name/misc                            /misc                emmc   defaults                                                                                               defaults
-# Signed remote processor firmware and the GPU zap shader (see Android.bp).
-# Owned by root, as on stock, for the kernel's firmware loader, which reads
-# as root (with system's, uid 1000, it took a permission override, X7)
-/dev/block/by-name/apnhlos                         /mnt/vendor/apnhlos  vfat   ro,shortname=lower,uid=0,gid=1000,dmask=227,fmask=337,context=u:object_r:gts6lwifi_apnhlos_file:s0     wait
+# Never mounted: listed for init's first stage to make its device node, which
+# it does for the fstab's partitions only. A GSI started as a dynamic system
+# update (DSU) is checked against vbmeta, and init gives up the boot if it
+# can't be opened, though verification is disabled in it.
+/dev/block/by-name/vbmeta                          /vbmeta              emmc   defaults                                                                                               first_stage_mount
+# Signed remote processor firmware and the GPU zap shader (see Android.bp),
+# where stock mounts it: the kernel's firmware loader reads it, and the
+# platform, the kernel included, may not look into /mnt/vendor. Owned by
+# root, as on stock, as the loader reads as root (with system's, uid 1000,
+# it takes a permission override).
+/dev/block/by-name/apnhlos                         /vendor/firmware_mnt vfat   ro,shortname=lower,uid=0,gid=1000,dmask=227,fmask=337,context=u:object_r:gts6lwifi_apnhlos_file:s0     wait
 # The sensors' registry, read-only and without replaying the journal: never
 # written
 /dev/block/by-name/persist                         /mnt/vendor/persist  ext4   ro,nosuid,nodev,noatime,noload,context=u:object_r:gts6lwifi_persist_file:s0                             wait
@@ -35,7 +46,6 @@
 # /mnt/vendor/efs is another one, efs.
 /dev/block/by-name/sec_efs                         /mnt/vendor/sec_efs  ext4   ro,nosuid,nodev,noexec,noatime,noload,context=u:object_r:gts6lwifi_efs_file:s0                       wait,nofail
 # The microSD card. Adoptable, which is what makes Android show it to apps
-# when it is portable storage: without it, it was mounted for the system
-# only (X7)
+# when it is portable storage: without it, it is mounted for the system
+# only
 /devices/platform/soc@0/8804000.mmc/mmc_host/mmc*  auto                 auto   defaults                                                                                               voldmanaged=sdcard1:auto,encryptable=userdata
-/dev/block/zram0                                   none                 swap   defaults                                                                                               zramsize=50%

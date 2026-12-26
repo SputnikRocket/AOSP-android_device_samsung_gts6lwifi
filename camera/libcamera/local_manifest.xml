@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Upstream libcamera, for the cameras (see README.md): copy this to
+     .repo/local_manifests/, repo sync, then run setup.sh. -->
+<manifest>
+  <remote name="libcamera" fetch="https://git.libcamera.org/libcamera" />
+  <project path="external/libcamera-upstream" name="libcamera.git"
+           remote="libcamera" revision="refs/tags/v0.8.0" clone-depth="1" />
+</manifest>

@@ -1,0 +1,75 @@
+// libcamera's IPC code generator (Chromium's mojo tools), as Soong host
+// tools (setup.sh installs this as utils/codegen/ipc/Android.bp).
+//
+// The scripts are upstream's, unchanged. Each module keeps its path from
+// this directory in the tools' zip, as the scripts import them: the mojom
+// package from the top (mojo/public/tools/mojom/Android.bp), the bindings
+// generator and the parser under mojo/public/tools, libcamera's generator
+// under generators. setup.sh adds the __init__.py files the mojo
+// directories lack.
+
+python_library_host {
+    name: "libcamera_mojo_bindings",
+    srcs: [
+        "mojo/__init__.py",
+        "mojo/public/__init__.py",
+        "mojo/public/tools/__init__.py",
+        "mojo/public/tools/bindings/__init__.py",
+        "mojo/public/tools/bindings/mojom_bindings_generator.py",
+    ],
+    libs: [
+        "libcamera_mojom",
+        "libcamera_mojom_diagnosis",
+    ],
+}
+
+python_library_host {
+    name: "libcamera_mojom_generators",
+    srcs: [
+        "generators/__init__.py",
+        "generators/mojom_libcamera_generator.py",
+    ],
+    libs: ["libcamera_mojom"],
+}
+
+python_binary_host {
+    name: "libcamera_mojom_parser",
+    main: "parser.py",
+    srcs: ["parser.py"],
+    libs: [
+        "libcamera_mojo_bindings",
+        "libcamera_mojom_parser_lib",
+    ],
+}
+
+python_binary_host {
+    name: "libcamera_mojom_generate",
+    main: "generate.py",
+    srcs: ["generate.py"],
+    libs: [
+        "libcamera_mojo_bindings",
+        "libcamera_mojom_generators",
+    ],
+}
+
+// Precompiles the templates as `generate.py precompile` does, but from the
+// templates' own paths: in a Soong host tool the generator is in a zip,
+// where Jinja's file loader can't read the templates next to it
+python_binary_host {
+    name: "libcamera_mojom_precompile",
+    main: "precompile_templates.py",
+    srcs: ["precompile_templates.py"],
+    libs: [
+        "libcamera_mojom_generators",
+        "py-jinja",
+    ],
+}
+
+genrule {
+    name: "libcamera_mojom_templates",
+    srcs: ["generators/libcamera_templates/*.tmpl"],
+    tools: ["libcamera_mojom_precompile"],
+    cmd: "$(location libcamera_mojom_precompile) $(out) " +
+        "$$(dirname $(location generators/libcamera_templates/core_ipa_interface.h.tmpl))",
+    out: ["libcamera_templates.zip"],
+}

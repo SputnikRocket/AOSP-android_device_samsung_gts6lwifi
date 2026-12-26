@@ -16,19 +16,7 @@
 
 import /vendor/etc/init/hw/init.${ro.hardware}.usb.rc
 
-on init
-    write /sys/block/zram0/comp_algorithm lz4
-
-    symlink /sdcard /storage/sdcard0
-
-    # Boot-time cpusets; narrowed once boot completes
-    write /dev/cpuset/foreground/cpus 0-7
-    write /dev/cpuset/background/cpus 0-7
-    write /dev/cpuset/system-background/cpus 0-7
-    write /dev/cpuset/top-app/cpus 0-7
-
 on early-fs
-    mkdir /mnt/vendor/apnhlos 0755 root root
     mkdir /mnt/vendor/sec_efs 0755 root root
     mkdir /mnt/vendor/persist 0755 root root
 
@@ -43,9 +31,12 @@ on post-fs
     # now that it is mounted, with the firmware partition linked into it:
     # the remote processors' loader (which starts the ADSP, CDSP and SLPI;
     # rmtfs starts the modem), the Wi-Fi stack (cfg80211 reads
-    # regulatory.db as it loads) and Bluetooth's UART driver (hci_qca loads
-    # the controller's firmware on its first setup)
-    exec u:r:vendor_modprobe:s0 -- /vendor/bin/modprobe -a -d /vendor/lib/modules qcom_q6v5_pas ath10k_snoc hci_uart
+    # regulatory.db as it loads), Bluetooth's UART driver (hci_qca loads
+    # the controller's firmware on its first setup) and the video codec's
+    # driver (Venus, with its decoder and encoder). Then the camera
+    # subsystem, after Venus: its video nodes would otherwise take
+    # /dev/video0 to 15, and v4l2_codec2 only looks among /dev/video0 to 9.
+    exec u:r:vendor_modprobe:s0 -- /vendor/bin/modprobe -a -d /vendor/lib/modules qcom_q6v5_pas ath10k_snoc hci_uart venus-dec venus-enc qcom-camss
 
 on late-fs
     mount_all /vendor/etc/fstab.${ro.hardware} --late
@@ -65,42 +56,86 @@ on zygote-start
     mkdir /data/vendor/wifi/wpa 0770 wifi wifi
     mkdir /data/vendor/wifi/wpa/sockets 0770 wifi wifi
 
-on early-boot
-    mount debugfs debugfs /sys/kernel/debug
-    chmod 755 /sys/kernel/debug
-    chown graphics graphics /sys/kernel/debug/sync/sw_sync
-    chmod 777 /sys/kernel/debug/sync/sw_sync
-    chown graphics graphics /sys/kernel/debug/sync/info
+on boot
+    # Stock's swappiness: unused apps' memory goes to zram sooner, rather
+    # than code and data that would have to be read back from storage
+    write /proc/sys/vm/swappiness 130
 
 on property:sys.boot_completed=1
-    # Kryo 485: cores 0-3 are the small ones, 4-6 big, 7 the prime core
+    # Kryo 485: cores 0-3 are the small ones, 4-6 big, 7 the prime core.
+    # restricted holds the system tasks throttled while the screen is off:
+    # on the small cores, as stock has it, rather than on all eight
     write /dev/cpuset/foreground/cpus 0-6
     write /dev/cpuset/top-app/cpus 0-7
     write /dev/cpuset/background/cpus 0-1
     write /dev/cpuset/system-background/cpus 0-3
+    write /dev/cpuset/restricted/cpus 0-3
+    # The kernel's console is behind Android's display from here on, but
+    # still draws each message it prints, a whole screen for each line, and
+    # shows them all when the display is given up at shutdown. Critical ones
+    # only, now: Android's own services log as errors what isn't one, such as
+    # a cgroup.kill or a USB driver that is already gone. An oops or a panic
+    # still prints in full, and dmesg has everything.
+    write /proc/sys/kernel/printk 3
     # The power HAL applies hints from now on (libperfmgr waits for this)
     setprop vendor.powerhal.init 1
     trigger sys-boot-completed-set
+
+# The user's colour mode, as the framework hands it to SurfaceFlinger
+# (Natural and Boosted: managed, 0; Saturated: unmanaged, 1; Adaptive:
+# enhanced, 2), as the panel's: the stock calibration's sRGB, or the
+# panel's native wide gamut (Samsung's Vivid). Boosted's extra saturation
+# is SurfaceFlinger's colour matrix.
+on property:persist.sys.sf.native_mode=0
+    write /sys/bus/mipi-dsi/devices/ae94000.dsi.0/screen_mode srgb
+
+on property:persist.sys.sf.native_mode=1
+    write /sys/bus/mipi-dsi/devices/ae94000.dsi.0/screen_mode auto
+
+on property:persist.sys.sf.native_mode=2
+    write /sys/bus/mipi-dsi/devices/ae94000.dsi.0/screen_mode auto
+
+# The sunlight boost, from the tablet's settings (settings/)
+on property:persist.sys.gts6lwifi.sunlight_boost=*
+    write /sys/bus/mipi-dsi/devices/ae94000.dsi.0/sunlight_boost ${persist.sys.gts6lwifi.sunlight_boost}
 
 # minigbm without UBWC compression, for every graphics buffer, to compare
 # (device.mk). Persistent properties load before the graphics HALs start.
 on property:persist.vendor.gts6lwifi.ubwc=0
     setprop vendor.minigbm.debug nocompression
 
-on sys-boot-completed-set && property:persist.sys.zram_enabled=1
-    swapon_all /vendor/etc/fstab.${ro.hardware}
-
+# Killed, before init asks all services to end: rmtfs would stop the modem
+# then, and the WLAN firmware with it, while wpa_supplicant and the Wi-Fi HAL
+# still leave the network. The modem has nothing to save, as rmtfs writes
+# nothing (-r), and runs until the power goes.
 on shutdown
     stop rmtfs
+
+# The composer's APEX defines this service too, in class early_hal: init reads
+# /vendor/etc/init before the APEXes' scripts, and ignores the later definition.
+# So early, before the APEXes in /data are there, the composer can't load the
+# graphics mapper from /vendor, and its start fails for good: AOSP's early start
+# is for devices without compressed APEXes, which mount all of them at once.
+service vendor.hwcomposer-3 /apex/com.android.hardware.graphics.composer/bin/hw/android.hardware.composer.hwc3-service.drm
+    class hal animation
+    interface aidl android.hardware.graphics.composer3.IComposer/default
+    user system
+    group graphics drmrpc
+    capabilities SYS_NICE
+    onrestart restart surfaceflinger
+    task_profiles ServiceCapacityLow
 
 # -s: rmtfs starts the modem (and the WLAN firmware with it) once it serves
 # the modem's file system. Both log to the kernel log (userdebug and eng
 # builds): what the modem asks for, and what fails; rmtfs (-v) each request
-# on its file system, in batches (it doesn't flush its output).
+# on its file system, in batches (it doesn't flush its output). Both read files
+# and devices that are root's, and rmtfs takes a QRTR port that is reserved for
+# services (NET_ADMIN).
 service rmtfs /vendor/bin/rmtfs -o /dev/block/by-name -P -r -s -v
     class core
     user root
     group system
+    capabilities NET_ADMIN
     disabled
     oneshot
     stdio_to_kmsg
@@ -109,11 +144,8 @@ service tqftpserv /vendor/bin/tqftpserv-gts6lwifi
     class core
     user root
     group system
+    capabilities
     disabled
     oneshot
     stdio_to_kmsg
 
-service suspend_blocker /vendor/bin/suspend_blocker
-    class early_hal
-    user root
-    group system

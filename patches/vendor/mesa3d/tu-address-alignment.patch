@@ -1,0 +1,39 @@
+tu: Align GPU addresses to 64 KiB
+
+The CCU of the A640 reads from the start of the 64 KiB block that a surface's
+address is in, and nothing may be mapped there: thousands of page faults. The
+kernel aligns the addresses that it picks for freedreno, but turnip picks its
+own, on any page.
+
+---
+diff --git a/src/freedreno/vulkan/tu_knl_drm.cc b/src/freedreno/vulkan/tu_knl_drm.cc
+index c2c2b34..6ac1078 100644
+--- a/src/freedreno/vulkan/tu_knl_drm.cc
++++ b/src/freedreno/vulkan/tu_knl_drm.cc
+@@ -24,6 +24,12 @@ tu_allocate_userspace_iova(struct tu_device *dev,
+ {
+    *iova = 0;
+ 
++   /* The CCU of the A640 reads from the start of the 64 KiB block that a
++    * surface's address is in, and faults if nothing is mapped there. The
++    * kernel aligns the addresses that it picks in the same way.
++    */
++   align = MAX3(os_page_size, align, 64 * 1024);
++
+    if (flags & TU_BO_ALLOC_NO_32B_ROLLOVER)
+       dev->vma.nospan_shift = 32;
+    else
+@@ -42,11 +48,11 @@ tu_allocate_userspace_iova(struct tu_device *dev,
+           * them from the other end of the address space.
+           */
+          dev->vma.alloc_high = true;
+-         *iova = util_vma_heap_alloc(&dev->vma, size, MAX2(os_page_size, align));
++         *iova = util_vma_heap_alloc(&dev->vma, size, align);
+       }
+    } else {
+       dev->vma.alloc_high = false;
+-      *iova = util_vma_heap_alloc(&dev->vma, size, MAX2(os_page_size, align));
++      *iova = util_vma_heap_alloc(&dev->vma, size, align);
+    }
+ 
+    if (!*iova)

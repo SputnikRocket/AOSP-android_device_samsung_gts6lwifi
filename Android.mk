@@ -21,11 +21,81 @@ ifeq ($(TARGET_DEVICE),gts6lwifi)
 $(eval $(call declare-1p-copy-files,device/samsung/gts6lwifi,.rc))
 $(eval $(call declare-1p-copy-files,device/samsung/gts6lwifi,.xml))
 $(eval $(call declare-1p-copy-files,device/samsung/gts6lwifi,fstab.gts6lwifi))
+$(eval $(call declare-1p-copy-files,device/samsung/gts6lwifi,fstab.gts6lwifi.static))
 $(eval $(call declare-1p-copy-files,device/samsung/gts6lwifi,.conf))
+
+# AOSP's turnip has the name of the one built here, which the build refuses
+ifneq ($(wildcard external/mesa3d/src/freedreno/vulkan/Android.bp),)
+ifeq ($(wildcard external/mesa3d/src/freedreno/vulkan/.find-ignore),)
+$(error external/mesa3d has a vulkan.freedreno too. Update .repo/local_manifests/gts6lwifi.xml from device/samsung/gts6lwifi/local_manifests, and run repo sync device/samsung/gts6lwifi)
+endif
+endif
+
+# The patches to AOSP and Mesa (patches/): one file of each patched project,
+# and what is in it then
+define gts6lwifi-check-patch
+$(if $(filter-out 0,$(shell grep -c "$(strip $(2))" $(1) 2>/dev/null)),,\
+  $(error $(1) isn't patched: run device/samsung/gts6lwifi/patches/apply.sh))
+endef
+$(call gts6lwifi-check-patch,packages/modules/Connectivity/bpf/progs/netd.c,stats. 7_3. INF. 26Q4)
+$(call gts6lwifi-check-patch,external/drm_hwcomposer/compositor/CompositionPlanner.h,LayersUseDifferentColorGamuts)
+$(call gts6lwifi-check-patch,external/minigbm/msm.c,MSM_BO_CACHED_COHERENT)
+$(call gts6lwifi-check-patch,frameworks/native/opengl/libs/hooks.h,GL_EXTENSIONS 512)
+$(call gts6lwifi-check-patch,vendor/mesa3d/src/freedreno/vulkan/tu_knl_drm.cc,64 \* 1024)
+
+# /vendor/firmware_mnt, where init mounts the firmware partition (fstab), as
+# on stock: an empty directory in the vendor image, which no Soong module
+# type makes. Installed with the vendor image's files, as Google's SM8150
+# and SDM845 boards make theirs (device/google/coral, crosshatch).
+GTS6LWIFI_FIRMWARE_MOUNT_POINT := $(TARGET_OUT_VENDOR)/firmware_mnt
+ALL_DEFAULT_INSTALLED_MODULES += $(GTS6LWIFI_FIRMWARE_MOUNT_POINT)
+$(GTS6LWIFI_FIRMWARE_MOUNT_POINT):
+	@mkdir -p $@
+
+# super_system.img: the table of the logical partitions, system.img and
+# vendor.img, to write to the stock system partition (see BoardConfig.mk).
+# AOSP's own super.img needs a stock partition named super: device.mk turns it
+# off. gts6lwifi-super-nodeps makes super_system.img of the system.img and
+# vendor.img that are there, a GSI for example.
+ifeq ($(TARGET_USES_SUPER),true)
+
+GTS6LWIFI_SUPER_IMAGE := $(PRODUCT_OUT)/super_system.img
+GTS6LWIFI_SUPER_DIR := $(call intermediates-dir-for,PACKAGING,gts6lwifi_super)
+GTS6LWIFI_SUPER_PARTS := $(PRODUCT_OUT)/system.img $(PRODUCT_OUT)/vendor.img
+GTS6LWIFI_TRIM_SUPER := $(LOCAL_PATH)/trim-super.sh
+GTS6LWIFI_LPDUMP := $(HOST_OUT_EXECUTABLES)/lpdump$(HOST_EXECUTABLE_SUFFIX)
+GTS6LWIFI_SUPER_TOOLS := $(LPMAKE) $(BUILD_SUPER_IMAGE) $(GTS6LWIFI_LPDUMP)
+
+# As AOSP's build-superimage-target, but for the files' names. lpmake writes
+# into the directory, but doesn't make it.
+define gts6lwifi-build-super
+  rm -rf $(GTS6LWIFI_SUPER_DIR)/images $(GTS6LWIFI_SUPER_DIR)/misc_info.txt
+  mkdir -p $(GTS6LWIFI_SUPER_DIR)/images
+  $(call dump-super-image-info,$(GTS6LWIFI_SUPER_DIR)/misc_info.txt)
+  $(foreach p,$(BOARD_SUPER_PARTITION_PARTITION_LIST), \
+    echo "$(p)_image=$(PRODUCT_OUT)/$(p).img" >> $(GTS6LWIFI_SUPER_DIR)/misc_info.txt;)
+  PATH=$(dir $(LPMAKE)):$$PATH \
+    $(BUILD_SUPER_IMAGE) -v $(GTS6LWIFI_SUPER_DIR)/misc_info.txt $(GTS6LWIFI_SUPER_DIR)/images
+  $(GTS6LWIFI_TRIM_SUPER) $(GTS6LWIFI_LPDUMP) $(GTS6LWIFI_SUPER_DIR)/images $(GTS6LWIFI_SUPER_IMAGE) $(GTS6LWIFI_SUPER_PARTS)
+endef
+
+$(GTS6LWIFI_SUPER_IMAGE): $(GTS6LWIFI_SUPER_PARTS) $(GTS6LWIFI_SUPER_TOOLS) $(GTS6LWIFI_TRIM_SUPER)
+	$(call pretty,"Target super image: $@")
+	$(call gts6lwifi-build-super)
+
+.PHONY: gts6lwifi-super gts6lwifi-super-nodeps
+gts6lwifi-super: $(GTS6LWIFI_SUPER_IMAGE)
+gts6lwifi-super-nodeps: | $(GTS6LWIFI_SUPER_TOOLS)
+	$(call pretty,"make $(GTS6LWIFI_SUPER_IMAGE): ignoring dependencies")
+	$(call gts6lwifi-build-super)
+
+droidcore-unbundled: $(GTS6LWIFI_SUPER_IMAGE)
+
+endif
 
 # With TARGET_BUILD_MESA=false (BoardConfig.mk), Mesa (freedreno and turnip)
 # from the Linaro vendor package, the build that db845c ships, in place of
-# upstream's from external/mesa3d. The package's own Android.mk only defines
+# upstream's from vendor/mesa3d. The package's own Android.mk only defines
 # these modules for db845c and sm8x50 (by TARGET_DEVICE), so define them
 # here, from the same files.
 ifneq ($(TARGET_BUILD_MESA),true)

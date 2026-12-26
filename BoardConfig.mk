@@ -45,7 +45,7 @@ BOARD_MKBOOTIMG_ARGS := \
     --board SRPSD11A005
 BOARD_PREBUILT_DTBOIMAGE := $(TARGET_KERNEL_DIR)/dtbo.img
 
-# The kernel modules, from the same kernel CI run as Image-dtb, in
+# The kernel modules, from the same kernel build as Image-dtb, in
 # $(TARGET_KERNEL_DIR)/modules: the drivers that load firmware from /vendor
 # when they probe. init.gts6lwifi.rc loads them once /vendor is mounted.
 #  - the remote processors' loader (qcom_q6v5_pas and what it needs): the
@@ -54,6 +54,11 @@ BOARD_PREBUILT_DTBOIMAGE := $(TARGET_KERNEL_DIR)/dtbo.img
 #    regulatory database, the WLAN firmware's description and board data
 #  - Bluetooth's UART driver (hci_uart, with btqca): the controller's
 #    firmware and NVM
+#  - the video codec's driver (venus-core, with its decoder and encoder):
+#    the video firmware
+#  - the camera subsystem (qcom-camss), loaded after the video codec, so
+#    that Venus gets /dev/video0 and 1: v4l2_codec2 only looks for its
+#    devices among /dev/video0 to 9
 GTS6LWIFI_KERNEL_MODULES := \
     qcom_pil_info.ko \
     qcom_common.ko \
@@ -66,13 +71,17 @@ GTS6LWIFI_KERNEL_MODULES := \
     ath10k_core.ko \
     ath10k_snoc.ko \
     btqca.ko \
-    hci_uart.ko
+    hci_uart.ko \
+    venus-core.ko \
+    venus-dec.ko \
+    venus-enc.ko \
+    qcom-camss.ko
 BOARD_VENDOR_KERNEL_MODULES := \
     $(wildcard $(addprefix $(TARGET_KERNEL_DIR)/modules/,$(GTS6LWIFI_KERNEL_MODULES)))
 # The kernel CI strips them already; stripping again drops their signatures
 BOARD_DO_NOT_STRIP_VENDOR_MODULES := true
 ifneq ($(words $(BOARD_VENDOR_KERNEL_MODULES)),$(words $(GTS6LWIFI_KERNEL_MODULES)))
-  $(warning Missing kernel modules in $(TARGET_KERNEL_DIR)/modules (no remote processors, Wi-Fi or Bluetooth): see device/samsung/gts6lwifi/README.md)
+  $(warning Missing kernel modules in $(TARGET_KERNEL_DIR)/modules (no remote processors, Wi-Fi, Bluetooth, video codec or cameras): see device/samsung/gts6lwifi/README.md)
 endif
 BOARD_BOOTIMAGE_PARTITION_SIZE := 67108864
 BOARD_DTBOIMG_PARTITION_SIZE := 10485760
@@ -83,8 +92,6 @@ BOARD_DTBOIMG_PARTITION_SIZE := 10485760
 BOARD_KERNEL_CMDLINE := \
     androidboot.hardware=gts6lwifi \
     androidboot.boot_devices=soc@0/1d84000.ufshc \
-    androidboot.usbcontroller=a600000.usb \
-    androidboot.memcg=1 \
     androidboot.verifiedbootstate=orange \
     firmware_class.path=/vendor/firmware \
     printk.devkmsg=on \
@@ -99,17 +106,33 @@ BOARD_KERNEL_CMDLINE += sec_log=0x200000@0xC1600000
 # bootloader") after a warm reset: PSCI SYSTEM_RESET2, not mainline's cold
 # SYSTEM_RESET
 BOARD_KERNEL_CMDLINE += reboot=warm
-# Bring-up: SELinux denials are logged, not enforced (userdebug and eng only)
+# Where init restarts to when it can't go on: TWRP, with adb and one step from
+# the next boot, rather than the bootloader, which is Samsung's download mode
+BOARD_KERNEL_CMDLINE += androidboot.init_fatal_reboot_target=recovery
+# SELinux logs what it would deny, on userdebug and eng builds: a user build
+# ignores this, and enforces. TARGET_SELINUX_PERMISSIVE=false enforces on all
+# (see README.md).
+TARGET_SELINUX_PERMISSIVE ?= true
+ifeq ($(TARGET_SELINUX_PERMISSIVE),true)
 BOARD_KERNEL_CMDLINE += androidboot.selinux=permissive
+endif
+
+# The vendor partition is built from the same sources as the system. KeyMint
+# marks its keys with both patch levels, and takes neither without this one.
+VENDOR_SECURITY_PATCH = $(PLATFORM_SECURITY_PATCH)
 
 # The stock vbmeta has to be replaced with one that disables verification
 BOARD_AVB_ENABLE := false
 
 #
-# Partitions: the stock (non-dynamic) layout. system holds system_ext and
-# product; the erofs images are sized to their contents. Stock sizes:
-# system 6534725632, vendor 1379926016, cache 419430400 (unused by AOSP: the
-# metadata partition), userdata 245737959424 on a 256 GB tablet.
+# Partitions. system (with system_ext and product inside) and vendor are
+# logical partitions, in a "super" that spans the stock system and vendor
+# partitions: its own table, at the start of the stock system partition, says
+# where each is, and the tablet's partition table stays as it is. The erofs
+# images are sized to their contents.
+#
+# Stock sizes: system 6534725632, vendor 1379926016, cache 419430400 (unused
+# by AOSP: the metadata partition), userdata 245737959424 on a 256 GB tablet.
 #
 BOARD_FLASH_BLOCK_SIZE := 4096
 BOARD_SYSTEMIMAGE_FILE_SYSTEM_TYPE := erofs
@@ -118,25 +141,45 @@ TARGET_COPY_OUT_VENDOR := vendor
 BOARD_USES_METADATA_PARTITION := true
 TARGET_USERIMAGES_USE_F2FS := true
 TARGET_USERIMAGES_USE_EXT4 := true
-BOARD_F2FS_BLOCKSIZE := 4096
 # Raw images, to write them with dd or TWRP's "Install Image"
 TARGET_USERIMAGES_SPARSE_EROFS_DISABLED := true
 TARGET_USERIMAGES_SPARSE_EXT_DISABLED := true
 
+# The group is a little under half of super: for seamless updates, a second
+# copy of both has to fit (see README.md). The build adds
+# androidboot.super_partition=system to the command line (34 bytes).
+#
+# TARGET_USES_SUPER=false builds for the stock layout instead: system.img and
+# vendor.img, each for its own partition.
+TARGET_USES_SUPER ?= true
+ifeq ($(TARGET_USES_SUPER),true)
+BOARD_SUPER_PARTITION_METADATA_DEVICE := system
+BOARD_SUPER_PARTITION_BLOCK_DEVICES := system vendor
+BOARD_SUPER_PARTITION_SYSTEM_DEVICE_SIZE := 6534725632
+BOARD_SUPER_PARTITION_VENDOR_DEVICE_SIZE := 1379926016
+BOARD_SUPER_PARTITION_SIZE := 7914651648
+BOARD_SUPER_PARTITION_GROUPS := gts6lwifi_dynamic_partitions
+BOARD_GTS6LWIFI_DYNAMIC_PARTITIONS_SIZE := 3953131520
+BOARD_GTS6LWIFI_DYNAMIC_PARTITIONS_PARTITION_LIST := system vendor
+endif
+
+# No slots yet (see README.md). Left unset, the build takes this for true and
+# calls the logical partitions system_a and vendor_a, but the bootloader has
+# no slot suffix for init to find them by.
+AB_OTA_UPDATER := false
+
 #
 # Graphics
 #
-BOARD_USES_DRM_HWCOMPOSER := true
-TARGET_USES_HWC2 := true
-
 # Mesa from upstream's main branch, built with its own meson build
-# (external/mesa3d/android): freedreno for OpenGL ES, turnip for Vulkan. AOSP's
-# external/mesa3d is Mesa 20.3: local_manifests/gts6lwifi-mesa.xml puts
-# upstream's in its place (see README.md). Upstream's build needs meson 1.7
-# or later, mako, flex, bison and glslangValidator on the build machine.
+# (vendor/mesa3d/android): freedreno for OpenGL ES, turnip for Vulkan.
+# local_manifests/gts6lwifi.xml puts it in vendor/mesa3d, next to AOSP's
+# external/mesa3d, which has turnip but no freedreno (see README.md).
+# Upstream's build needs meson 1.7 or later, mako, flex, bison and
+# glslangValidator on the build machine.
 #
 # TARGET_BUILD_MESA=false uses the Mesa prebuilts of the Linaro vendor
-# package instead, as up to X7 (see Android.mk).
+# package instead (see Android.mk).
 TARGET_BUILD_MESA ?= true
 ifeq ($(TARGET_BUILD_MESA),true)
 BOARD_MESA3D_USES_MESON_BUILD := true
@@ -167,13 +210,17 @@ WIFI_HIDL_UNIFIED_SUPPLICANT_SERVICE_RC_ENTRY := true
 # channel (android.hardware.bluetooth-service.default)
 BOARD_HAVE_BLUETOOTH := true
 
-# Copies of device/linaro/dragonboard's sepolicy and its minigbm_msm one,
-# without what fails the Treble labeling check (enforced from board API
-# level 202604): the tinymix domain (coredomain, /system/bin/tinymix) and
-# the /system libdrm label. See sepolicy/README.md.
+# What this tablet needs of db845c's and Pixel's policies, and its own: see
+# sepolicy/README.md
 BOARD_SEPOLICY_DIRS += \
     device/samsung/gts6lwifi/sepolicy/dragonboard \
     device/samsung/gts6lwifi/sepolicy/minigbm_msm \
     device/samsung/gts6lwifi/sepolicy/pixel-power-libperfmgr \
     device/samsung/gts6lwifi/sepolicy/pixel-thermal \
     device/samsung/gts6lwifi/sepolicy
+
+# The tablet's settings app (settings/) on system_ext, in a domain of its own:
+# it calls the health HAL, and keeps the user's choices in system properties
+# that vendor processes read
+SYSTEM_EXT_PUBLIC_SEPOLICY_DIRS += device/samsung/gts6lwifi/sepolicy_system_ext/public
+SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += device/samsung/gts6lwifi/sepolicy_system_ext/private

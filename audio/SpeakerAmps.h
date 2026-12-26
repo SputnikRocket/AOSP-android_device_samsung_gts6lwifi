@@ -27,8 +27,8 @@ struct mixer;
 
 namespace aidl::android::hardware::audio::core::gts6lwifi {
 
-// The sound card's controls for the speakers: the ADSP's route from the
-// playback stream (MultiMedia1) to their TDM port, and their four CS35L41
+// The sound card's controls for the speakers: the ADSP's routes from their
+// playback streams (SoundCard.h) to their TDM port, and their four CS35L41
 // amplifiers.
 //
 // The amplifiers' DSPs run Cirrus's speaker protection, as on stock: it
@@ -44,8 +44,8 @@ namespace aidl::android::hardware::audio::core::gts6lwifi {
 //
 // The HAL also gives the amplifiers stock's other settings when it starts:
 // a 0.5 ms ramp on volume changes, and the brownout protection, which turns
-// their volume down while their supply is low (from kernel run 82, which
-// has its controls).
+// their volume down while their supply is low, where the kernel has its
+// controls.
 class SpeakerAmps {
   public:
     SpeakerAmps();
@@ -56,7 +56,7 @@ class SpeakerAmps {
 
     // Before a stream opens the speakers' PCM: the route to the speakers,
     // through the DSPs once they run the protection
-    void route();
+    void route(const char* routeControl);
 
     // Once the stream's PCM is prepared, which runs the DSPs: their
     // calibration, as stock writes it each time they start
@@ -79,7 +79,7 @@ class SpeakerAmps {
     bool mClearsLog = true;    // report() clears the protection's log
 
     std::array<SpeakerCalibration, kAmpCount> mCalibration;  // set before mLoaded
-    std::atomic<bool> mLoaded = false;  // the DSPs run the protection
+    std::atomic<bool> mLoaded = false;                       // the DSPs run the protection
     std::thread mLoader;
 };
 

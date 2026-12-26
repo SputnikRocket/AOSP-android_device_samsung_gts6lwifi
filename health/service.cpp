@@ -15,22 +15,34 @@
  */
 
 // The health HAL: AOSP's (hardware/interfaces/health/aidl/default), which
-// reads the power supplies, with the battery's charge cycles counted here
-// (CycleCounter.h). The kernel reports the rest: the fuel gauge the level,
-// voltage, current, temperature and health, the MUIC whether a charger is
-// plugged in, and which kind.
+// reads the power supplies, with what the kernel doesn't do:
+//  - the battery's charge cycles, counted (CycleCounter.h), and stock's
+//    from before, if it left any (BatteryAge.h);
+//  - stock's ageing compensation (BatteryAge.h);
+//  - the battery's full charge, measured, for its health (CapacityEstimator.h);
+//  - stock's charge limit, as Android's long life charging policy
+//    (ChargeLimit.h).
+// The kernel reports the rest: the fuel gauge the level, voltage, current,
+// temperature and health, the MUIC whether a charger is plugged in, and
+// which kind, and the charger whether it is done.
 
+#include <chrono>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
 
+#include <android-base/chrono_utils.h>
 #include <android-base/file.h>
 #include <android-base/logging.h>
+#include <android-base/strings.h>
 #include <health-impl/ChargerUtils.h>
 #include <health-impl/Health.h>
 #include <health/utils.h>
 
+#include "BatteryAge.h"
+#include "CapacityEstimator.h"
+#include "ChargeLimit.h"
 #include "CycleCounter.h"
 
 namespace aidl::android::hardware::health::gts6lwifi {
@@ -38,6 +50,18 @@ namespace {
 
 // Created by init (android.hardware.health-service.gts6lwifi.rc)
 constexpr char kCyclesPath[] = "/data/vendor/health/cycles";
+constexpr char kChargeLimitPath[] = "/data/vendor/health/charge_limit";
+constexpr char kCapacityPath[] = "/data/vendor/health/capacity";
+
+// Samsung's EFS partition, mounted read-only
+constexpr char kStockCyclesPath[] = "/mnt/vendor/sec_efs/FactoryApp/batt_discharge_level";
+
+// The charger driver's: whether it is done, its float voltage, and
+// whether it may charge
+constexpr char kChargerStatusPath[] = "/sys/class/power_supply/sm5705-charger/status";
+constexpr char kChargeVoltagePath[] =
+        "/sys/class/power_supply/sm5705-charger/constant_charge_voltage";
+constexpr char kChargeBehaviourPath[] = "/sys/class/power_supply/sm5705-charger/charge_behaviour";
 
 // The MUIC's port detection (BC1.2): the type in brackets, e.g.
 // "Unknown SDP [DCP] CDP"
@@ -53,11 +77,70 @@ bool IsWallCharger(const std::string& usb_types) {
     return type == "DCP" || type == "ACA" || type == "C" || type == "PD" || type == "PD_PPS";
 }
 
+// What the HAL adds; none in charger mode, without /data
+struct BatteryFeatures {
+    std::unique_ptr<CycleCounter> cycles;
+    int stock_cycles = 0;
+    std::unique_ptr<AgeCompensation> age;
+    std::unique_ptr<CapacityEstimator> capacity;
+    std::unique_ptr<ChargeLimit> limit;
+};
+
+bool ChargerDone() {
+    std::string status;
+    return ::android::base::ReadFileToString(kChargerStatusPath, &status) &&
+           ::android::base::Trim(status) == "Full";
+}
+
+int64_t BoottimeNs() {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+                   ::android::base::boot_clock::now().time_since_epoch())
+            .count();
+}
+
 class Health : public ::aidl::android::hardware::health::Health {
   public:
-    Health(std::unique_ptr<healthd_config> config, std::unique_ptr<CycleCounter> cycles)
+    Health(std::unique_ptr<healthd_config> config, BatteryFeatures features)
         : ::aidl::android::hardware::health::Health("default", std::move(config)),
-          cycles_(std::move(cycles)) {}
+          cycles_(std::move(features.cycles)),
+          stock_cycles_(features.stock_cycles),
+          age_(std::move(features.age)),
+          capacity_(std::move(features.capacity)),
+          limit_(std::move(features.limit)) {}
+
+    // Long life is stock's charge limit; there is no adaptive charging
+    ndk::ScopedAStatus setChargingPolicy(BatteryChargingPolicy policy) override {
+        if (!limit_ || (policy != BatteryChargingPolicy::DEFAULT &&
+                        policy != BatteryChargingPolicy::LONG_LIFE)) {
+            return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
+        }
+        if (!limit_->setEnabled(policy == BatteryChargingPolicy::LONG_LIFE)) {
+            return ndk::ScopedAStatus::fromServiceSpecificError(IHealth::STATUS_UNKNOWN);
+        }
+        // Applied at once, and the callbacks told
+        return update();
+    }
+
+    ndk::ScopedAStatus getChargingPolicy(BatteryChargingPolicy* out) override {
+        if (!limit_) return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
+        *out = limit_->enabled() ? BatteryChargingPolicy::LONG_LIFE
+                                 : BatteryChargingPolicy::DEFAULT;
+        return ndk::ScopedAStatus::ok();
+    }
+
+    // The state of health, from the measured full charge
+    ndk::ScopedAStatus getBatteryHealthData(BatteryHealthData* out) override {
+        ndk::ScopedAStatus status =
+                ::aidl::android::hardware::health::Health::getBatteryHealthData(out);
+        if (status.isOk() && capacity_) {
+            HealthInfo info;
+            if (getHealthInfo(&info).isOk()) {
+                out->batteryStateOfHealth =
+                        capacity_->stateOfHealth(info.batteryFullChargeDesignCapacityUah);
+            }
+        }
+        return status;
+    }
 
   protected:
     void UpdateHealthInfo(HealthInfo* info) override {
@@ -70,15 +153,57 @@ class Health : public ::aidl::android::hardware::health::Health {
             info->chargerAcOnline = true;
         }
 
-        if (!cycles_ || !info->batteryPresent) return;
+        if (!info->batteryPresent) return;
 
-        const bool charging = info->batteryStatus == BatteryStatus::CHARGING ||
-                              info->batteryStatus == BatteryStatus::FULL;
-        info->batteryCycleCount = cycles_->update(info->batteryLevel, charging);
+        const bool plugged = info->chargerAcOnline || info->chargerUsbOnline ||
+                             info->chargerWirelessOnline || info->chargerDockOnline;
+        // The level in the gauge model's full charge, which the counts take
+        const int gauge_level = info->batteryLevel;
+
+        // Done, as the charger says: at a lower float voltage for the
+        // battery's age, the gauge doesn't reach 100 %
+        if (plugged && ChargerDone()) info->batteryStatus = BatteryStatus::FULL;
+
+        // Held off at the charge limit, the battery runs down slowly, which the
+        // kernel calls charging: the counts have to see it fall
+        const bool held = limit_ && limit_->held();
+
+        if (cycles_) {
+            const bool charging = !held && (info->batteryStatus == BatteryStatus::CHARGING ||
+                                            info->batteryStatus == BatteryStatus::FULL);
+            info->batteryCycleCount = cycles_->update(gauge_level, charging) + stock_cycles_;
+            if (age_) {
+                const size_t step = age_->update(info->batteryCycleCount);
+                info->batteryLevel = AgeCompensation::scaleLevel(gauge_level, step);
+            }
+        }
+
+        if (capacity_) {
+            capacity_->update(gauge_level, info->batteryCurrentMicroamps,
+                              !held && info->batteryStatus == BatteryStatus::CHARGING,
+                              info->batteryFullChargeDesignCapacityUah, BoottimeNs());
+            if (const int full = capacity_->fullChargeUah(); full > 0) {
+                info->batteryFullChargeUah = full;
+            }
+        }
+
+        if (limit_) {
+            const bool holding = limit_->update(info->batteryLevel, plugged);
+            info->chargingPolicy = limit_->enabled() ? BatteryChargingPolicy::LONG_LIFE
+                                                     : BatteryChargingPolicy::DEFAULT;
+            if (holding) {
+                info->chargingState = BatteryChargingState::LONG_LIFE;
+                info->batteryStatus = BatteryStatus::NOT_CHARGING;
+            }
+        }
     }
 
   private:
-    const std::unique_ptr<CycleCounter> cycles_;  // none in charger mode
+    const std::unique_ptr<CycleCounter> cycles_;
+    const int stock_cycles_;
+    const std::unique_ptr<AgeCompensation> age_;
+    const std::unique_ptr<CapacityEstimator> capacity_;
+    const std::unique_ptr<ChargeLimit> limit_;
 };
 
 }  // namespace
@@ -87,19 +212,38 @@ class Health : public ::aidl::android::hardware::health::Health {
 using aidl::android::hardware::health::HalHealthLoop;
 using aidl::android::hardware::health::charger::ChargerCallback;
 using aidl::android::hardware::health::charger::ChargerModeMain;
+using aidl::android::hardware::health::gts6lwifi::AgeCompensation;
+using aidl::android::hardware::health::gts6lwifi::BatteryFeatures;
+using aidl::android::hardware::health::gts6lwifi::CapacityEstimator;
+using aidl::android::hardware::health::gts6lwifi::ChargeLimit;
 using aidl::android::hardware::health::gts6lwifi::CycleCounter;
 using aidl::android::hardware::health::gts6lwifi::Health;
+using aidl::android::hardware::health::gts6lwifi::kCapacityPath;
+using aidl::android::hardware::health::gts6lwifi::kChargeBehaviourPath;
+using aidl::android::hardware::health::gts6lwifi::kChargeLimitPath;
+using aidl::android::hardware::health::gts6lwifi::kChargeVoltagePath;
 using aidl::android::hardware::health::gts6lwifi::kCyclesPath;
+using aidl::android::hardware::health::gts6lwifi::kStockCyclesPath;
+using aidl::android::hardware::health::gts6lwifi::ReadStockCycles;
 
 int main(int argc, char** argv) {
     // Charger mode (androidboot.mode=charger, plugged in while off) runs
-    // without /data, so without the cycle count
+    // without /data, so without what the HAL adds: the charger charges to
+    // the battery's own float voltage, with no limit
     const bool charger = argc >= 2 && argv[1] == std::string_view("--charger");
+
+    BatteryFeatures features;
+    if (!charger) {
+        features.cycles = std::make_unique<CycleCounter>(kCyclesPath);
+        features.stock_cycles = ReadStockCycles(kStockCyclesPath);
+        features.age = std::make_unique<AgeCompensation>(kChargeVoltagePath);
+        features.capacity = std::make_unique<CapacityEstimator>(kCapacityPath);
+        features.limit = std::make_unique<ChargeLimit>(kChargeBehaviourPath, kChargeLimitPath);
+    }
 
     auto config = std::make_unique<healthd_config>();
     ::android::hardware::health::InitHealthdConfig(config.get());
-    auto binder = ndk::SharedRefBase::make<Health>(
-            std::move(config), charger ? nullptr : std::make_unique<CycleCounter>(kCyclesPath));
+    auto binder = ndk::SharedRefBase::make<Health>(std::move(config), std::move(features));
 
     if (charger) return ChargerModeMain(binder, std::make_shared<ChargerCallback>(binder));
 

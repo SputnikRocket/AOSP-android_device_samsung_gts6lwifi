@@ -18,17 +18,55 @@
 
 #include "PrimaryModule.h"
 
+#include <algorithm>
+
+#include <aidl/android/media/audio/common/AudioOutputFlags.h>
 #include <android-base/logging.h>
 
-#include "core-impl/StreamStub.h"
+#include "SoundCard.h"
+#include "StreamInMics.h"
+#include "StreamOutDisplayPort.h"
+#include "StreamOutDisplayPortOffload.h"
 
 using aidl::android::hardware::audio::common::SinkMetadata;
 using aidl::android::hardware::audio::common::SourceMetadata;
+using aidl::android::media::audio::common::AudioFormatDescription;
+using aidl::android::media::audio::common::AudioFormatType;
+using aidl::android::media::audio::common::AudioIoFlags;
 using aidl::android::media::audio::common::AudioOffloadInfo;
+using aidl::android::media::audio::common::AudioOutputFlags;
+using aidl::android::media::audio::common::AudioPort;
 using aidl::android::media::audio::common::AudioPortConfig;
 using aidl::android::media::audio::common::MicrophoneInfo;
 
 namespace aidl::android::hardware::audio::core::gts6lwifi {
+
+namespace {
+
+bool hasOutputFlag(const AudioIoFlags& flags, AudioOutputFlags flag) {
+    return flags.getTag() == AudioIoFlags::Tag::output &&
+           (flags.get<AudioIoFlags::Tag::output>() & (1 << static_cast<int32_t>(flag))) != 0;
+}
+
+// The speakers' PCM for an output's flags; null for the display's
+const SpeakerPcm* speakerPcmFor(const AudioIoFlags& flags) {
+    if (hasOutputFlag(flags, AudioOutputFlags::PRIMARY)) return &kSpeakerPcmFast;
+    if (hasOutputFlag(flags, AudioOutputFlags::DEEP_BUFFER)) return &kSpeakerPcmDeep;
+    if (hasOutputFlag(flags, AudioOutputFlags::DIRECT) &&
+        !hasOutputFlag(flags, AudioOutputFlags::COMPRESS_OFFLOAD)) {
+        return &kSpeakerPcmMultichannel;
+    }
+    return nullptr;
+}
+
+// A speakers' output's: its buffer, and the tuning's delay
+int32_t speakerLatencyMs(const SpeakerPcm& pcm, int32_t rate) {
+    const auto frames = pcm.periodFrames * pcm.periodCount +
+                        static_cast<unsigned int>(SpeakerTuner::kLatencyFrames);
+    return static_cast<int32_t>(frames * 1000 / static_cast<unsigned int>(std::max(rate, 1)));
+}
+
+}  // namespace
 
 PrimaryModule::PrimaryModule(std::unique_ptr<Configuration>&& config)
     : Module(Type::DEFAULT, std::move(config)),
@@ -42,12 +80,25 @@ ndk::ScopedAStatus PrimaryModule::updateScreenRotation(ScreenRotation rotation) 
     return ndk::ScopedAStatus::ok();
 }
 
-// The microphones (on the CS48L33 codec) have no driver yet: record silence
+// Android connects an external display's speakers, the module's only external
+// device. Their port has its one format from the audio policy configuration,
+// so there is nothing to fill in, but AOSP's default refuses the connection.
+ndk::ScopedAStatus PrimaryModule::populateConnectedDevicePort(AudioPort* audioPort,
+                                                              int32_t /*nextPortId*/) {
+    LOG(DEBUG) << __func__ << ": " << audioPort->toString();
+    return ndk::ScopedAStatus::ok();
+}
+
+// The two microphones, on the CS48L33 codec
 ndk::ScopedAStatus PrimaryModule::createInputStream(StreamContext&& context,
                                                     const SinkMetadata& sinkMetadata,
                                                     const std::vector<MicrophoneInfo>& microphones,
                                                     std::shared_ptr<StreamIn>* result) {
-    return createStreamInstance<StreamInStub>(result, std::move(context), sinkMetadata,
+    if (context.isMmap()) {
+        LOG(ERROR) << __func__ << ": MMAP streams are not supported";
+        return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
+    }
+    return createStreamInstance<StreamInMics>(result, std::move(context), sinkMetadata,
                                               microphones);
 }
 
@@ -58,13 +109,52 @@ ndk::ScopedAStatus PrimaryModule::createOutputStream(
         LOG(ERROR) << __func__ << ": MMAP streams are not supported";
         return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
     }
+    // The primary, deep buffer and multichannel outputs play the speakers;
+    // the others, an external display's (audio_policy_configuration.xml)
+    if (hasOutputFlag(context.getFlags(), AudioOutputFlags::COMPRESS_OFFLOAD)) {
+        return createStreamInstance<StreamOutDisplayPortOffload>(result, std::move(context),
+                                                                 sourceMetadata, offloadInfo);
+    }
+    const SpeakerPcm* pcm = speakerPcmFor(context.getFlags());
+    if (pcm == nullptr) {
+        return createStreamInstance<StreamOutDisplayPort>(result, std::move(context),
+                                                          sourceMetadata, offloadInfo);
+    }
     return createStreamInstance<StreamOutSpeakers>(result, std::move(context), sourceMetadata,
-                                                   offloadInfo, mRotation, mAmps);
+                                                   offloadInfo, *pcm, mRotation, mAmps);
 }
 
-// Two of the speakers' four periods
-int32_t PrimaryModule::getNominalLatencyMs(const AudioPortConfig&) {
-    return 20;
+// The sound card's buffer, and the speakers' tuning's delay
+int32_t PrimaryModule::getNominalLatencyMs(const AudioPortConfig& portConfig) {
+    const int32_t rate = portConfig.sampleRate.has_value() ? portConfig.sampleRate->value : 48000;
+    const SpeakerPcm* pcm =
+            portConfig.flags.has_value() ? speakerPcmFor(*portConfig.flags) : nullptr;
+    return pcm != nullptr ? speakerLatencyMs(*pcm, rate)
+                          : static_cast<int32_t>(kPeriodFrames * kPeriodCount * 1000 /
+                                                 static_cast<unsigned int>(std::max(rate, 1)));
+}
+
+// AudioFlinger's buffer: a period of the output's PCM, so that its mixer
+// writes, and its record thread reads, a period at a time: 10 ms for the
+// primary output, where its fast mixer runs. AOSP's default rounds the
+// nominal latency up to a power of two: here more than the sound card's
+// whole buffer, so that each write would wait out every period. For
+// compressed data, a fragment of the ADSP's buffer, in bytes.
+ndk::ScopedAStatus PrimaryModule::calculateBufferSizeFrames(const AudioFormatDescription& format,
+                                                            const AudioIoFlags& flags,
+                                                            int32_t latencyMs, int32_t sampleRateHz,
+                                                            int32_t* bufferSizeFrames) {
+    if (StreamOutDisplayPortOffload::isSupported(format)) {
+        *bufferSizeFrames = static_cast<int32_t>(StreamOutDisplayPortOffload::kFragmentSize);
+        return ndk::ScopedAStatus::ok();
+    }
+    if (format.type != AudioFormatType::PCM) {
+        return Module::calculateBufferSizeFrames(format, flags, latencyMs, sampleRateHz,
+                                                 bufferSizeFrames);
+    }
+    const SpeakerPcm* pcm = speakerPcmFor(flags);
+    *bufferSizeFrames = static_cast<int32_t>(pcm != nullptr ? pcm->periodFrames : kPeriodFrames);
+    return ndk::ScopedAStatus::ok();
 }
 
 }  // namespace aidl::android::hardware::audio::core::gts6lwifi

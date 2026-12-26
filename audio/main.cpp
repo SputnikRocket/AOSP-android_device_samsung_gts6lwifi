@@ -16,7 +16,7 @@
 
 /*
  * AOSP's default audio HAL service (hardware/interfaces/audio/aidl/default,
- * main.cpp), with this device's primary module.
+ * main.cpp), with this device's primary and Bluetooth modules.
  */
 
 #include <cstdlib>
@@ -29,6 +29,7 @@
 #include <android/binder_manager.h>
 #include <android/binder_process.h>
 
+#include "BluetoothModule.h"
 #include "PrimaryModule.h"
 #include "core-impl/AudioPolicyConfigXmlConverter.h"
 #include "core-impl/ChildInterface.h"
@@ -38,6 +39,7 @@
 using aidl::android::hardware::audio::core::ChildInterface;
 using aidl::android::hardware::audio::core::Config;
 using aidl::android::hardware::audio::core::Module;
+using aidl::android::hardware::audio::core::gts6lwifi::BluetoothModule;
 using aidl::android::hardware::audio::core::gts6lwifi::PrimaryModule;
 using aidl::android::hardware::audio::core::internal::AudioPolicyConfigXmlConverter;
 
@@ -52,10 +54,14 @@ ChildInterface<Module> createModule(const std::string& name,
             LOG(ERROR) << __func__ << ": module type \"" << name << "\" is not supported";
             return result;
         }
-        std::shared_ptr<Module> module =
-                *moduleType == Module::Type::DEFAULT
-                        ? ndk::SharedRefBase::make<PrimaryModule>(std::move(config))
-                        : Module::createInstance(*moduleType, std::move(config));
+        std::shared_ptr<Module> module;
+        if (*moduleType == Module::Type::DEFAULT) {
+            module = ndk::SharedRefBase::make<PrimaryModule>(std::move(config));
+        } else if (*moduleType == Module::Type::BLUETOOTH) {
+            module = ndk::SharedRefBase::make<BluetoothModule>(std::move(config));
+        } else {
+            module = Module::createInstance(*moduleType, std::move(config));
+        }
         if (module == nullptr) return result;
         result = std::move(module);
     }

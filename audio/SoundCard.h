@@ -1,0 +1,94 @@
+/*
+ * Copyright (C) 2026 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+#pragma once
+
+namespace aidl::android::hardware::audio::core::gts6lwifi {
+
+// The sound card's periods, for the speakers and the microphones: 20 ms at
+// 48 kHz. AudioFlinger mixes, and reads, a period at a time
+// (PrimaryModule.cpp), so the ADSP's interrupt at the end of each wakes the
+// stream once, 50 times a second. Two of them: one plays, or records, while
+// Android fills, or reads, the other.
+inline constexpr unsigned int kPeriodFrames = 960;
+inline constexpr unsigned int kPeriodCount = 2;
+
+// The ADSP takes periods in steps of 10 ms. The kernel rounds others up, and
+// gives a larger buffer than asked for: a stop threshold for the smaller one
+// then stops the PCM as soon as it starts.
+inline constexpr unsigned int kPeriodStepFrames = 480;
+
+// When the kernel stops a playback stream: never, as no more than the whole
+// buffer can be free. One that runs empty is silent until the next write, and
+// plays on: the ADSP only plays whole periods that were written. Stopped, it
+// would have to be prepared again, with the amplifiers, for a longer gap.
+constexpr unsigned int stopThreshold(unsigned int periodFrames, unsigned int periodCount) {
+    return periodFrames * periodCount + 1;
+}
+
+// The speakers' three playback streams, three of the ADSP's, which it mixes
+// into the speakers' TDM port: the primary output's, with 10 ms periods, for
+// the low-latency tracks AudioFlinger's fast mixer plays; the deep buffer
+// output's, with the periods above, for media, which wakes the processor
+// less; and the multichannel output's, as the last, for one app's sound with
+// more channels than stereo. Three periods for the first: its worker thread
+// isn't real time.
+struct SpeakerPcm {
+    unsigned int device;       // the sound card's PCM
+    const char* routeControl;  // the ADSP's route from it to the speakers
+    unsigned int periodFrames;
+    unsigned int periodCount;
+    unsigned int startFrames;  // written before it plays
+    bool surround;             // with the surround sound, which takes 16 ms
+    bool direct;               // one app's sound, unmixed: the volume is left to do
+};
+
+inline constexpr SpeakerPcm kSpeakerPcmFast = {
+        .device = 0,
+        .routeControl = "SEC_TDM_RX_0 Audio Mixer MultiMedia1",
+        .periodFrames = 480,
+        .periodCount = 3,
+        .startFrames = 480,
+        .surround = false,
+        .direct = false,
+};
+
+inline constexpr SpeakerPcm kSpeakerPcmDeep = {
+        .device = 3,
+        .routeControl = "SEC_TDM_RX_0 Audio Mixer MultiMedia4",
+        .periodFrames = kPeriodFrames,
+        .periodCount = kPeriodCount,
+        .startFrames = kPeriodFrames * kPeriodCount / 2,
+        .surround = true,
+        .direct = false,
+};
+
+inline constexpr SpeakerPcm kSpeakerPcmMultichannel = {
+        .device = 5,
+        .routeControl = "SEC_TDM_RX_0 Audio Mixer MultiMedia6",
+        .periodFrames = kPeriodFrames,
+        .periodCount = kPeriodCount,
+        .startFrames = kPeriodFrames * kPeriodCount / 2,
+        .surround = true,
+        .direct = true,
+};
+
+static_assert(kPeriodFrames % kPeriodStepFrames == 0);
+static_assert(kSpeakerPcmFast.periodFrames % kPeriodStepFrames == 0);
+static_assert(kSpeakerPcmDeep.periodFrames % kPeriodStepFrames == 0);
+static_assert(kSpeakerPcmMultichannel.periodFrames % kPeriodStepFrames == 0);
+
+}  // namespace aidl::android::hardware::audio::core::gts6lwifi

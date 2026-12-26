@@ -24,9 +24,9 @@
 
 namespace aidl::android::hardware::audio::core::gts6lwifi {
 
-// The primary ("default") module: the speakers, and (until the microphones
-// have a driver) a silent built-in microphone. AOSP's default HAL serves the
-// other modules.
+// The primary ("default") module: the speakers, an external display's over
+// DisplayPort, and the microphones. AOSP's default HAL serves the other
+// modules.
 class PrimaryModule final : public Module {
   public:
     explicit PrimaryModule(std::unique_ptr<Configuration>&& config);
@@ -34,6 +34,9 @@ class PrimaryModule final : public Module {
     ndk::ScopedAStatus updateScreenRotation(ScreenRotation rotation) override;
 
   protected:
+    ndk::ScopedAStatus populateConnectedDevicePort(
+            ::aidl::android::media::audio::common::AudioPort* audioPort,
+            int32_t nextPortId) override;
     ndk::ScopedAStatus createInputStream(
             StreamContext&& context,
             const ::aidl::android::hardware::audio::common::SinkMetadata& sinkMetadata,
@@ -47,6 +50,10 @@ class PrimaryModule final : public Module {
             std::shared_ptr<StreamOut>* result) override;
     int32_t getNominalLatencyMs(
             const ::aidl::android::media::audio::common::AudioPortConfig& portConfig) override;
+    ndk::ScopedAStatus calculateBufferSizeFrames(
+            const ::aidl::android::media::audio::common::AudioFormatDescription& format,
+            const ::aidl::android::media::audio::common::AudioIoFlags& flags, int32_t latencyMs,
+            int32_t sampleRateHz, int32_t* bufferSizeFrames) override;
 
   private:
     const std::shared_ptr<RotationState> mRotation;

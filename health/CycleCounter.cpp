@@ -106,8 +106,8 @@ bool CycleCounter::load() {
 // new one
 bool CycleCounter::save() const {
     const std::string temp = path_ + ".tmp";
-    unique_fd fd(TEMP_FAILURE_RETRY(
-            open(temp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600)));
+    unique_fd fd(
+            TEMP_FAILURE_RETRY(open(temp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600)));
     if (fd < 0) return false;
 
     const std::string content = StringPrintf("%lld %d\n", static_cast<long long>(charged_), level_);

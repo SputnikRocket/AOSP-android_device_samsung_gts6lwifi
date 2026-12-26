@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     Copyright (C) 2026 The Android Open Source Project
+
+     Licensed under the Apache License, Version 2.0 (the "License");
+     you may not use this file except in compliance with the License.
+     You may obtain a copy of the License at
+
+          http://www.apache.org/licenses/LICENSE-2.0
+
+     Unless required by applicable law or agreed to in writing, software
+     distributed under the License is distributed on an "AS IS" BASIS,
+     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+     See the License for the specific language governing permissions and
+     limitations under the License.
+-->
+<!-- A battery charged up to its limit, in the theme's colours -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="412dp"
+    android:height="240dp"
+    android:viewportWidth="412"
+    android:viewportHeight="240">
+    <!-- The shape behind -->
+    <path
+        android:fillColor="@color/settingslib_materialColorPrimaryContainer"
+        android:pathData="M206,8.2C226.3,8.2 232.9,21 240.9,24C249,26.9 262.3,21.3 277.9,34.3C293.4,47.4 290.2,61.5 294.5,68.9C298.8,76.3 312.6,80.6 316.1,100.6C319.6,120.6 308.1,129.3 306.6,137.7C305.1,146.2 313,158.3 302.8,175.9C292.7,193.5 278.2,192.8 271.7,198.3C265.1,203.8 263.3,218.1 244.2,225.1C225.2,232 214.6,222.2 206,222.2C197.4,222.2 186.8,232 167.8,225.1C148.7,218.1 146.9,203.8 140.3,198.3C133.8,192.8 119.3,193.5 109.2,175.9C99,158.3 106.9,146.2 105.4,137.7C103.9,129.3 92.4,120.6 95.9,100.6C99.4,80.6 113.2,76.3 117.5,68.9C121.8,61.5 118.6,47.4 134.1,34.3C149.7,21.3 163,26.9 171.1,24C179.1,21 185.7,8.2 206,8.2z" />
+    <!-- The battery -->
+    <path
+        android:fillColor="@color/settingslib_materialColorOnPrimaryContainer"
+        android:pathData="M143,81h116a20,20 0 0 1 20,20v38a20,20 0 0 1 -20,20h-116a20,20 0 0 1 -20,-20v-38a20,20 0 0 1 20,-20zM286,107h1a4,4 0 0 1 4,4v18a4,4 0 0 1 -4,4h-1a4,4 0 0 1 -4,-4v-18a4,4 0 0 1 4,-4z" />
+    <!-- Room left for it -->
+    <path
+        android:fillColor="@color/settingslib_materialColorSurfaceBright"
+        android:pathData="M144,90h114a12,12 0 0 1 12,12v36a12,12 0 0 1 -12,12h-114a12,12 0 0 1 -12,-12v-36a12,12 0 0 1 12,-12z" />
+    <!-- Its charge, 85% -->
+    <path
+        android:fillColor="@color/settingslib_materialColorPrimary"
+        android:pathData="M144,90h105.3v60h-105.3a12,12 0 0 1 -12,-12v-36a12,12 0 0 1 12,-12z" />
+    <!-- The limit -->
+    <path
+        android:fillColor="@color/settingslib_materialColorTertiary"
+        android:pathData="M249.1,67h0.4a2.8,2.8 0 0 1 2.8,2.8v100.4a2.8,2.8 0 0 1 -2.8,2.8h-0.4a2.8,2.8 0 0 1 -2.8,-2.8v-100.4a2.8,2.8 0 0 1 2.8,-2.8z" />
+    <!-- Charging -->
+    <path
+        android:fillColor="@color/settingslib_materialColorOnPrimary"
+        android:pathData="M194.7,99l-17,25h12l-3,17l17,-25h-12z" />
+</vector>

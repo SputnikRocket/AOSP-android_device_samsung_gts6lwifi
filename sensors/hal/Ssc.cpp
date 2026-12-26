@@ -159,7 +159,7 @@ std::vector<AttrValue> DecodeAttrValues(std::string_view message) {
                 case 2:
                     // The sensor core's strings carry their terminating NUL,
                     // which would end the name where Android appends to it
-                    // (X7: "ak0991x" for both magnetometers)
+                    // ("ak0991x" for both magnetometers)
                     if (v.type == WireType::kLength) {
                         std::string_view s = v.bytes;
                         s = s.substr(0, s.find('\0'));
@@ -275,12 +275,13 @@ std::string Suid::ToString() const {
 }
 
 std::string SscSensorInfo::ToString() const {
-    std::string s = StringPrintf("%s: \"%s\" by \"%s\", v%" PRId64 ", SUID %s, %s%s", data_type.c_str(),
-                                 name.c_str(), vendor.c_str(), version, suid.ToString().c_str(),
-                                 stream_type == kStreamContinuous  ? "continuous"
-                                 : stream_type == kStreamOnChange ? "on-change"
-                                                                  : "single output",
-                                 physical ? ", physical" : "");
+    std::string s =
+            StringPrintf("%s: \"%s\" by \"%s\", v%" PRId64 ", SUID %s, %s%s", data_type.c_str(),
+                         name.c_str(), vendor.c_str(), version, suid.ToString().c_str(),
+                         stream_type == kStreamContinuous ? "continuous"
+                         : stream_type == kStreamOnChange ? "on-change"
+                                                          : "single output",
+                         physical ? ", physical" : "");
     if (!rates.empty()) {
         s += ", rates";
         for (float r : rates) s += StringPrintf(" %g", r);
@@ -379,7 +380,12 @@ bool SscClient::Open() {
     return true;
 }
 
-bool SscClient::Send(const Suid& suid, uint32_t msg_id, std::string_view payload) {
+bool SscClient::Send(const Suid& suid, uint32_t msg_id, std::string_view payload,
+                     uint32_t batch_period_us) {
+    ProtoWriter std_request;
+    if (batch_period_us > 0) std_request.Bytes(1, ProtoWriter().Fixed32(1, batch_period_us).data());
+    std_request.Bytes(2, payload);
+
     std::string request = ProtoWriter()
                                   .Bytes(1, EncodeSuid(suid))
                                   .Fixed32(2, msg_id)
@@ -387,7 +393,7 @@ bool SscClient::Send(const Suid& suid, uint32_t msg_id, std::string_view payload
                                                     .Varint(1, kProcessorApps)
                                                     .Varint(2, kDeliveryWakeup)
                                                     .data())
-                                  .Bytes(4, ProtoWriter().Bytes(2, payload).data())
+                                  .Bytes(4, std_request.data())
                                   .data();
     if (request.size() > UINT16_MAX - 16) return false;
 
@@ -419,7 +425,7 @@ bool SscClient::Send(const Suid& suid, uint32_t msg_id, std::string_view payload
     return true;
 }
 
-bool SscClient::Receive(const EventCallback& on_event) {
+bool SscClient::Receive(const EventCallback& on_event, bool* refused) {
     for (;;) {
         sockaddr_qrtr from = {};
         socklen_t from_len = sizeof(from);
@@ -444,12 +450,18 @@ bool SscClient::Receive(const EventCallback& on_event) {
         }
         std::string_view tlvs(p + kQmiHeaderSize, len);
         if (type == kQmiResponse && msg_id == kQmiSscControl) {
-            ForEachTlv(tlvs, [](uint8_t t, std::string_view v) {
-                if (t == kTlvResult && v.size() >= 4 && Le16(v.data()) != 0)
+            bool refusal = false;
+            ForEachTlv(tlvs, [&refusal](uint8_t t, std::string_view v) {
+                if (t == kTlvResult && v.size() >= 4 && Le16(v.data()) != 0) {
                     ALOGE("The sensor core refused a request: QMI error %u", Le16(v.data() + 2));
-                if (t == kTlvResponse && v.size() >= 4 && Le32(v.data()) != 0)
+                    refusal = true;
+                }
+                if (t == kTlvResponse && v.size() >= 4 && Le32(v.data()) != 0) {
                     ALOGE("The sensor core refused a request: error %u", Le32(v.data()));
+                    refusal = true;
+                }
             });
+            if (refusal && refused) *refused = true;
         } else if (type == kQmiIndication &&
                    (msg_id == kQmiSscReportSmall || msg_id == kQmiSscReportLarge)) {
             HandleIndication(tlvs, on_event);
@@ -464,7 +476,7 @@ void SscClient::HandleIndication(std::string_view tlvs, const EventCallback& on_
         ProtoReader reader(QmiBytes(value));
         ProtoField field;
         Suid suid;
-        std::vector<SscEvent> events;
+        events_.clear();
         while (reader.Next(&field)) {
             if (field.type != WireType::kLength) continue;
             if (field.number == 1) {
@@ -481,11 +493,11 @@ void SscClient::HandleIndication(std::string_view tlvs, const EventCallback& on_
                     else if (f.number == 3 && f.type == WireType::kLength)
                         event.payload = f.bytes;
                 }
-                events.push_back(event);
+                events_.push_back(event);
             }
         }
         if (reader.error()) ALOGW("Malformed event from the sensor core");
-        for (const SscEvent& event : events) on_event(suid, event);
+        for (const SscEvent& event : events_) on_event(suid, event);
     });
 }
 
@@ -571,31 +583,36 @@ std::vector<SscSensorInfo> DiscoverSensors(const SscService& service,
 }
 
 const std::vector<float>* SscSample::Field(uint32_t number) const {
-    for (const auto& [n, values] : fields)
-        if (n == number) return &values;
+    for (size_t i = 0; i < field_count_; i++)
+        if (fields_[i].first == number) return &fields_[i].second;
     return nullptr;
 }
 
-SscSample DecodeSample(std::string_view payload) {
-    SscSample sample;
+void SscSample::Decode(std::string_view payload) {
+    all_.clear();
+    field_count_ = 0;
     ProtoReader reader(payload);
     ProtoField field;
     while (reader.Next(&field)) {
-        std::vector<float> values;
+        // The field's values so far, or a new field's, in a buffer an
+        // earlier event left
+        size_t i = 0;
+        while (i < field_count_ && fields_[i].first != field.number) i++;
+        if (i == field_count_) {
+            if (i == fields_.size()) fields_.emplace_back();
+            fields_[i].first = field.number;
+            fields_[i].second.clear();
+        }
+        std::vector<float>& values = fields_[i].second;
+        const size_t before = values.size();
         if (field.type == WireType::kLength)
             AppendFloats(field, &values);  // packed floats; other messages are left out
         else
             values.push_back(field.AsNumber());
-        if (values.empty()) continue;
-        sample.all.insert(sample.all.end(), values.begin(), values.end());
-        auto it = std::find_if(sample.fields.begin(), sample.fields.end(),
-                               [&](const auto& f) { return f.first == field.number; });
-        if (it == sample.fields.end())
-            sample.fields.emplace_back(field.number, std::move(values));
-        else
-            it->second.insert(it->second.end(), values.begin(), values.end());
+        if (values.size() == before) continue;
+        if (i == field_count_) field_count_++;
+        all_.insert(all_.end(), values.begin() + static_cast<ptrdiff_t>(before), values.end());
     }
-    return sample;
 }
 
 int64_t BoottimeNs() {

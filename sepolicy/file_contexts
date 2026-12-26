@@ -1,6 +1,7 @@
-# UFS partitions (the cache partition holds /metadata)
-/dev/block/by-name/system		u:object_r:system_block_device:s0
-/dev/block/by-name/vendor		u:object_r:system_block_device:s0
+# UFS partitions (system and vendor hold the logical partitions, cache
+# /metadata)
+/dev/block/by-name/system		u:object_r:super_block_device:s0
+/dev/block/by-name/vendor		u:object_r:super_block_device:s0
 /dev/block/by-name/userdata		u:object_r:userdata_block_device:s0
 /dev/block/by-name/cache		u:object_r:metadata_block_device:s0
 /dev/block/by-name/boot			u:object_r:boot_block_device:s0
@@ -38,3 +39,14 @@
 # The audio HAL's core service is in an APEX, labelled by its own
 # file_contexts (audio/apex_file_contexts)
 
+# The firmware partition's mount point (fstab): the mounted partition is
+# labelled by the fstab's context=
+/vendor/firmware_mnt							u:object_r:vendor_file:s0
+
+# Upstream Mesa's libraries load into SurfaceFlinger, the zygote's apps and
+# the boot animation (sphal namespace), and with them this vendor library
+# of theirs
+/vendor/lib(64)?/libaconfig_storage_read_api_cc\.so			u:object_r:same_process_hal_file:s0
+
+# The hardware video codecs' Codec2 service (media/), as AOSP's
+/vendor/bin/hw/android\.hardware\.media\.c2-service\.gts6lwifi		u:object_r:mediacodec_exec:s0

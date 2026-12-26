@@ -23,7 +23,7 @@ LOCAL_PATH := device/samsung/gts6lwifi
 TARGET_HARDWARE := gts6lwifi
 
 # The kernel (Image with the DTB appended, as Samsung's bootloader wants it)
-# and dtbo.img come from the android-mainline port's CI:
+# and dtbo.img come from the kernel port's CI:
 #   https://github.com/SputnikRocket/linux-android-gts6lwifi
 TARGET_KERNEL_DIR ?= device/samsung/gts6lwifi-kernel
 ifeq ($(wildcard $(TARGET_KERNEL_DIR)/Image-dtb),)
@@ -32,15 +32,30 @@ endif
 
 $(call inherit-product, $(SRC_TARGET_DIR)/product/updatable_apex.mk)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/emulated_storage.mk)
+# Settings in two panes, and apps' activities side by side
+$(call inherit-product, $(SRC_TARGET_DIR)/product/large_screen_common.mk)
 # The tablet has 6 GiB of RAM (8 GiB in the 256 GB model): AOSP's heap sizes
 # for it
 $(call inherit-product, frameworks/native/build/phone-xhdpi-6144-dalvik-heap.mk)
 
-# Launched with Android 9 and non-dynamic partitions; keep the stock layout
-PRODUCT_SHIPPING_API_LEVEL := 28
-PRODUCT_USE_DYNAMIC_PARTITIONS := false
+# The tablet launched with Android 9 (28), but nothing here comes from that
+# release: the vendor partition is all new, so it follows what Android 17 asks
+# of devices that launch with it, as Cuttlefish does (db845c, also from
+# Android 9's time, has 36). With 28, the build brings back HIDL's service
+# managers and leaves out checks, and Android turns off what old vendor
+# partitions couldn't do.
+PRODUCT_SHIPPING_API_LEVEL := 37
+
+# Logical partitions within the stock ones, or with TARGET_USES_SUPER=false,
+# the stock layout (see BoardConfig.mk)
+TARGET_USES_SUPER ?= true
+PRODUCT_USE_DYNAMIC_PARTITIONS := $(TARGET_USES_SUPER)
+# AOSP's super.img is for a super whose table is on a partition named super.
+# Android.mk makes this tablet's.
+PRODUCT_BUILD_SUPER_PARTITION := false
 # Size system.img and vendor.img to their contents
 PRODUCT_USE_DYNAMIC_PARTITION_SIZE := true
+# Android 17's compatibility matrices know kernels up to 6.18
 PRODUCT_OTA_ENFORCE_VINTF_KERNEL_REQUIREMENTS := false
 
 PRODUCT_CHARACTERISTICS := tablet
@@ -53,7 +68,7 @@ PRODUCT_VENDOR_PROPERTIES += \
 
 # The charger mode's screen (minui): 32-bit buffers. Without a format, minui
 # makes 16-bit (RGB565) ones but still draws 32-bit pixels into them, which
-# showed as white bars and then overran the buffer (X6).
+# showed as white bars and then overran the buffer.
 PRODUCT_VENDOR_PROPERTIES += \
     ro.minui.pixel_format=RGBX_8888
 
@@ -61,7 +76,27 @@ PRODUCT_VENDOR_PROPERTIES += \
 # system image (GSI) runs on it too: the framework's settings come from a
 # vendor overlay, not from overlays built into the system's framework.
 PRODUCT_PACKAGES += \
-    FrameworkOverlayGts6lwifi
+    FrameworkOverlayGts6lwifi \
+    SettingsOverlayGts6lwifi \
+    SettingsProviderOverlayGts6lwifi \
+    SystemUIOverlayGts6lwifi \
+    TetheringOverlayGts6lwifi
+
+# Log which privileged apps ask for a permission that no list gives them. To
+# refuse them, as Cuttlefish does (enforce), Android doesn't start if one asks.
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.control_privapp_permissions=log
+
+# Wallpaper & style: colours, the lock screen's clock and shortcuts, icons
+PRODUCT_PACKAGES += \
+    ThemePicker \
+    preinstalled-packages-platform-aosp-product.xml \
+    privapp-permissions-gts6lwifi-wallpaper.xml
+
+# The tablet's own settings, in Settings (settings/): on system_ext, so
+# absent under a generic system image, where they stay off
+PRODUCT_PACKAGES += \
+    Gts6lwifiSettings
 
 PRODUCT_SOONG_NAMESPACES += \
     device/samsung/gts6lwifi \
@@ -84,22 +119,24 @@ endif
 #
 # Kernel, boot and storage
 #
+ifeq ($(TARGET_USES_SUPER),true)
+GTS6LWIFI_FSTAB := fstab.gts6lwifi
+else
+GTS6LWIFI_FSTAB := fstab.gts6lwifi.static
+endif
 PRODUCT_COPY_FILES += \
     $(TARGET_KERNEL_DIR)/Image-dtb:kernel \
-    $(LOCAL_PATH)/fstab.gts6lwifi:$(TARGET_COPY_OUT_RAMDISK)/first_stage_ramdisk/fstab.$(TARGET_HARDWARE) \
-    $(LOCAL_PATH)/fstab.gts6lwifi:$(TARGET_COPY_OUT_VENDOR)/etc/fstab.$(TARGET_HARDWARE) \
+    $(LOCAL_PATH)/$(GTS6LWIFI_FSTAB):$(TARGET_COPY_OUT_RAMDISK)/first_stage_ramdisk/fstab.$(TARGET_HARDWARE) \
+    $(LOCAL_PATH)/$(GTS6LWIFI_FSTAB):$(TARGET_COPY_OUT_VENDOR)/etc/fstab.$(TARGET_HARDWARE) \
     $(LOCAL_PATH)/init.gts6lwifi.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.$(TARGET_HARDWARE).rc \
     $(LOCAL_PATH)/init.gts6lwifi.usb.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.$(TARGET_HARDWARE).usb.rc \
     $(LOCAL_PATH)/ueventd.gts6lwifi.rc:$(TARGET_COPY_OUT_VENDOR)/etc/ueventd.rc
 
+# Compressed swap (zram), half the size of the RAM, which Android's memory
+# management daemon sets up once the boot is complete
 PRODUCT_VENDOR_PROPERTIES += \
-    persist.sys.zram_enabled=1
-
-# Metadata encryption: the kernel's dm-default-key (2.x) takes the version 2
-# table format; vold defaults to the legacy one on devices that launched with
-# Android 10 or earlier, and the kernel then refuses the table.
-PRODUCT_VENDOR_PROPERTIES += \
-    ro.crypto.dm_default_key.options_format.version=2
+    mmd.zram.enabled=true \
+    mmd.zram.comp_algorithm=lz4
 
 #
 # Graphics: Mesa freedreno (OpenGL ES 3.2) and turnip (Vulkan 1.3) on the MSM
@@ -127,14 +164,16 @@ PRODUCT_PACKAGES += \
 # level 1, which freedreno and turnip support on the A640. The dEQP levels
 # are what Vulkan 1.3 requires at least.
 #
-# The UI renders with OpenGL ES (skiagl), as on db845c: to try Vulkan,
-# setprop debug.hwui.renderer skiavk, then restart the framework
-# (stop; start).
+# The UI renders with Vulkan, which draws for the panel's orientation: the
+# display controller can't rotate by 90 degrees, so with OpenGL ES the GPU
+# composed every frame in portrait. To try OpenGL ES, setprop
+# debug.hwui.renderer skiagl, then restart the framework (stop; start).
 PRODUCT_VENDOR_PROPERTIES += \
     ro.hardware.egl=mesa \
     ro.hardware.vulkan=freedreno \
-    ro.opengles.version=196610 \
-    debug.hwui.renderer=skiagl
+    ro.opengles.version=196610
+
+TARGET_USES_VULKAN := true
 
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.opengles.aep.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.opengles.aep.xml \
@@ -144,9 +183,9 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.vulkan.version-1_3.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.version.xml \
     frameworks/native/data/etc/android.software.vulkan.deqp.level-2022-03-01.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.vulkan.deqp.level.xml
 
-# Turning UBWC compression off for every graphics buffer, to compare (the
-# GPU's read faults in X5 to X7): setprop persist.vendor.gts6lwifi.ubwc 0,
-# then reboot (init.gts6lwifi.rc)
+# Turning UBWC compression off for every graphics buffer, to compare when
+# chasing GPU faults: setprop persist.vendor.gts6lwifi.ubwc 0, then reboot
+# (init.gts6lwifi.rc)
 
 # The MSM display driver takes over from simpledrm (the bootloader's splash)
 # but keeps DRM minor 1: there is no card0 for drm_hwcomposer to start from.
@@ -157,27 +196,28 @@ PRODUCT_VENDOR_PROPERTIES += \
 PRODUCT_VENDOR_PROPERTIES += \
     ro.sf.lcd_density=320
 
+# Blurred backgrounds, for the notification shade, the power menu and other
+# windows that ask for it. "Reduce blur effects", in Settings' accessibility
+# pages, turns them off.
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.surface_flinger.supports_background_blur=1
+
 # The panel's brightness in nits, and stock's default and thermal limits,
 # for the display manager
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/display/display_port_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/displayconfig/display_port_0.xml
 
-TARGET_USES_VULKAN := true
-
 #
-# Device features. IPsec tunnels (Android's own IKEv2/IPsec VPN) need the
-# kernel's XFRM interfaces, which GKI has.
+# Device features: AOSP's for tablets, and more. Freeform windows are for the
+# desktop, on the tablet's display and an external one
+# (config_isDesktopModeSupported in the framework overlay): the window manager
+# only lets a display host a desktop when the device has this feature.
 #
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/tablet_core_hardware.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/tablet_core_hardware.xml \
     frameworks/native/data/etc/android.hardware.touchscreen.multitouch.jazzhand.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.touchscreen.multitouch.jazzhand.xml \
-    frameworks/native/data/etc/android.hardware.usb.accessory.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.usb.accessory.xml \
-    frameworks/native/data/etc/android.software.app_widgets.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.app_widgets.xml \
-    frameworks/native/data/etc/android.software.backup.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.backup.xml \
-    frameworks/native/data/etc/android.software.device_admin.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.device_admin.xml \
-    frameworks/native/data/etc/android.software.ipsec_tunnels.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.ipsec_tunnels.xml \
-    frameworks/native/data/etc/android.software.print.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.print.xml \
-    frameworks/native/data/etc/android.software.voice_recognizers.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.voice_recognizers.xml
+    frameworks/native/data/etc/android.hardware.usb.host.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.usb.host.xml \
+    frameworks/native/data/etc/android.software.freeform_window_management.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.freeform_window_management.xml
 
 #
 # HALs. There is no TEE support (qseecom) in the mainline kernel, so
@@ -199,6 +239,11 @@ PRODUCT_PACKAGES += \
 # The vibrator, through its force feedback input device (vibrator/)
 PRODUCT_PACKAGES += \
     android.hardware.vibrator-service.gts6lwifi
+
+# USB-C: AOSP's USB HAL, which follows the kernel's Type-C port (the
+# S2MM005's) and switches its roles. The kernel does the host mode itself.
+PRODUCT_PACKAGES += \
+    android.hardware.usb-service.example
 
 # Power and thermal: the Pixel HALs (pixel/, as AOSP last released them),
 # configured for this tablet. Power: libperfmgr's, which raises and caps the
@@ -224,23 +269,27 @@ PRODUCT_VENDOR_PROPERTIES += \
     debug.hwui.use_hint_manager=true
 
 PRODUCT_PACKAGES += \
-    suspend_blocker
-
-PRODUCT_PACKAGES += \
     android.hardware.drm-service.clearkey
 
 # Audio: AOSP's AIDL audio HAL, with this device's primary module (audio/):
-# the four speakers, which play stereo as the screen is turned. Android
+# the four speakers, which play stereo, or each its own part of 5.1 and the
+# like, as the screen is turned. Android
 # reports the screen's rotation to the HAL when ro.audio.monitorRotation is
-# set. The Bluetooth and remote submix modules, and the effects (in AOSP's
-# audio APEX, whose core service this device's replaces), are AOSP's.
+# set. The Bluetooth, USB and remote submix modules, and the effects (in
+# AOSP's audio APEX, whose core service this device's replaces), are AOSP's:
+# headphones play without the speakers' tuning; Bluetooth ones with the surround
+# sound, if the user turned it on.
 PRODUCT_PACKAGES += \
     com.android.hardware.audio \
     com.android.hardware.audio.gts6lwifi \
     android.hardware.audio.service-aidl.gts6lwifi.rc \
     gts6lwifi_audio_policy_configuration.xml
 
+# Music plays from the deep buffer output, which the audio policy only picks
+# for it with audio.deep_buffer.media: the primary output, with its fast
+# mixer, is for low-latency tracks and the system's sounds.
 PRODUCT_VENDOR_PROPERTIES += \
+    audio.deep_buffer.media=true \
     ro.audio.monitorRotation=true
 
 # The volume steps are AOSP's, but for media on the speakers, which has
@@ -250,19 +299,51 @@ PRODUCT_COPY_FILES += \
     hardware/interfaces/audio/aidl/default/audio_effects_config.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_effects_config.xml \
     frameworks/av/services/audiopolicy/config/bluetooth_audio_policy_configuration_7_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/bluetooth_audio_policy_configuration_7_0.xml \
     frameworks/av/services/audiopolicy/config/r_submix_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/r_submix_audio_policy_configuration.xml \
+    frameworks/av/services/audiopolicy/config/usb_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/usb_audio_policy_configuration.xml \
     frameworks/av/services/audiopolicy/config/default_volume_tables.xml:$(TARGET_COPY_OUT_VENDOR)/etc/default_volume_tables.xml \
     $(LOCAL_PATH)/audio/audio_policy_volumes.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_volumes.xml
 
 # Media: the software codecs, with db845c's (board independent) configuration
 PRODUCT_COPY_FILES += \
     device/linaro/dragonboard/etc/media_codecs.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs.xml \
-    frameworks/av/media/libeffects/data/audio_effects.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_effects.xml \
     frameworks/av/media/libstagefright/data/media_codecs_google_video.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs_google_video.xml \
     frameworks/av/media/libstagefright/data/media_codecs_google_audio.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs_google_audio.xml
 
 PRODUCT_VENDOR_PROPERTIES += \
     media.c2.hal.selection=aidl \
     debug.stagefright.c2inputsurface=-1
+
+# Media: the hardware video codecs (Venus), as Codec2's
+# V4L2 components from external/v4l2_codec2, served as the AIDL component
+# store "default" (media/), with stock's codecs' limits. The V4L2 components'
+# allocators (the plugin store) have to be in Codec2's pool mask.
+PRODUCT_SOONG_NAMESPACES += external/v4l2_codec2
+PRODUCT_PACKAGES += \
+    android.hardware.media.c2-service.gts6lwifi \
+    libc2plugin_store
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/media/media_codecs_c2.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs_c2.xml
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.vendor.v4l2_codec2.decode_concurrent_instances=16 \
+    ro.vendor.v4l2_codec2.encode_concurrent_instances=16 \
+    debug.stagefright.c2-poolmask=0xf50000
+
+# Cameras: upstream libcamera, with its software ISP for the camera
+# subsystem's raw frames and stock's ISP tuning (camera/), built once its
+# checkout is set up (camera/libcamera/README.md). No camera HAL yet: `cam`
+# (userdebug) captures from the shell. libcamera logs to logcat with
+# LIBCAMERA_LOG_FILE=syslog.
+ifneq ($(wildcard external/libcamera-upstream/Android.bp),)
+PRODUCT_SOONG_NAMESPACES += external/libcamera-upstream
+PRODUCT_PACKAGES += \
+    libcamera \
+    ipa_softisp \
+    libcamera_softisp_uncalibrated.yaml \
+    gts6lwifi_libcamera_tuning_s5k3m5 \
+    gts6lwifi_libcamera_tuning_s5k4ha \
+    gts6lwifi_libcamera_tuning_s5k5e9
+PRODUCT_PACKAGES_DEBUG += cam
+endif
 
 #
 # Remote processors: the kernel has the protection domain mapper and the
@@ -301,8 +382,6 @@ PRODUCT_PACKAGES += \
 
 # The sensors stock declares (as LineageOS's tree for the LTE model does)
 PRODUCT_COPY_FILES += \
-    frameworks/native/data/etc/android.hardware.sensor.accelerometer.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.accelerometer.xml \
-    frameworks/native/data/etc/android.hardware.sensor.compass.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.compass.xml \
     frameworks/native/data/etc/android.hardware.sensor.gyroscope.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.gyroscope.xml \
     frameworks/native/data/etc/android.hardware.sensor.light.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.light.xml \
     frameworks/native/data/etc/android.hardware.sensor.stepcounter.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.stepcounter.xml \
@@ -347,7 +426,6 @@ PRODUCT_PACKAGES += \
     wpa_supplicant.conf
 
 PRODUCT_VENDOR_PROPERTIES += \
-    wifi.interface=wlan0 \
     wifi.direct.interface=p2p-dev-wlan0
 
 PRODUCT_COPY_FILES += \
@@ -366,7 +444,6 @@ PRODUCT_PACKAGES += \
     set_bdaddr.sh
 
 PRODUCT_COPY_FILES += \
-    frameworks/native/data/etc/android.hardware.bluetooth.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.bluetooth.xml \
     frameworks/native/data/etc/android.hardware.bluetooth_le.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.bluetooth_le.xml
 
 # The Bluetooth profiles, which the stack only enables when told to (db845c's
@@ -381,7 +458,6 @@ PRODUCT_VENDOR_PROPERTIES += \
     bluetooth.profile.asha.central.enabled=true \
     bluetooth.profile.avrcp.target.enabled=true \
     bluetooth.profile.bas.client.enabled=true \
-    bluetooth.profile.gatt.enabled=true \
     bluetooth.profile.hfp.ag.enabled=true \
     bluetooth.profile.hid.device.enabled=true \
     bluetooth.profile.hid.host.enabled=true \
@@ -389,13 +465,7 @@ PRODUCT_VENDOR_PROPERTIES += \
     bluetooth.profile.opp.enabled=true \
     bluetooth.profile.pan.nap.enabled=true \
     bluetooth.profile.pan.panu.enabled=true \
-    bluetooth.profile.pbap.server.enabled=true \
-    bluetooth.profile.bap.broadcast.assist.enabled=false \
-    bluetooth.profile.bap.unicast.client.enabled=false \
-    bluetooth.profile.ccp.server.enabled=false \
-    bluetooth.profile.csip.set_coordinator.enabled=false \
-    bluetooth.profile.hap.client.enabled=false \
-    bluetooth.profile.vcp.controller.enabled=false
+    bluetooth.profile.pbap.server.enabled=true
 
 DEVICE_MANIFEST_FILE := $(LOCAL_PATH)/manifest.xml
 

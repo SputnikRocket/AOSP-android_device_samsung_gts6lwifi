@@ -1,61 +1,69 @@
 # Samsung Galaxy Tab S6 Wi-Fi (SM-T860, gts6lwifi): AOSP device configuration
 
-AOSP device configuration (`device/samsung/gts6lwifi`) for Android 17
-(`android17-release`). It runs on the
-[android-mainline kernel port](https://github.com/SputnikRocket/linux-android-gts6lwifi)
+AOSP device configuration (`device/samsung/gts6lwifi`) for Android 17 QPR2
+(`android-17.0.0_r2`). It runs on the
+[android18-7.3 kernel port](https://github.com/SputnikRocket/linux-android-gts6lwifi)
 with mainline graphics: upstream Mesa's freedreno (OpenGL ES 3.2) and turnip
-(Vulkan 1.3), drm_hwcomposer and minigbm. That is how AOSP's own Qualcomm board, db845c
-(`device/linaro/dragonboard`), runs android-mainline, and this tree reuses
-its graphics configuration, its Qualcomm userspace helpers and their
-SELinux policy.
+(Vulkan 1.3), drm_hwcomposer and minigbm. That is how AOSP's own Qualcomm
+board, db845c (`device/linaro/dragonboard`), runs android-mainline, and this
+tree reuses its graphics configuration, its Qualcomm userspace helpers and
+their SELinux policy.
 
 Everything for this hardware is on the vendor partition (see [GSI](#gsi)).
 
 ## Status
 
-**Bring-up.** The tablet boots Android 17. SELinux is permissive
-(`androidboot.selinux=permissive`) and still logs denials.
+**Bring-up.** The tablet boots Android 17. SELinux is still permissive (see
+[Security](#security)). Each feature's history, commit by commit, is in [bringup-notes](bringup-notes/README.md),
+and the kernel tree has its own.
 
-| Area | State |
-| --- | --- |
-| Storage (UFS, microSD), USB (adb, MTP) | Work; see [Installing](#installing) for adb without the screen. The microSD card is adoptable from X8, which makes Android show it to apps (in X7 it was mounted for the system only). `/data` needs the features Android expects (project quotas, extended attributes, case folding, compression), which a format by Android gives it and TWRP's doesn't: on a `/data` without them, apps can't create their `Android/data` folders (X7: the Gallery had "no storage") |
-| Display (AMSA05RB06, dual DSI, command mode) | Works, through drm_hwcomposer, which also sets the brightness (the panel's `/sys/class/backlight` device). Brightness is stock's: kernel run 82 on has Samsung's 256 levels, as stock's driver does, and Android has stock's levels, nits, default, thermal limits and automatic brightness curve, as LineageOS's tree for the LTE model has them, without the panel's high brightness mode. Automatic brightness follows the light sensor (see Sensors). Brightness was smooth over the whole range in X7. White bars at every boot (X6, X7): kernel run 83 no longer holds the bootloader's panel in reset while it still shows the splash. The charging screen no longer crashes (X7, with 32-bit buffers), but goes black after the kernel's messages instead of showing the battery: to be looked at with its log |
-| GPU (Adreno 640) | Works, with read faults and hangs in some apps (X5 to X7, Mesa from the Linaro vendor package). Mesa is now upstream's main branch, built with the tree ([Building](#building)): OpenGL ES 3.2 and Vulkan 1.3. The zap shader comes from the device's firmware partition. The GPU's and display's UBWC settings (highest bank bit 15, UBWC 3.0) and the memory interconnect's bus widths are stock's; UBWC can be turned off for every buffer to compare (`setprop persist.vendor.gts6lwifi.ubwc 0`, then reboot) |
-| Touchscreen | Works, but right after boot only on some boots: X7 (kernel run 82, the panel powered off for 100 ms at its first power-on) worked after cold boots and the charging screen, not after restarts; a screen off and on always brings it back. Kernel run 83 keeps the panel off for 1 s |
-| Wi-Fi (WCN3998, ath10k) | Station, hotspot (2.4 and 5 GHz) and Wi-Fi Direct work, through wpa_supplicant and hostapd over nl80211, with AOSP's Wi-Fi HAL and this device's library for it ([`wifi/hal`](wifi/hal)). See [Known issues](#known-issues) |
-| Bluetooth (WCN3998, hci_qca) | Works, A2DP included: the default Bluetooth HAL over the kernel's HCI user channel, with an address set at boot. The fix for Bluetooth at boot (kernel run 67 on) still has to be tested |
-| KeyMint, Gatekeeper | Software implementations: the mainline kernel has no Qualcomm TEE (qseecom) driver |
-| Speakers (four CS35L41) | AOSP's audio HAL, with this device's primary module ([`audio`](audio)): stereo on all four, following the screen's rotation, protected by stock's speaker protection on the amplifiers' DSPs, with each speaker's factory calibration (see [Audio](#audio)). All four play, in every rotation (X6, kernel run 79: on X4 and X5 only two did, the kernel giving the amplifiers 16-bit TDM slots where the DSP sends 32-bit ones) |
-| Microphones | Not yet: no driver for their codec (CS48L33). The built-in microphone records silence |
-| Battery | The fuel gauge works (the kernel's SM5705 driver); AOSP's health HAL reads it, the battery's temperature (from its thermistor, kernel run 73 on), its health (cold, good or overheated, against stock's 0 and 50 degrees, kernel run 74 on) and whether the tablet is plugged in from the MUIC. This device's build of the HAL ([`health`](health)) counts the charge cycles, for apps (`BatteryManager.EXTRA_CYCLE_COUNT`) and `dumpsys battery`: neither the gauge nor stock's kernel counts them. AOSP's Settings has no page for them (its Battery information page is Pixel's). No state of health (capacity left): the gauge doesn't measure it. A wall charger shows as AC (AOSP's HAL ignores the port type, and took X6's for USB), and the charge left comes from kernel run 81 (`charge_counter`, for apps); the framework's power profile has the battery's 7040 mAh. Charging: in X7 the battery lost charge on a wall charger and on a PC, as the charger's input limit stayed at its default. Kernel run 83 has a driver for the SM5705's charger, which sets stock's input limits (475 mA on a PC's port, 1000 mA on a charging port, 1800 mA on a wall charger) with stock's input voltage regulation, and logs the rest of the charger's settings; the charge current, the float voltage and the charge enable stay the bootloader's until there is a temperature guard, which Samsung's battery driver provides on stock |
-| Temperatures | Google's Pixel thermal HAL ([`pixel`](pixel)), configured by [`thermal/thermal_info_config.json`](thermal/thermal_info_config.json): the kernel's thermal zones (the SoC's sensors, the board's thermistors and the battery's), and the skin temperature, estimated from the thermistors with LineageOS's model, which Android throttles by from 41 degrees (stock's thresholds). The display manager caps the brightness then, as stock does. Needs kernel run 73 on: the HAL doesn't start if a zone of its configuration is missing |
-| Performance | Google's Pixel power HAL on libperfmgr ([`pixel`](pixel)), configured by [`power/powerhint.json`](power/powerhint.json): the CPU and GPU frequency floors and caps the Pixel 4 (also SM8150) used for touch, app launches, sustained performance and battery saver, and per-thread boosts for hint sessions (ADPF: games, SurfaceFlinger, the UI renderer) |
-| Vibrator | This device's vibrator HAL ([`vibrator`](vibrator)), over the kernel's regulator-haptic: on and off, and click effects. The motor is a coin motor at one strength: the HAL plays a short vibration's amplitude as its length (SystemUI's volume steps, at 4 to 20 %, were too strong played in full, X5), and the motor is on for at least 55 ms, as shorter ticks went unfelt (X4, X6). Needs kernel run 77 on: before, the kernel drove a linear motor this board doesn't have, and nothing moved (X3) |
-| Sensors | Qualcomm's sensor core, on the SLPI: hexagonrpcd ([`hexagonrpc`](hexagonrpc)) serves it its files, from boot. Up to X5, attaching to the sensor domain crashed it, and the SLPI with it: on SM8150 the SLPI's buffers have to be mapped at the address with the session's ID in it, which FastRPC does from kernel run 80 (X6: attached, no fault). The sensors HAL is AOSP's multi-HAL with this device's sub-HAL ([`sensors/hal`](sensors/hal)), a QMI client of the sensor core: the accelerometer (rotating the screen), the light sensor (automatic brightness), the gyroscope, the magnetometer, gravity, linear acceleration, the rotation vectors, significant motion (Doze), the step counter and detector and tilt as Android's sensors, and the sensor core's others (Qualcomm's and Samsung's motion and gesture algorithms) as vendor sensors, `com.qti.sensor.<data type>`. X7: the light sensor drives automatic brightness and the magnetometer works, but there was no accelerometer or gyroscope: the SLPI couldn't read the platform type (`/sys/devices/soc0/hw_platform`, from hexagonrpcd's tree), so it took another set of configurations, generated its registry again and couldn't write it. X8's tree serves it, from a directory that an old build tree can't shadow. The HAL also held boot up for 15 s waiting for the accelerometer (boot took 28 s, 18 s in X6): it now stops waiting once the sensor list stops changing. The sensor core's names had their terminating NUL, which cut the HAL's labels off ("ak0991x" for both magnetometers) |
-| Cameras | Not yet |
+| Area | State | Notes |
+| --- | --- | --- |
+| Storage (UFS, microSD) | Works. `/data` is encrypted by the UFS controller's inline crypto engine (ICE), as on stock; the microSD card, adoptable, is encrypted in software as it has none (AES-256-XTS and AES-256-CTS, v2 policies). `/data` needs the features Android formats it with (project quotas, extended attributes, case folding, compression): see [Installing](#installing) | [storage](bringup-notes/storage.md) |
+| USB (adb, MTP) and USB-C | Device and host (OTG, USB DACs), USB 3, fast charging (see Battery), DisplayPort out with the plug both ways, and the display's speakers, through AOSP's USB HAL over the kernel's Type-C port. USB headphones and DACs play through AOSP's USB audio module. USB tethering is over NCM, as the kernel has no RNDIS. A display on USB-C mirrors the tablet, or is a desktop of its own (Settings, Connected devices, External display). Role swaps need a USB PD partner: with a PC, "USB controlled by" can't switch, as on stock | [USB-C and DisplayPort](bringup-notes/usb-c-and-displayport.md) |
+| Display (AMSA05RB06) | Works, through drm_hwcomposer, which also sets the brightness. Up to 60 frames per second, or 30 when the tablet is critically hot (45 degrees at the skin). Apps open full screen, and can go into windows from the handle at their top or from Recents. Brightness is stock's: Samsung's 256 levels, stock's nits, default, thermal limits and automatic brightness curve, and the high brightness mode in bright light, up to 500 nits, or at full brightness with Settings, Display, Sunlight boost. Colour modes (Settings, Display, Colors): Natural and Boosted (sRGB) and Saturated (the panel's native gamut, stock's Vivid). Wide-gamut content shows in sRGB, and HDR video tone-mapped: drm_hwcomposer reports no other colour modes | [display](bringup-notes/display.md) |
+| GPU (Adreno 640) | Works: upstream Mesa's main branch, built with the tree. The interface is drawn with Vulkan, so that the display controller can compose apps in portrait, too; the home screen there still takes the GPU, as its wallpaper has to be rotated | [GPU](bringup-notes/gpu.md) |
+| Touchscreen | Works, double tap to wake included, and stock's game mode (faster reports) while a game is in front. After most boots it sensed nothing until the screen had been off and on: the kernel now sends the panel's setting for it again once the panel is on, and it has worked after each boot since | [touchscreen](bringup-notes/touchscreen.md) |
+| Wi-Fi (WCN3998) | Station (Passpoint included), hotspot (2.4 and 5 GHz, WPA3) and Wi-Fi Direct, through wpa_supplicant and hostapd over nl80211, with AOSP's Wi-Fi HAL and this device's library for it, which also keeps the tablet connected while it sleeps (wake on WLAN: for its own traffic, a disconnection or a magic packet). See [Known issues](#known-issues) | [Wi-Fi](bringup-notes/wifi.md) |
+| Bluetooth (WCN3998) | Works, A2DP included: the default Bluetooth HAL over the kernel's HCI user channel | [Bluetooth](bringup-notes/bluetooth.md) |
+| Speakers (four CS35L41) | Stereo on all four, following the screen's rotation, with stock's speaker protection, calibration, volume steps and Sound Booster tuning, on a fast output for low-latency apps and a deep buffer one for media (see [Audio](#audio)). Sound with more channels (4.0 to 7.1.4) plays unmixed, each speaker its own part of it, with the same tuning. Compressed offload is for a display's speakers only: on the tablet's, it would skip their routing and tuning. A surround sound of the HAL's own, for media, on the four speakers with a channel each and for Bluetooth, turned on in Settings | [audio](bringup-notes/audio.md) |
+| Microphones (CS48L33) | Work: the main microphone for mono, both for stereo, with stock's routing, filter and gains | [audio](bringup-notes/audio.md) |
+| Video codecs (Venus) | The hardware decoders (H.264, HEVC, VP8, VP9) and encoders (H.264, VP8), through v4l2_codec2, with stock's limits, ahead of the software ones; the GPU converts screen recordings' RGB for the encoders ([`Encoder.h`](media/Encoder.h)), or the CPU if it can't. H.264, HEVC, VP8 and VP9 play, with seeking, HEVC at up to 2160p60, and screen recording works. The encoder's firmware lists no RGB input. At the full size, the GPU takes 3.3 ms for a picture, and a recording has 59 to 60 frames per second, with the codecs' service at 63 % of a core instead of 97 % with the CPU's conversion; in desktop mode, where the GPU composes the windows as well, 52 to 53 (`gts6lwifi_gpu_converter_test` checks the result, and says how long it takes). The first video after a restart may stay black in Gallery until it is opened again | [video codecs](bringup-notes/video-codecs.md) |
+| Cameras | Not yet: stock's ISP tuning is decoded for libcamera's software ISP; no camera HAL yet | [cameras](bringup-notes/cameras.md) |
+| Sensors | Accelerometer, gyroscope, magnetometer, light, and the sensor core's virtual sensors, through this device's sensors sub-HAL and hexagonrpcd, with batching in the sensor core, direct channels for apps, and the lift gesture as Android's Lift to wake (off until turned on in Settings) | [sensors](bringup-notes/sensors.md) |
+| Battery | Level, temperature, health (the measured capacity's share of the design's), charge left and charge cycles, through AOSP's health HAL with a cycle counter; stock's charge currents, temperature limits and ageing compensation (a lower full voltage as the cycles add up). Fast charging as stock: Samsung AFC and Quick Charge 2.0 at 9 V, and a USB Type-C or Power Delivery charger's current, up to 15 W, less when the tablet or the charger is hot. Settings, Battery, Protect battery charges to 85%, as stock's battery protection | [battery and charging](bringup-notes/battery-and-charging.md) |
+| Suspend, Doze | Works: the tablet suspends with the screen off, and wakes on the power key, a double tap, or the charger's checks. Doze holds apps' background work to maintenance windows, as on stock | [power and thermal](bringup-notes/power-and-thermal.md) |
+| Temperatures, performance | Google's Pixel thermal HAL and power HAL (libperfmgr), configured for this tablet: stock's touch, app launch, storage and game loading boosts, and sustained performance mode. | [power and thermal](bringup-notes/power-and-thermal.md) |
+| Interface | AOSP's for a tablet: Settings in two panes, Wallpaper & style (colours, the lock screen's clock and shortcuts), blurred backgrounds, Night Light and Extra dim, up to four users and a guest, widgets on the lock screen, a notification lights the screen for some seconds, and desktop windows, which Developer options can make the default ("Enable desktop mode for primary display": the taskbar stays on the home screen, and apps open in windows). No always-on display: it would keep the tablet from suspending | [display](bringup-notes/display.md) |
+| Vibrator | This device's HAL, over the kernel's regulator-haptic: effects as pulses the coin motor can play | [vibrator](bringup-notes/vibrator.md) |
+| Keys and cover | Work; the cover puts the tablet to sleep and wakes it | [keys and cover](bringup-notes/keys-and-cover.md) |
+| KeyMint, Gatekeeper | Software implementations: the mainline kernel has no Qualcomm TEE (qseecom) driver (see [Security](#security)) | |
+| S Pen, fingerprint, GNSS | Not yet | |
 
 ## Partitions
 
 The device launched with Android 9 and has no `super` partition. This tree
-keeps the stock layout:
+leaves the tablet's partition table as it is, and makes one out of the stock
+`system` and `vendor` partitions: a table at the start of `system` says where
+the [logical partitions](#the-super-partition) are.
 
 | Partition | Contents |
 | --- | --- |
 | `boot` | Kernel (`Image-dtb`: the DTBs appended, as the bootloader wants them) and AOSP's first stage ramdisk, boot image header v1 |
 | `dtbo` | The kernel's overlay (the bootloader requires one that applies) |
-| `system` | erofs: system, with system_ext and product inside |
-| `vendor` | erofs, with the kernel modules |
+| `system` | The table of the logical partitions, then the partitions: `system` (erofs, with system_ext and product inside) and `vendor` (erofs, with the kernel modules) |
+| `vendor` | Part of the same space, not used yet: the logical partitions fit into `system` |
 | `cache` | `/metadata` (ext4, formatted on the first boot). It holds the keys of `/data`: never wipe it on its own (a recovery's "Wipe cache"), or `/data` can't be read any more and has to be formatted. Wiping both together, as a factory reset does, is fine |
 | `userdata` | `/data` (f2fs, or ext4) |
-| `apnhlos` | The stock firmware partition, mounted read-only at `/mnt/vendor/apnhlos` |
+| `apnhlos` | The stock firmware partition, mounted read-only at `/vendor/firmware_mnt`, as on stock |
 | `persist` | Mounted read-only at `/mnt/vendor/persist`, without replaying its journal: the sensors' registry. Never written |
 | `sec_efs` | Samsung's `/efs`, mounted the same way at `/mnt/vendor/sec_efs`: the speakers' calibration. Never written |
 | `modem`, `modemst1`, `modemst2`, `fsg`, `fsc` | The modem's firmware and file system, read only (rmtfs `-r`): never written |
-| `vbmeta` | Must be one with verification disabled |
+| `vbmeta` | Must be one with verification disabled. Only read when a [dynamic system update](#trying-a-gsi-first-dsu) starts |
 
-`system.img` and `vendor.img` are sized to their contents and written raw,
-not sparse. The stock partitions have room: `system` is 6.1 GiB and `vendor`
-1.3 GiB.
+The logical partitions are sized to their contents. `super_system.img` holds
+the table and both of them, to be written raw to the stock `system`
+partition.
 
 ## Building
 
@@ -68,23 +76,30 @@ and 64 GB of RAM.
 
    ```bash
    mkdir aosp && cd aosp
-   repo init -u https://android.googlesource.com/platform/manifest -b android17-release
+   repo init -u https://android.googlesource.com/platform/manifest -b android-17.0.0_r2
    mkdir -p .repo/local_manifests
    curl -o .repo/local_manifests/gts6lwifi.xml https://raw.githubusercontent.com/SputnikRocket/AOSP-android_device_samsung_gts6lwifi/main/local_manifests/gts6lwifi.xml
    repo sync -c -j8
+   device/samsung/gts6lwifi/patches/apply.sh
    ```
 
-   A tree synced with an earlier version of the manifest also has
-   `external/hexagonrpc`: remove it. Its Android.bp files break the build,
-   and this repository carries hexagonrpc itself ([`hexagonrpc`](hexagonrpc)).
+   The last command, to run after every `repo sync`, applies what this tablet
+   needs in AOSP itself ([`patches`](patches/README.md)): Android 17 supports
+   kernels up to 6.18, and doesn't start on 7.3 without. The others are about
+   the GPU's and the CPU's load. The build stops if a patch is missing.
+
+   hexagonrpc is in this repository ([`hexagonrpc`](hexagonrpc)): a tree
+   that also has `external/hexagonrpc` doesn't build, so remove that.
 
 2. Mesa is upstream's: the local manifest puts Mesa's main branch, at a
-   pinned commit, in place of AOSP's `external/mesa3d` (Mesa 20.3), and the
-   build runs Mesa's own meson build (`external/mesa3d/android`). It needs,
-   on the build machine, meson 1.7 or later (Ubuntu's is older: install it
-   with pip or pipx, and remove Ubuntu's, as the build puts `/usr/bin` first
-   in its `PATH`), ninja, Python's mako, packaging and PyYAML, flex, bison
-   and glslangValidator:
+   pinned commit, in `vendor/mesa3d`, and the build runs Mesa's own
+   Android.mk (`vendor/mesa3d/android`). AOSP's `external/mesa3d` has turnip
+   as well, but no freedreno. As two modules can't have the same name, the
+   local manifest puts a file named `.find-ignore` next to that turnip, and
+   the build leaves it out. Mesa needs, on the build machine, meson 1.7 or
+   later (Ubuntu's is older: install it with pip or pipx, and remove Ubuntu's,
+   as the build puts `/usr/bin` first in its `PATH`), ninja, Python's mako,
+   packaging and PyYAML, flex, bison and glslangValidator:
 
    ```bash
    sudo apt install ninja-build python3-mako python3-packaging python3-yaml flex bison glslang-tools
@@ -94,19 +109,13 @@ and 64 GB of RAM.
    pipx install 'meson>=1.7'
    ```
 
-   A tree synced before X8 has AOSP's `external/mesa3d`: update the local
-   manifest, then run `repo sync -c external/mesa3d`.
-
-   To build with the Mesa prebuilts of the Linaro vendor package instead,
-   as up to X7, get the package and build with `TARGET_BUILD_MESA=false`:
-
-   ```bash
-   ./device/linaro/dragonboard/fetch-vendor-package.sh
-   ```
+   `TARGET_BUILD_MESA=false` uses the Mesa prebuilts of the Linaro vendor
+   package instead, which `./device/linaro/dragonboard/fetch-vendor-package.sh`
+   gets.
 
 3. Get the kernel. From one run of the
    [kernel's CI](https://github.com/SputnikRocket/linux-android-gts6lwifi/actions)
-   (run 68 or later, without the `-diag` suffix), put `Image-dtb` and
+   (a recent one, without the `-diag` suffix), put `Image-dtb` and
    `dtbo.img`, from `gts6lwifi-mainline-kernel-<run>`, in
    `device/samsung/gts6lwifi-kernel/`, and the modules this device loads,
    from `gts6lwifi-mainline-modules-<run>` of the **same run**, in its
@@ -116,22 +125,22 @@ and 64 GB of RAM.
    ```bash
    mkdir -p device/samsung/gts6lwifi-kernel/modules /tmp/gts6lwifi-modules
    tar -xzf modules-*.tar.gz -C /tmp/gts6lwifi-modules
-   for m in qcom_pil_info qcom_common qcom_q6v5 qcom_q6v5_pas libarc4 cfg80211 mac80211 ath ath10k_core ath10k_snoc btqca hci_uart; do
+   for m in qcom_pil_info qcom_common qcom_q6v5 qcom_q6v5_pas libarc4 cfg80211 mac80211 ath ath10k_core ath10k_snoc btqca hci_uart venus-core venus-dec venus-enc qcom-camss; do
      find /tmp/gts6lwifi-modules -name "$m.ko" -exec cp {} device/samsung/gts6lwifi-kernel/modules/ \;
    done
    ```
 
-   They are the drivers that load firmware from `/vendor` (see
-   [How it starts](#how-it-starts)); `BoardConfig.mk` lists them, and the
-   build warns if one is missing. To use another directory, set
-   `TARGET_KERNEL_DIR`.
+   `BoardConfig.mk` lists them, and the build warns if one is missing (see
+   [How it starts](#how-it-starts) for why each is a module). To use
+   another directory, set `TARGET_KERNEL_DIR`.
 
 4. Copy Samsung's firmware for the modem (which runs the WLAN firmware),
-   Wi-Fi and Bluetooth from the tablet's own stock partitions; it can't be
-   shared, so it isn't in this repository. You need an image of the stock
-   `vendor` partition, taken before this build replaced it (a TWRP backup,
-   or `dd` while the stock system runs), and one of the `modem` partition,
-   which this build leaves alone, so take it any time with adb as root:
+   Wi-Fi, Bluetooth, the speakers and the sensors from the tablet's own stock
+   partitions; it can't be shared, so it isn't in this repository. You need
+   an image of the stock `vendor` partition, taken before this build
+   replaced it (a TWRP backup, or `dd` while the stock system runs), and one
+   of the `modem` partition, which this build leaves alone, so take it any
+   time with adb as root:
 
    ```bash
    adb exec-out dd if=/dev/block/by-name/modem > modem.img
@@ -146,7 +155,8 @@ and 64 GB of RAM.
 
    It writes `vendor/samsung/gts6lwifi` (see
    [proprietary-files.txt](proprietary-files.txt)), about 90 MB. Without it
-   the build warns, and has no modem, Wi-Fi or Bluetooth.
+   the build warns, and has no modem, Wi-Fi, Bluetooth, sensors or speaker
+   protection.
 
 5. Let adb in without the screen: adb asks to trust a computer on the
    tablet's screen. Put the `adbkey.pub` of each computer you will use (on
@@ -159,12 +169,12 @@ and 64 GB of RAM.
 
    ```bash
    source build/envsetup.sh
-   lunch gts6lwifi-cp2a-userdebug
+   lunch gts6lwifi-cp4a-userdebug
    m
    ```
 
-   `cp2a` is the Android 17 release configuration. With `trunk_staging`, the
-   same sources build a development platform (`PLATFORM_VERSION=Baklava`).
+   `cp4a` is this release's configuration. With `trunk_staging`, the
+   same sources build a development platform.
 
    Soong's analysis of the whole tree alone needs about 32 GB of memory; with
    less, it gets killed (`soong bootstrap failed with: exit status 143`). On
@@ -173,7 +183,8 @@ and 64 GB of RAM.
    under `[wsl2]`), then run `wsl --shutdown` and start the build again.
 
    The images are in `out/target/product/gts6lwifi/`: `boot.img`,
-   `dtbo.img`, `system.img` and `vendor.img`.
+   `dtbo.img` and `super_system.img`, which holds `system.img` and
+   `vendor.img`.
 
 ## Installing
 
@@ -197,29 +208,35 @@ Then, from TWRP:
    printf SEANDROIDENFORCE >> out/target/product/gts6lwifi/boot.img
    ```
 
-   Then copy the images to the microSD card (TWRP's `/tmp` is in RAM, too
-   small for `system.img`):
+   Then copy the images to TWRP's `/tmp`, which is in RAM. They take about
+   1.1 GiB of its 3.2; with less RAM or larger images, use the microSD card
+   (`/external_sd`) instead:
 
    ```bash
-   adb shell mkdir -p /external_sd/aosp
+   adb shell mkdir -p /tmp/aosp
    ```
 
    ```bash
-   adb push boot.img dtbo.img system.img vendor.img /external_sd/aosp/
+   adb push boot.img dtbo.img super_system.img /tmp/aosp/
    ```
 
-2. Write them:
+2. Write them, `super_system.img` to `system`:
 
    ```bash
-   adb shell 'cd /external_sd/aosp && for p in boot dtbo system vendor; do dd if=$p.img of=/dev/block/by-name/$p bs=4M || exit 1; done; sync'
+   adb shell 'cd /tmp/aosp && for p in boot dtbo; do dd if=$p.img of=/dev/block/by-name/$p bs=4M || exit 1; done; dd if=super_system.img of=/dev/block/by-name/system bs=4M && sync'
    ```
+
+   Never write `system.img` or `vendor.img` themselves: `system.img` would
+   replace the table, and `boot.img` looks for both partitions in it. TWRP
+   can't mount them any more, nor make backups of them.
 
 3. Blank `userdata` and `cache` (the metadata partition). The stock data is
    encrypted with keys AOSP does not have, and with metadata encryption
    Android has to format `/data` itself on the first boot; it does so only
    when it finds no file system there. TWRP's Format Data is not enough: it
-   leaves an ext4 that Android then cannot open. If `umount /data` fails,
-   untick Data under Mount first.
+   leaves a file system without the features Android expects, on which apps
+   can't create their folders. If `umount /data` fails, untick Data under
+   Mount first.
 
    ```bash
    adb shell 'umount /data; umount /cache; for p in userdata cache; do dd if=/dev/zero of=/dev/block/by-name/$p bs=1M count=64 || exit 1; done; sync'
@@ -228,14 +245,18 @@ Then, from TWRP:
 4. Reboot. The first boot takes longer: it formats `/metadata` and `/data`.
    To go back to stock, flash the stock firmware with Odin.
 
-A new kernel needs a new `boot.img` and `dtbo.img`, and a new `vendor.img`
-for its modules: build again with the files from the new run.
+An update is steps 1, 2 and 4: `/data` is kept, also from a build from
+before the logical partitions. Always write the images of one build together.
+A new kernel needs all of them, for its modules are in `vendor`: build again
+with the files from the new run.
 
 ## How it starts
 
-* **First stage** (the ramdisk) mounts `system`, `vendor` and `/metadata`,
-  by `/dev/block/by-name` (the kernel command line names the boot device,
-  `soc@0/1d84000.ufshc`).
+* **First stage** (the ramdisk) mounts `/metadata`, by `/dev/block/by-name`
+  (the kernel command line names the boot device, `soc@0/1d84000.ufshc`),
+  then sets up the logical partitions from the table in the stock `system`
+  partition (`androidboot.super_partition`), and mounts `system` and
+  `vendor`.
 * **`on fs`** mounts the rest of the fstab, the firmware partition
   (`apnhlos`) included. `/vendor/firmware/qcom/sm8150/samsung/gts6lwifi`
   is a link to its `image/` directory.
@@ -246,23 +267,45 @@ for its modules: build again with the files from the new run.
     CDSP and SLPI at once;
   * the Wi-Fi stack: cfg80211 reads `regulatory.db` as it loads, ath10k
     its firmware description and board data;
-  * `hci_uart`: hci_qca loads the Bluetooth firmware on its first setup.
+  * `hci_uart`: hci_qca loads the Bluetooth firmware on its first setup;
+  * `venus-dec` and `venus-enc`, the video codec, which loads its firmware
+    as it probes;
+  * then `qcom-camss`, the camera subsystem, which loads no firmware but
+    comes after Venus so that Venus gets `/dev/video0` and `1`: Android's
+    V4L2 codecs (v4l2_codec2) only look for theirs among `/dev/video0` to
+    `9`.
 * **`on post-fs-data`** starts rmtfs, which serves the modem its file
   system (read-only) and starts it, and tqftpserv, which serves the modem
   its configuration and the WLAN firmware. The modem then starts the WLAN
   firmware, and ath10k brings `wlan0` up.
+* hexagonrpcd serves the SLPI's sensor domain its files from boot, and is
+  restarted whenever the SLPI restarts.
 * At boot, `set_bdaddr.sh` gives the Bluetooth controller, which has no
   address of its own, a random static address derived from the serial
   number: the same at every boot.
+* **`on boot`** sets stock's swappiness, 130: unused apps' memory goes to
+  zram sooner, rather than what would have to be read back from storage.
+* **Once boot completes**, the cpusets narrow (the Kryo 485's cores 0-3
+  are small, 4-6 big, 7 the prime core): background tasks on two small
+  cores; the system's background tasks, and those Android throttles with
+  the screen off, on the small cores, as on stock; foreground apps off the
+  prime core. Android's memory management daemon turns zram on (half the
+  RAM, lz4: `mmd.zram.*` in `device.mk`), and the kernel's console prints
+  critical messages only: it is behind Android's display from then on, and
+  drawing each message would only cost power. It shows again for a moment at
+  shutdown.
 * The kernel command line has `reboot=warm`: the bootloader acts on a
   restart reason (recovery, bootloader) only after a warm reset.
+* When init can't go on, it restarts into TWRP
+  (`androidboot.init_fatal_reboot_target`). Its default is the bootloader,
+  Samsung's download mode ("Odin mode"), where there is no adb.
 
 ## Firmware
 
 | File under `/vendor/firmware` | From |
 | --- | --- |
 | `qcom/a630_sqe.fw`, `qcom/a640_gmu.bin` | linux-firmware, in [`firmware/`](firmware) (with its license): the GPU's |
-| `qcom/sm8150/samsung/gts6lwifi/*` | The device's firmware partition: a link to `/mnt/vendor/apnhlos/image`. The ADSP, CDSP and SLPI firmware and the GPU's zap shader (`a640_zap.mdt`, `.b00` to `.b02`), signed for the device |
+| `qcom/sm8150/samsung/gts6lwifi/*` | The device's firmware partition: a link to `/vendor/firmware_mnt/image`. The ADSP, CDSP and SLPI firmware, the GPU's zap shader (`a640_zap.mdt`, `.b00` to `.b02`) and the video codec's (`venus.mdt`), signed for the device |
 | `qcom/sm8150/samsung/gts6lwifi-modem/*` | The modem's firmware, from the stock `modem` partition's `image/`, and `wlanmdsp.mbn`, the WLAN firmware the modem runs, from the stock vendor partition: the modem fetches it through tqftpserv, which only looks next to the modem's firmware (`extract-files.sh`) |
 | `ath10k/WCN3990/hw1.0/firmware-5.bin` | linux-firmware, in [`firmware/`](firmware) (with its license): ath10k's description of the WLAN firmware |
 | `ath10k/WCN3990/hw1.0/board.bin` | Samsung's `bdwlan.bin`, from the stock vendor partition (`extract-files.sh`): the board's WLAN RF data, for which linux-firmware's `board-2.bin` has no entry |
@@ -278,13 +321,11 @@ The rest of the stock vendor partition's `/vendor/firmware` isn't used:
   (`a640_gmu.bin` is the same in both). `a612_rgmu.bin`, `a618_gmu.bin` and
   `a630_gmu.bin` are other GPUs'.
 * `ipa_fws.*` and `ipa_uc.*`, the IP accelerator's, for the modem's data,
-  which this Wi-Fi only tablet doesn't use; mainline's IPA driver doesn't
-  support SM8150's either.
+  which this Wi-Fi only tablet doesn't use.
 * `CAMERA_ICP.elf`, the camera subsystem's image processor, which mainline's
   camera drivers don't use.
-* `cs48l32-dsp1-ctrl.wmfw` and `.bin`, the microphone codec's (CS48L33)
-  voice control firmware, for wake words: recording doesn't need it, and the
-  codec has no driver yet.
+* `cs48l32-dsp1-ctrl.wmfw` and `.bin`, the microphone codec's voice control
+  firmware, for wake words: recording doesn't need it.
 * `cs35l41-dsp1-spk-prot-calib.bin`, the speaker protection's tuning for
   measuring the speakers at the factory: their measurements are on the EFS
   partition.
@@ -296,116 +337,405 @@ The rest of the stock vendor partition's `/vendor/firmware` isn't used:
 
 The tablet has four speakers, at the corners of its short edges, each with a
 CS35L41 amplifier on the secondary TDM interface. The kernel's sound card
-has a channel for each. Android plays stereo: this device's primary module
-for AOSP's audio HAL ([`audio`](audio)) maps it onto the four speakers as
-the screen is turned, the two on the left of the screen playing the left
-channel. Android reports the screen's rotation to the HAL
-(`ro.audio.monitorRotation`). Samsung's software does the same, in a
-post-processing module on the ADSP that mainline's audio drivers can't load.
+has a channel for each. This device's primary module for AOSP's audio HAL
+([`audio`](audio)) puts all sound on the four corners of the screen first, and
+then each corner on the speaker that is there as the screen is turned, by the
+rotation that Android reports to the HAL (`ro.audio.monitorRotation`). With
+stereo, the two corners on the left play the left channel.
 
 The HAL is AOSP's service (`hardware/interfaces/audio/aidl/default`) with
 that module in place of AOSP's primary one, installed in `/vendor`: it runs
 in place of the core service of AOSP's audio APEX, which provides the
-effects. The Bluetooth and remote submix modules are AOSP's.
+effects. The Bluetooth module is AOSP's but for the surround sound (below);
+the USB and remote submix modules are AOSP's. Bluetooth and USB headphones
+play without the speakers' tuning.
+
+Sound with more channels, such as a film's 5.1, plays without being mixed to
+stereo first, on an output for one app at a time: Android gives it 4.0 to
+7.1.4 at 48 kHz as the app has it, and mixes anything else to stereo as
+before. The front channels play at the top of the screen, and the surround
+channels at the bottom, which is nearer with the tablet on a table. The centre
+plays from all four corners, so that voices come from the middle of the
+screen, and the lows of each side from both of its corners, as one of these
+speakers alone has little of them ([`ChannelBed.cpp`](audio/ChannelBed.cpp),
+`atest gts6lwifi_channel_bed_test`). AudioFlinger doesn't mix there, so the
+HAL applies the volume. It goes through the rotation and the speakers' tuning
+like all sound. The surround sound (below) leaves it alone, as it has its
+surround already, unless a switch of its own in Settings is on. Apps'
+equalizers don't reach this output. An app has to decode the sound to that
+many channels: Android here has no decoders for Dolby's and DTS's formats.
+
+The speakers have three outputs, each one of the ADSP's streams, which it
+mixes into the speakers' TDM port ([`SoundCard.h`](audio/SoundCard.h)): the
+primary output, with three 10 ms periods, the shortest the ADSP takes, where
+AudioFlinger's fast mixer plays the tracks apps ask low latency for (about 46
+ms with the tuning's lookahead, before the ADSP's share), and a deep buffer
+output for music, with two 20 ms periods, which wakes the processor 50 times a
+second rather than 100 (the audio policy puts music there with
+`audio.deep_buffer.media`). The one for more channels has the same periods.
+The microphones are recorded in 20 ms periods too. AudioFlinger mixes (and
+reads) a period at a time. Android's low-latency audio feature isn't declared
+until the round trip is measured on the tablet.
+
+A display on the USB-C port plays through its own output
+([`StreamOutDisplayPort.cpp`](audio/StreamOutDisplayPort.cpp)), stereo as
+Android mixes it, to the ADSP's DisplayPort port. Android connects it as its
+HDMI output while the display has audio: the kernel's DisplayPort controller
+reports the display's speakers as a jack, and Android takes wired audio
+from input switches here (`config_useDevInputEventForAudioJack`).
+
+Music to the display can be decoded by the ADSP, as Android's compressed
+offload ([`StreamOutDisplayPortOffload.cpp`](audio/StreamOutDisplayPortOffload.cpp)):
+MP3 goes to the sound card's compressed playback device as the file has
+it, into a 256 KiB buffer, seconds of music, so the processor sleeps
+between writes rather than decoding and mixing every 20 ms. The ADSP
+applies the volume (`MultiMedia5 Playback Volume`), as Android has none to
+apply to compressed data, and counts the frames played; tracks follow each
+other without a gap. The speakers have no offload output: their tuning and
+rotation run on the processor, every period, and the ADSP's firmware is
+signed, so they can't run there instead. Music to the speakers is decoded
+by Android, on the deep buffer output.
 
 Samsung names the amplifiers for the portrait tablet, front (bottom) and
 rear, left and right; turned to the landscape screen, FL is at the bottom
 right, FR the top right, RL the bottom left and RR the top left, as the
-calibration files' suffixes say ([`SpeakerRouting.cpp`](audio/SpeakerRouting.cpp)).
-The tablet agrees: on X4 and X5, when only FL and RL played (RL with FR's
-channel), FL's channel came from the bottom right and FR's from the bottom
-left, in each rotation (X4's remap, read from that, is undone). `atest
-gts6lwifi_speaker_routing_test` checks the routing for each rotation.
+calibration files' suffixes say
+([`SpeakerRouting.cpp`](audio/SpeakerRouting.cpp)). `atest
+gts6lwifi_speaker_routing_test` checks the corners for each rotation.
 
 The amplifiers' DSPs run Cirrus's speaker protection, as on stock: from a
 model of each speaker, it limits how hot the speaker gets and how far its
 cone moves. The firmware and its tuning are stock's (see
 [Firmware](#firmware)); the HAL ([`SpeakerAmps.h`](audio/SpeakerAmps.h))
-preloads it on the DSPs when it starts, routes the speakers through them from
-the next stream on, and writes each speaker's calibration to the firmware
-each time a stream starts, as stock does: the speaker's resistance and the
-temperature it was measured at, by Samsung's factory, on the EFS partition
-(`cirrus/rdc_cal*` and `temp_cal`), with stock's defaults if they are
-missing. With the protection, the amplifiers play at stock's gain (17.5 dB,
-`Analog PCM Volume` 17), which its tuning goes with. At each standby the
-HAL logs each speaker's protection status (its state, the calibration's,
-the highest temperature and excursion, and how often the firmware went
-over its limits or muted the speaker). Without the firmware (no
-`extract-files.sh`, or a kernel before run 75), the amplifiers play
-unprotected, at their default gain, 17 dB lower: the HAL's log says so ("no
-speaker protection").
+preloads it on the DSPs when it starts, routes the speakers through them,
+and writes each speaker's calibration to the firmware each time a stream
+starts, as stock does: the speaker's resistance and the temperature it was
+measured at, by Samsung's factory, on the EFS partition (`cirrus/rdc_cal*`
+and `temp_cal`), with stock's defaults if they are missing. With the
+protection, the amplifiers play at stock's gain (17.5 dB, `Analog PCM
+Volume` 17). At each standby the HAL logs each speaker's protection status.
+Without the firmware, the amplifiers play unprotected, at their default
+gain, 17 dB lower, and the HAL's log says "no speaker protection".
 
 The HAL gives the amplifiers stock's other settings too, from its mixer
 paths: 0 dB of digital volume (`Digital PCM Volume` 817), a 0.5 ms ramp on
 volume changes (`PCM Soft Ramp`), and the brownout protection (`VPBR`
-controls, from kernel run 82), which turns their volume down while their
-supply is below 2.687 V.
-
-The ADSP's route from Android's stream to the speakers' TDM port is the HAL's
-too (`SEC_TDM_RX_0 Audio Mixer MultiMedia1`), set before each stream.
+controls), which turns their volume down while their supply is below
+2.687 V. The ADSP's routes from Android's streams to the speakers' TDM port
+are the HAL's too (`SEC_TDM_RX_0 Audio Mixer MultiMedia1`, `MultiMedia4` for
+the deep buffer, and `MultiMedia6` for more channels), set before each stream.
 
 Media on the speakers has stock's volume steps
 ([`audio_policy_volumes.xml`](audio/audio_policy_volumes.xml)), from
-Samsung's volume table for them (`ro.vendor.audio.soundbooster.volume_table`):
-from -43 dB at step 1 to 0 dB at step 15. The low steps are 6 to 10 dB
-louder than AOSP's (-34 dB at step 3, where AOSP's is -40 dB); from step 9
-(-15 dB) up, they are within 2.5 dB of AOSP's. The other streams and
-devices have AOSP's steps, as on LineageOS.
+Samsung's volume table for them: from -43 dB at step 1 to 0 dB at step 15.
+The other streams and devices have AOSP's steps, as on LineageOS.
+
+The two microphones, on the CS48L33 codec, are recorded by the HAL
+([`StreamInMics.cpp`](audio/StreamInMics.cpp)) with stock's routing, filter
+and gains: the main microphone for mono, both for stereo.
+
+### Speaker tuning
+
+Stock tunes the speakers with Samsung's Sound Booster, an effect in front of
+them that equalizes each speaker and, for media, compresses more as the
+volume rises. The HAL applies the same tuning, in its own processing
+([`SpeakerDsp.cpp`](audio/SpeakerDsp.cpp)), written from a static analysis
+of stock's engine (never run): its structure, curves, detectors and timing,
+and the tuning it is given for this tablet, which is in
+[`SpeakerTuning.cpp`](audio/SpeakerTuning.cpp). Nothing of Samsung's is
+needed on the tablet for it. For each speaker, after the routing, in
+stock's order:
+
+* its equalizer: eight peaking filters, measured for each speaker;
+* a high-pass filter at 75 Hz (Butterworth, 4th order, before the bands and
+  again after them);
+* a slow boost of quiet passages (up to 3 dB, from the peak over the last
+  second);
+* twelve bands' dynamics, on 512-point spectra (10.7 ms frames, every
+  5.3 ms): a gain at low levels and a level at full scale for each band,
+  from crossovers at 175, 376, 800 Hz (stock's low filter bank), then 655,
+  900, 1250, 1750, 3000, 5000, 7000, 9000 and 11000 Hz (its spectral bands);
+* a full-band RMS compressor, and a peak limiter, with a 5.3 ms lookahead.
+
+The dynamics follow the volume step: AudioFlinger gives the HAL each track's
+volume in the stream's metadata, and the step is the loudest track's, by
+stock's volume table. At steps 1 and 2 the bands do nothing; from step 3
+they hold loud sounds down, more at each step, and from step 4 they also
+lift quiet ones a little. One departure from stock, as this tablet's
+speakers strain with bass at the top steps where stock's protection holds
+them back: the limiter is at -3 dB at steps 14 and 15. The
+processing delays the speakers by 16 ms (768 frames, in the latency and the
+position the HAL reports). For the four speakers it takes about 90 million
+instructions per second of sound, counted on a PC: the four speakers'
+filters run side by side, two to a vector register, and the bands' spectra
+come from a real FFT, half the size of a complex one.
+`atest gts6lwifi_speaker_dsp_test` checks the filters, the curves, the
+bands and the limiter. `setprop vendor.audio.speaker_tuning 0` turns the
+tuning off, to compare.
+
+Where the analysis left a choice, it is ours: the spectral bands' overlap (a
+third of an octave each side of a crossover), and stock's low bands, which
+it splits with IIR filters, done on the same spectra.
+
+### Surround sound
+
+Settings, Sound & vibration, Surround sound, turns on processing of the HAL's
+own for media on the speakers and for Bluetooth headphones and speakers
+(A2DP), off at first
+([`SurroundSound.cpp`](audio/SurroundSound.cpp)). On spectra of 256-sample
+blocks, in about 20 bands, it
+
+* takes the stereo apart: what both channels share, and of that what is in the
+  middle, where voices are; and the ambience, which is the rest;
+* places the sides further out and the ambience beside and behind the listener,
+  by a model of what a head does to sound from there. For the tablet's
+  speakers, some 14 degrees off the middle, it takes off what the head does to
+  their own sound (9 degrees with the tablet upright); the lowest frequencies
+  and the sum of the channels stay as they are;
+* makes a channel for each of the tablet's four speakers, about as loud as each
+  other: the middle is the same at all four corners of the screen, the sides
+  are a little louder at the top, and the ambience at the bottom, where it is
+  also a little later. They go through the rotation and the speakers' tuning
+  like all sound. Bluetooth gets two channels;
+* with the switch for sound with 4 or more channels on, takes that as well: the
+  centre is in the middle, and the front and the surround channels play at both
+  ends of their side, 5 dB louder at their own;
+* lifts voices in the middle, while there are any;
+* moves the loudness part of the way to -16 LUFS, and the spectrum a little
+  towards a recording's typical one, over seconds. The volume that Android has
+  applied is taken into account, so it stays the user's;
+* keeps the peaks below full scale.
+
+Auto goes by what the app says it plays (a movie, music, speech), and by a
+detector for speech; Movie, Music and Voice are fixed. It delays the sound by
+16 ms, which the latency and position the HAL reports include. So the
+primary output, with games and touch sounds on the speakers, goes without.
+It takes about 45 million instructions per second of sound for Bluetooth, 65
+million for the speakers and 100 million from 5.1, counted on a PC.
+`atest gts6lwifi_surround_sound_test` checks it. The settings are
+`persist.sys.gts6lwifi.surround` (1 or 0), `.surround_mode` (`auto`, `movie`,
+`music`, `voice`) and `.surround_multichannel` (1 or 0, for sound with 4 or
+more channels), which take effect at once.
+
+Stock has Dolby Atmos here: a library of Dolby's, licensed for this model, and
+decoders for Dolby's formats (AC-3, E-AC-3 with Atmos, AC-4). Neither is used.
+How the library is put together was studied for this one's structure (the
+stages and their order, the size of the blocks and bands, what follows what),
+but no code, filters or tables of it are here: the methods are published ones,
+listed in the source, and the code, the amounts and the detector are this
+device's own. It isn't Dolby Atmos, doesn't sound the same, and Android plays
+an Atmos track only if the app decodes it. Stock has no Dolby Vision: its HDR
+video is HDR10 and HDR10+.
+
+## Security
+
+The vendor partition follows what Android 17 asks of devices that launch with
+it (`PRODUCT_SHIPPING_API_LEVEL` 37, interface level 202604), though the tablet
+launched with Android 9: nothing here is from then. So there are no HIDL
+services, the build checks the vendor's SELinux labels, and debugfs is only
+mounted while a debuggable build starts (`setprop
+persist.dbg.keep_debugfs_mounted 1`, then a restart, keeps it).
+
+* **Services.** Each runs in a domain of its own, as a user other than root,
+  with only the capabilities it needs. The exceptions run as root: rmtfs and
+  `set_bdaddr.sh` with `NET_ADMIN`, tqftpserv with none, and the power HAL,
+  which schedules other processes' threads, with `SYS_NICE`; wpa_supplicant
+  starts as root, and becomes `wifi`. The video codecs' service has a seccomp
+  filter as well.
+* **SELinux** is permissive on `userdebug` and `eng` builds
+  (`androidboot.selinux=permissive`): it logs what it would deny. The policy
+  compiles with all of AOSP's neverallow rules, and is meant to be enforced. To
+  find out if something is missing, use the tablet for a while, then read the
+  denials:
+
+  ```bash
+  adb root
+  adb logcat -d -b all | grep "avc: "
+  ```
+
+  `adb shell setenforce 1` enforces the policy until the next restart, which is
+  the way to try it. `TARGET_SELINUX_PERMISSIVE=false` builds a `boot.img` that
+  enforces it from the start.
+* **Data** is encrypted: files with their own keys, and the file system's
+  metadata, by the UFS controller. The keys are protected by software KeyMint
+  and Gatekeeper, as the mainline kernel has no driver for Qualcomm's TEE: this
+  is weaker than stock.
+* **Verified boot** is off: the bootloader is unlocked, and only accepts
+  Samsung's keys.
 
 ## GSI
 
 Everything for this hardware is on the vendor partition, so that a generic
-system image can replace `system`:
+system image can take the place of `system`:
 
 * the HALs: drm_hwcomposer and minigbm, Mesa (EGL, GLES, Vulkan), audio,
-  the default Wi-Fi and Bluetooth HALs, KeyMint and Gatekeeper (software),
-  health, power and thermal;
-* wpa_supplicant and hostapd, rmtfs, tqftpserv, the firmware and the kernel
-  modules;
+  the Wi-Fi, Bluetooth and USB HALs, KeyMint and Gatekeeper (software),
+  health, power, thermal, sensors and the vibrator;
+* wpa_supplicant and hostapd, rmtfs, tqftpserv, hexagonrpcd, the firmware
+  and the kernel modules;
 * the init scripts, the fstab, ueventd's rules and the SELinux policy
   (Treble compliant: no `coredomain`, no labels on system files);
-* the framework's and the Wi-Fi service's settings, as runtime resource
-  overlays on `/vendor/overlay`, and the properties (display density,
-  graphics, Wi-Fi interfaces, Bluetooth profiles) in `vendor/build.prop`.
+* the framework's, the system UI's, Settings' and the Wi-Fi service's
+  configuration, as runtime resource overlays on `/vendor/overlay`, and the properties
+  (display density, graphics, Wi-Fi interfaces, Bluetooth profiles) in
+  `vendor/build.prop`.
 
-A GSI has not been tried on the tablet yet. It has to fit the 6.1 GiB
-`system` partition and be written raw, as `system.img` above.
+One part is on `system_ext`: the tablet's settings app
+([`settings`](settings)), for Settings' Sunlight boost, Surround sound,
+Protect battery and desktop mode switches, which sets system properties and
+calls the health HAL,
+in an SELinux domain of its own. Its pages are made of SettingsLib's parts, in
+Material 3 Expressive as Settings' own. Under a GSI it is absent, and all of them stay off.
+
+A GSI has not run on the tablet yet. It has to be Android 17 or newer: the
+vendor's SELinux policy is Android 17's (202604), and init stops on a system
+without a mapping for it. One that is a `user` build ignores
+`androidboot.selinux=permissive`: what is only logged here is denied there.
+
+To install one, put it into the `super` image in place of this build's
+system. It has to be raw, not sparse, and has 3.6 GiB together with `vendor`:
+
+```bash
+cp gsi-system.img $ANDROID_PRODUCT_OUT/system.img
+m gts6lwifi-super-nodeps
+rm $ANDROID_PRODUCT_OUT/system.img
+```
+
+Then write `super_system.img` as in [Installing](#installing), with blank
+`userdata` and `cache`. The next `m` makes this build's `system.img` again.
+
+### Trying a GSI first (DSU)
+
+A dynamic system update starts a GSI from files on `/data`, with an empty
+`/data` of its own, and leaves the installed system and its data alone: the
+logical partitions stay as they are, and `vendor` is used from there. It
+starts once: the next restart is back in the installed system, whether the
+GSI started or not. If init can't start it, the tablet restarts into TWRP;
+"Reboot, System" there leads back to the installed system.
+
+Settings, System, Developer options, DSU Loader offers Google's. For an
+image of your own, on the computer (`system.img` raw, not sparse):
+
+```bash
+gzip -c system.img > system.img.gz
+adb push system.img.gz /sdcard/Download/
+adb shell am start-activity \
+    -n com.android.dynsystem/com.android.dynsystem.VerificationActivity \
+    -a android.os.image.action.START_INSTALL \
+    -d file:///storage/emulated/0/Download/system.img.gz \
+    --el KEY_SYSTEM_SIZE $(stat -c %s system.img) \
+    --el KEY_USERDATA_SIZE 8589934592
+```
+
+Then restart from the notification. The GSI uses this build's kernel and
+vendor partition, and `vbmeta` has to be the one from
+[Installing](#installing): init opens it to see that verification is
+disabled, and doesn't start the GSI if it can't.
+
+## Seamless updates
+
+Not there yet: a new build is written from TWRP, as in
+[Installing](#installing). Android updates itself in the background when
+there are two copies ("slots", A and B) of what it starts from: it writes
+the one not in use, tries it at the next restart, and goes back to the other
+if it doesn't start. Samsung's bootloader has no slots, so U-Boot, started by
+it from the `boot` partition, will choose one:
+
+* `super` holds `boot_a`, `system_a` and `vendor_a`, and the same three for
+  slot B: each slot has its own kernel, which goes with its `vendor`;
+* the stock `boot` partition holds only U-Boot, which updates never write;
+* `recovery` keeps TWRP, to repair things from.
+
+| Part | State |
+| --- | --- |
+| `super` | In use, with one copy of `system` and `vendor` (below). It has room for two slots of up to 3.6 GiB each, so updates need neither space on `/data` nor snapshots |
+| Kernel | Has what logical partitions and updates use (device-mapper's linear, verity and user targets, ublk) |
+| U-Boot on this tablet | To do. Upstream has SM8150's clocks, pins, UFS PHY and regulators, and is made to be started by Qualcomm's bootloaders as this tablet's starts a kernel |
+| `boot_a` and `boot_b` | To do: U-Boot finds partitions by the tablet's partition table only, and has to learn to read `super`'s |
+| Choosing the slot | U-Boot has it: which slot is active, and how many tries it has left, is in `misc`, where Android's reference boot control HAL keeps it as well. To do: that HAL |
+| Starting Android | To do: U-Boot has to pass on what Samsung's bootloader tells a kernel (the memory layout, the serial number), and the slot (`androidboot.slot_suffix`). The command line it writes isn't held to the 511 bytes of Samsung's |
+| The updates | To do: `AB_OTA_UPDATER`, update_engine, and builds signed with keys of their own |
+
+First, the tablet has to show:
+
+* that U-Boot starts from `boot`, with the `dtbo` partition's overlay applied
+  to its device tree, shows text on the bootloader's framebuffer, and reads
+  the UFS storage;
+* that Samsung's bootloader leaves the slots' place in `misc` alone, 2 KiB
+  from its start;
+* that a kernel that hangs restarts the tablet (the watchdog): without a
+  restart, a slot doesn't run out of tries.
+
+### The super partition
+
+`system` and `vendor` are logical partitions. They share the space of the two
+stock partitions, 7.4 GiB, through a table at the start of the stock `system`
+partition. They take about 1 GiB of it. The tablet's own partition table does
+not change, and `/data` is kept.
+
+Their names have no `_a` or `_b`, unlike on tablets with slots: the build
+adds those with `AB_OTA_UPDATER`, and init then needs the slot from the
+command line. The build takes that for on when it isn't set, so
+[`BoardConfig.mk`](BoardConfig.mk) turns it off, and `trim-super.sh` stops
+the build when the names aren't those in the fstab. When there are slots,
+`super` has to be written once more, with `/data` kept.
+
+`m` makes `super_system.img` ([`Android.mk`](Android.mk)): what AOSP's
+`lpmake` writes for the stock `system` partition, cut off after the last
+logical partition ([`trim-super.sh`](trim-super.sh)). The stock `vendor`
+partition's part is empty, and isn't written. AOSP's own `super.img` needs a
+partition named `super`, so [`device.mk`](device.mk) turns it off.
+
+`export TARGET_USES_SUPER=false` before `m` builds for the stock layout
+instead. Write that build's `system.img` and `vendor.img` to the partitions
+of the same name, together with its `boot.img`: each `boot.img` finds only
+the kind of partitions it was built for.
 
 [HALS.md](HALS.md) lists the stock vendor partition's HALs, what they
 depended on, and the AIDL HALs that replace them here.
 
 ## Known issues
 
-* **Station teardown**: the WLAN firmware often crashes when the station
-  disconnects (`cmnos_thread.c:4005`), on either band: when it leaves an
-  access point, and when it stops for the hotspot. ath10k restarts it and
-  Wi-Fi comes back, but a hotspot started at that moment fails, and has to
-  be started again. The kernel's README has the details.
+* **Wi-Fi**: the WLAN firmware crashed when the station left one particular
+  access point (Wi-Fi 6, a DFS channel, a hidden SSID, management frame
+  protection required); ath10k restarted it and Wi-Fi came back, but once
+  the restart didn't complete, and Wi-Fi had to be turned off and on. The
+  kernel has fixes for both, to be tested. Its README has the details.
 * **5 GHz hotspot**: Android needs a country for it, which a tablet without
   telephony only has from the access points around: right after the
-  station stops, it may have none. The library tells Android which channels
-  allow an access point under the current regulatory domain (none on
-  5 GHz without a country), so that a hotspot on "2.4 and 5 GHz" falls back
-  to 2.4 GHz rather than failing; and its 5 GHz channels leave out 165,
-  where hostapd can't set up a 40 MHz channel. On X4 it came up once on
-  2.4 GHz and once on 5 GHz (channel 40), and a phone joined both times.
-  wpa_supplicant's driver command library
-  ([`wifi/wpa_supplicant_8_lib`](wifi/wpa_supplicant_8_lib)) passes
-  Android's country on to the driver.
-* **Modem restarts**: at many boots the modem restarted every 40 s, and the
-  WLAN firmware only came up after the last restart. The cause was the
-  kernel's QRTR, which dropped the announcement of rmtfs to the modem
-  (the kernel's README has the details): fixed from kernel run 77, with
-  no restart on X4's three boots, and Wi-Fi up by itself each time.
-* **Bluetooth** can't wake the tablet from suspend: the UART's wakeup
-  interrupt kept Bluetooth from starting at boot.
-* No microphones, cameras or S Pen: no drivers yet.
+  station stops, it may have none. The Wi-Fi HAL's library tells Android
+  which channels allow an access point under the current regulatory domain
+  (none on 5 GHz without a country), so that a hotspot on "2.4 and 5 GHz"
+  falls back to 2.4 GHz rather than failing; and its 5 GHz channels leave
+  out 165, where hostapd can't set up a 40 MHz channel. wpa_supplicant's
+  driver command library ([`wifi/wpa_supplicant_8_lib`](wifi/wpa_supplicant_8_lib))
+  passes Android's country on to the driver.
+* **External displays**: with an adapter or dock that also carries USB 3,
+  the display gets two lanes, and one whose native mode needs four gets a
+  smaller mode, which Android may stretch to correct for non-square pixels.
+  Android remembers the resolution last chosen for a display, and goes back
+  to it a few seconds after each connection. drm_hwcomposer gives the
+  tablet's backlight to an external display as well, so that Android may
+  take its brightness for the display's (not patched here); with automatic
+  brightness off, the slider sets the tablet's only. A 5120x1440 display
+  drops the connection after some seconds. The launcher or System UI may
+  crash and restart as a display is plugged in or out, or mirroring is
+  switched: they set up or take down the display's taskbar and status bar at
+  the wrong time (AOSP's own, not patched here).
+* **Untested on the tablet** so far: fast charging, the charge limit, the
+  ageing compensation, heat throttling of the charging, wake on WLAN,
+  sensor batching and direct channels, Lift to wake, the display's
+  speakers, music decoded by the ADSP for them, and USB headphones. The fast
+  audio output (touch sounds, notifications, games) was silent: fixed, to be
+  tested.
+* **Bluetooth** can't wake the tablet from suspend.
+* No cameras, S Pen, fingerprint sensor or GNSS yet.
 
 ## Diagnostic builds
 
 For a kernel that doesn't boot: run the kernel's CI with `diagnostics`, and
 add the boot diagnostics' options to `BOARD_KERNEL_CMDLINE` (at most 511
-bytes in all):
+bytes in all, with the 34 that the build adds for the logical partitions):
 
 ```
 gts6lwifi_diag.save_every=15 gts6lwifi_diag.reboot_after=60

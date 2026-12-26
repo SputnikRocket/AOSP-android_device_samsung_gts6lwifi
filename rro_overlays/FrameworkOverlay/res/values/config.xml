@@ -26,15 +26,16 @@
     <!-- The panel is natively landscape (2560x1600) -->
     <bool name="config_supportAutoRotation">true</bool>
 
-    <!-- Brightness, on the kernel's scale of Samsung's 256 levels (see
-         display/display_port_0.xml): stock's whole range, level 0 (2 nits)
-         to 255 (360 nits), rather than AOSP's default, which starts at 3.5%;
-         stock's level 125 (162 nits) by default, and its level 17 (20 nits)
-         when dimmed before the screen goes off -->
+    <!-- Brightness, on the kernel's scale of Samsung's levels (see
+         display/display_port_0.xml): stock's range from level 1 (3 nits) to
+         255 (360 nits), and on to 355 (500 nits) in bright light only,
+         rather than AOSP's default, which starts at 3.5%; stock's level 125
+         (162 nits) by default, and its level 17 (20 nits) when dimmed
+         before the screen goes off -->
     <item name="config_screenBrightnessSettingMinimumFloat" format="float" type="dimen">0.0</item>
     <item name="config_screenBrightnessSettingMaximumFloat" format="float" type="dimen">1.0</item>
-    <item name="config_screenBrightnessSettingDefaultFloat" format="float" type="dimen">0.4922</item>
-    <item name="config_screenBrightnessDimFloat" format="float" type="dimen">0.0686</item>
+    <item name="config_screenBrightnessSettingDefaultFloat" format="float" type="dimen">0.3517</item>
+    <item name="config_screenBrightnessDimFloat" format="float" type="dimen">0.0466</item>
 
     <!-- Automatic brightness, from the light sensor (the sensors HAL): its
          curve is the display's (display/display_port_0.xml), and it waits
@@ -45,7 +46,78 @@
     <integer name="config_autoBrightnessBrighteningLightDebounce">2000</integer>
     <integer name="config_autoBrightnessDarkeningLightDebounce">6000</integer>
 
+    <!-- Doze, which AOSP leaves off: with the screen off and on battery, the
+         device idle controller holds apps' jobs, alarms and network access
+         to maintenance windows, and spaces those out once the tablet has
+         been still for a while (the sensors HAL's significant motion
+         sensor says when it moves) -->
+    <bool name="config_enableAutoPowerModes">true</bool>
+
+    <!-- Sustained performance mode, for apps that ask for steady rather than
+         peak performance: the power HAL caps the CPUs and the GPU while it
+         is on (power/powerhint.json) -->
+    <bool name="config_sustainedPerformanceModeSupported">true</bool>
+
     <!-- The book cover's magnet (the hall sensor, SW_LID) puts the tablet to
          sleep and wakes it, as on stock -->
     <bool name="config_lidControlsSleep">true</bool>
+
+    <!-- Double tap to wake (Settings, Display, "Tap to wake"), on by
+         default: the power manager passes the setting to the power HAL as
+         its DOUBLE_TAP_TO_WAKE mode, which enables the touchscreen as a
+         wakeup source (power/powerhint.json). With the screen off, the
+         touchscreen's controller then watches for a double tap, and the
+         kernel reports it as KEY_WAKEUP, as stock's does -->
+    <bool name="config_supportDoubleTapWake">true</bool>
+
+    <!-- Desktop windowing on a display over USB-C (DisplayPort alt mode):
+         with desktop mode supported, the display manager stops forcing the
+         external display to mirror this one, and Settings, Connected
+         devices, External display offers it as a desktop of its own, with
+         a taskbar and freeform windows (device.mk declares the freeform
+         window feature that this needs). The tablet's own display can host
+         desktops as well: apps still open full screen there, and go into a
+         window from the handle at their top or from Recents -->
+    <bool name="config_isDesktopModeSupported">true</bool>
+    <bool name="config_canInternalDisplayHostDesktops">true</bool>
+
+    <!-- Wired audio from input switches: the DisplayPort controller's jack
+         (the kernel's sound card) gives an external display's speakers as
+         an HDMI output, which the audio HAL plays over DisplayPort -->
+    <bool name="config_useDevInputEventForAudioJack">true</bool>
+
+    <!-- Colour modes (Settings, Display, Colors): Natural, the stock
+         calibration's sRGB; Boosted, the same, a little more saturated;
+         Saturated, the panel's native wide gamut, as stock's Vivid. The
+         panel takes the mode from init (init.gts6lwifi.rc) -->
+    <integer-array name="config_availableColorModes">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+    </integer-array>
+
+    <!-- Night Light and Extra dim (Settings, Display and Accessibility): the
+         display controller applies their colour matrix (its DSPPs' PCC),
+         without the GPU -->
+    <bool name="config_setColorTransformAccelerated">true</bool>
+
+    <!-- Several users, and a guest, as a tablet is shared: as many as
+         Cuttlefish's large devices have -->
+    <integer name="config_multiuserMaximumUsers">4</integer>
+    <bool name="config_enableMultiUserUI">true</bool>
+
+    <!-- Widgets on the lock screen (see SystemUIOverlay), on by default -->
+    <bool name="config_glanceableHubEnabledByDefault">true</bool>
+
+    <!-- With the screen off, a notification lights it for some seconds
+         (Settings, Display, Lock screen): the only part of the ambient display
+         here. The always-on one would keep the tablet from suspending. The
+         cover, when closed, keeps the screen off. 28 nits: AOSP's default is
+         the lowest brightness, which can't be read by day -->
+    <string name="config_dozeComponent">com.android.systemui/com.android.systemui.doze.DozeService</string>
+    <item name="config_screenBrightnessDozeFloat" format="float" type="dimen">0.0664</item>
+
+    <!-- A setting of its own for the keyboard's vibration, without a strength:
+         the motor is on or off -->
+    <bool name="config_keyboardVibrationSettingsSupported">true</bool>
 </resources>

@@ -1,0 +1,47 @@
+//
+// Copyright (C) 2026 The Android Open Source Project
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+
+// Stock's ISP tuning, decoded for libcamera's software ISP (README.md),
+// where its IPA looks for a sensor's: IPA_CONFIG_DIR/softisp/<model>.yaml
+// (libcamera/overlay/Android.bp.in)
+
+package {
+    default_applicable_licenses: ["device_samsung_gts6lwifi_license"],
+}
+
+prebuilt_etc {
+    name: "gts6lwifi_libcamera_tuning_s5k3m5",
+    vendor: true,
+    src: "tuning/s5k3m5.yaml",
+    filename: "s5k3m5.yaml",
+    sub_dir: "libcamera/ipa/softisp",
+}
+
+prebuilt_etc {
+    name: "gts6lwifi_libcamera_tuning_s5k4ha",
+    vendor: true,
+    src: "tuning/s5k4ha.yaml",
+    filename: "s5k4ha.yaml",
+    sub_dir: "libcamera/ipa/softisp",
+}
+
+prebuilt_etc {
+    name: "gts6lwifi_libcamera_tuning_s5k5e9",
+    vendor: true,
+    src: "tuning/s5k5e9.yaml",
+    filename: "s5k5e9.yaml",
+    sub_dir: "libcamera/ipa/softisp",
+}

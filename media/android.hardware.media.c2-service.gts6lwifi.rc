@@ -1,0 +1,8 @@
+# As AOSP's sample Codec2 service; the camera group for /dev/video*
+# (ueventd.gts6lwifi.rc)
+service vendor.media.c2-gts6lwifi /vendor/bin/hw/android.hardware.media.c2-service.gts6lwifi
+    class hal
+    user mediacodec
+    group camera mediadrm drmrpc
+    ioprio rt 4
+    task_profiles ProcessCapacityHigh

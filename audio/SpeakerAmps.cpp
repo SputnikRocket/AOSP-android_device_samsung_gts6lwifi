@@ -33,9 +33,6 @@ namespace {
 
 constexpr unsigned int kCard = 0;
 
-// The ADSP's route from the playback stream to the speakers' TDM port
-constexpr char kRouteControl[] = "SEC_TDM_RX_0 Audio Mixer MultiMedia1";
-
 // Each amplifier's controls are prefixed with its name, as the device tree
 // names them (sound-name-prefix). Samsung's calibration files are suffixed
 // by the amplifier's I2C address: 0x40 (RR) "_r", 0x41 (RL) none, 0x42 (FR)
@@ -172,9 +169,8 @@ bool set(struct mixer* mixer, const Amp& amp, const Setting& setting) {
         ret = mixer_ctl_set_enum_by_string(ctl, setting.value);
     } else {
         int value;
-        ret = ::android::base::ParseInt(setting.value, &value)
-                      ? mixer_ctl_set_value(ctl, 0, value)
-                      : -1;
+        ret = ::android::base::ParseInt(setting.value, &value) ? mixer_ctl_set_value(ctl, 0, value)
+                                                               : -1;
     }
     if (ret != 0) {
         PLOG(ERROR) << "cannot set " << name << " to " << setting.value;
@@ -184,7 +180,7 @@ bool set(struct mixer* mixer, const Amp& amp, const Setting& setting) {
 }
 
 void applyStockSettings(struct mixer* mixer) {
-    // Kernels before the brownout controls (kernel run 82) don't have them
+    // Kernels without the amplifiers' brownout controls don't have them
     const bool brownout =
             mixer_get_ctl_by_name(mixer, control(kAmps[0], kBrownout[0].name).c_str()) != nullptr;
     if (!brownout) LOG(WARNING) << "no brownout controls on the amplifiers: an older kernel";
@@ -273,11 +269,12 @@ void SpeakerAmps::loadProtection() {
     LOG(INFO) << "speaker protection loaded";
 }
 
-void SpeakerAmps::route() {
+void SpeakerAmps::route(const char* routeControl) {
     std::lock_guard<std::mutex> lock(mLock);
     if (mMixer == nullptr) return;
 
-    setValue(mMixer, kRouteControl, 1);
+    // The ADSP's route from the stream's PCM to the speakers' TDM port
+    setValue(mMixer, routeControl, 1);
 
     if (!mLoaded || mThroughDsp) return;
 

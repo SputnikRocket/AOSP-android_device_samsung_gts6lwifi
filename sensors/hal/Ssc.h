@@ -36,7 +36,8 @@
  *    ID; TLV 0x02, the events (a 16-bit length, then the message).
  *  - The request: { 1 SUID { 1 low, 2 high (fixed64) }, 2 message ID
  *    (fixed32), 3 { 1 processor (1, the application processor), 2 delivery
- *    (0, waking the processor) }, 4 { 2 the message, 3 passive } }.
+ *    (0, waking the processor) }, 4 { 1 batching { 1 period, in
+ *    microseconds (fixed32) }, 2 the message, 3 passive } }.
  *  - The events: { 1 SUID, 2 (repeated) { 1 message ID (fixed32),
  *    2 timestamp (fixed64, in ticks of the 19.2 MHz system counter),
  *    3 the message } }.
@@ -55,8 +56,8 @@ namespace gts6lwifi::sensors {
 constexpr uint32_t kSscService = 400;
 
 // Messages common to all sensors. Flushes and errors aren't in libssc; their
-// IDs here are unconfirmed, and the HAL neither asks for flushes nor acts on
-// errors (it logs them).
+// IDs here are Qualcomm's sns_std ones, unconfirmed on this device: the HAL
+// completes a flush on its own if no flush event comes, and logs errors.
 constexpr uint32_t kMsgAttributesRequest = 1;
 constexpr uint32_t kMsgFlushRequest = 2;
 constexpr uint32_t kMsgDisableRequest = 10;
@@ -186,10 +187,14 @@ class SscClient {
 
     bool Open();
     int fd() const { return fd_; }
-    bool Send(const Suid& suid, uint32_t msg_id, std::string_view payload = {});
+    // With a batch period, the sensor core sends its events at most that
+    // much later, several at a time
+    bool Send(const Suid& suid, uint32_t msg_id, std::string_view payload = {},
+              uint32_t batch_period_us = 0);
     // Reads what the socket has, if anything, calling on_event for each of
-    // the sensor core's events; false if the socket failed
-    bool Receive(const EventCallback& on_event);
+    // the sensor core's events, and setting *refused if it refused a
+    // request; false if the socket failed
+    bool Receive(const EventCallback& on_event, bool* refused = nullptr);
     // Receives until done() or the deadline
     void ReceiveUntil(const EventCallback& on_event, const std::function<bool()>& done,
                       int timeout_ms);
@@ -201,6 +206,7 @@ class SscClient {
     int fd_ = -1;
     uint16_t txn_ = 0;
     std::vector<char> buf_;
+    std::vector<SscEvent> events_;  // an indication's
 };
 
 // Looks up the default sensor of each data type, then its attributes; the
@@ -209,14 +215,22 @@ std::vector<SscSensorInfo> DiscoverSensors(const SscService& service,
                                            const std::vector<std::string>& data_types,
                                            int timeout_ms);
 
-// An event's values: by field, and all of them in order
-struct SscSample {
-    std::vector<std::pair<uint32_t, std::vector<float>>> fields;
-    std::vector<float> all;
-
+// An event's values: by field, and all of them in order. Decoding event
+// after event into the same sample reuses its buffers.
+class SscSample {
+  public:
+    void Decode(std::string_view payload);
+    // A field's values; null if it has none
     const std::vector<float>* Field(uint32_t number) const;
+    const std::vector<float>& all() const { return all_; }
+
+  private:
+    // This event's fields are the first field_count_; the others are kept
+    // for their buffers
+    std::vector<std::pair<uint32_t, std::vector<float>>> fields_;
+    size_t field_count_ = 0;
+    std::vector<float> all_;
 };
-SscSample DecodeSample(std::string_view payload);
 
 // The sensor core's timestamps (the system counter's ticks) as
 // CLOCK_BOOTTIME, Android's sensor event time base

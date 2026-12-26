@@ -24,6 +24,7 @@
 #include <android-base/strings.h>
 #include <utils/Trace.h>
 
+#include <algorithm>
 #include <set>
 #include <sstream>
 #include <vector>

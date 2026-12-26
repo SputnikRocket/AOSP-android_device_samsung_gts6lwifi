@@ -16,6 +16,8 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+
 #include "aidl/SessionTaskMap.h"
 
 using std::literals::chrono_literals::operator""ms;

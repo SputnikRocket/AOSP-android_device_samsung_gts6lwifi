@@ -8,7 +8,6 @@ allow rmtfs modem_block_device:blk_file { open read };
 allow rmtfs rmtfs_device:chr_file { open read write };
 allow rmtfs self:capability net_admin;
 allow rmtfs self:qipcrtr_socket { bind create getattr read setopt write };
-allow rmtfs sysfs_mss:dir { open read search };
 allow rmtfs sysfs_remoteproc:dir { open read search };
 allow rmtfs sysfs_remoteproc:file { open write };
 allow rmtfs sysfs_remoteproc:file read;

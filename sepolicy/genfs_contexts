@@ -7,6 +7,9 @@ genfscon sysfs   /devices/platform/soc@0/4080000.remoteproc/wakeup		u:object_r:s
 genfscon sysfs   /devices/platform/9e400000.memory/rmtfs			u:object_r:sysfs_rmtfs:s0
 # The panel's backlight, which drm_hwcomposer sets
 genfscon sysfs   /devices/platform/soc@0/ae00000.display-subsystem/ae94000.dsi/ae94000.dsi.0/backlight	u:object_r:sysfs_gts6lwifi_backlight:s0
+# The panel's colour mode and sunlight boost, which init sets
+genfscon sysfs   /devices/platform/soc@0/ae00000.display-subsystem/ae94000.dsi/ae94000.dsi.0/screen_mode	u:object_r:sysfs_gts6lwifi_panel_control:s0
+genfscon sysfs   /devices/platform/soc@0/ae00000.display-subsystem/ae94000.dsi/ae94000.dsi.0/sunlight_boost	u:object_r:sysfs_gts6lwifi_panel_control:s0
 # The power supplies, which the health HAL reads: the fuel gauge (I2C11),
 # and the USB port (the MUIC, I2C4)
 genfscon sysfs   /devices/platform/soc@0/ac0000.geniqup/a8c000.i2c/i2c-2/2-0071/power_supply	u:object_r:sysfs_batteryinfo:s0
@@ -16,16 +19,48 @@ genfscon sysfs   /devices/soc0							u:object_r:sysfs_gts6lwifi_soc:s0
 genfscon sysfs   /firmware/devicetree/base/model					u:object_r:sysfs_gts6lwifi_dt_model:s0
 # The power capping class, which the thermal HAL lists
 genfscon sysfs   /class/powercap							u:object_r:sysfs_gts6lwifi_powercap:s0
-# The UFS disk's discard limit (LUN 0, which holds userdata), which init sets
+# The UFS disk's discard limit (LUN 0, which holds userdata), which init sets.
+# Its name depends on which of the four LUNs is found first.
 genfscon sysfs   /devices/platform/soc@0/1d84000.ufshc/host0/target0:0:0/0:0:0:0/block/sda/queue/discard_max_bytes	u:object_r:sysfs_gts6lwifi_ufs_discard:s0
+genfscon sysfs   /devices/platform/soc@0/1d84000.ufshc/host0/target0:0:0/0:0:0:0/block/sdb/queue/discard_max_bytes	u:object_r:sysfs_gts6lwifi_ufs_discard:s0
+genfscon sysfs   /devices/platform/soc@0/1d84000.ufshc/host0/target0:0:0/0:0:0:0/block/sdc/queue/discard_max_bytes	u:object_r:sysfs_gts6lwifi_ufs_discard:s0
+genfscon sysfs   /devices/platform/soc@0/1d84000.ufshc/host0/target0:0:0/0:0:0:0/block/sdd/queue/discard_max_bytes	u:object_r:sysfs_gts6lwifi_ufs_discard:s0
 # Wakeup sources whose names system_suspend reads: the thermal sensors', and
 # the power supplies' (the fuel gauge, the USB port and the charger)
 genfscon sysfs   /devices/platform/soc@0/c263000.thermal-sensor/wakeup			u:object_r:sysfs_wakeup:s0
 genfscon sysfs   /devices/platform/soc@0/c265000.thermal-sensor/wakeup			u:object_r:sysfs_wakeup:s0
 genfscon sysfs   /devices/platform/soc@0/ac0000.geniqup/a8c000.i2c/i2c-2/2-0071/power_supply/sm5705-fuel-gauge/wakeup	u:object_r:sysfs_wakeup:s0
 genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0025/power_supply/sm5705-usb/wakeup	u:object_r:sysfs_wakeup:s0
+genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0025/wakeup	u:object_r:sysfs_wakeup:s0
 genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0049/power_supply/sm5705-charger/wakeup	u:object_r:sysfs_wakeup:s0
-# The SM5705's charger (I2C4, from kernel run 83), which the health HAL lists
+# The charger's own, which wakes the tablet to check the battery's
+# temperature while plugged in, and the Wi-Fi controller's, made again
+# when its firmware restarts
+genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0049/wakeup	u:object_r:sysfs_wakeup:s0
+genfscon sysfs   /devices/platform/soc@0/18800000.wifi/wakeup				u:object_r:sysfs_wakeup:s0
+# The touchscreen's, which wakes the tablet on a double tap, and whether it
+# may, which the power HAL sets
+genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c80000.i2c/i2c-3/3-0049/wakeup	u:object_r:sysfs_wakeup:s0
+genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c80000.i2c/i2c-3/3-0049/power/wakeup	u:object_r:sysfs_gts6lwifi_touch_wakeup:s0
+# Its game mode, which the power HAL sets while a game is in front
+genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c80000.i2c/i2c-3/3-0049/game_mode	u:object_r:sysfs_gts6lwifi_touch_game_mode:s0
+# The SM5705's charger (I2C4), which the health HAL lists
 genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0049/power_supply	u:object_r:sysfs_batteryinfo:s0
+# Its controls, which the health HAL sets: whether it may charge, and its
+# float voltage
+genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0049/power_supply/sm5705-charger/charge_behaviour	u:object_r:sysfs_gts6lwifi_charger_control:s0
+genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0049/power_supply/sm5705-charger/constant_charge_voltage	u:object_r:sysfs_gts6lwifi_charger_control:s0
+# The USB-C port's controller (the S2MM005, I2C15, bus 5): its power
+# supply, which the health HAL reads, and its wakeup sources
+genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c94000.i2c/i2c-5/5-0033/power_supply	u:object_r:sysfs_batteryinfo:s0
+genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c94000.i2c/i2c-5/5-0033/power_supply/s2mm005-typec/wakeup	u:object_r:sysfs_wakeup:s0
+genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c94000.i2c/i2c-5/5-0033/wakeup	u:object_r:sysfs_wakeup:s0
 # The kernel's firmware search path, which tqftpserv reads
 genfscon sysfs   /module/firmware_class/parameters/path				u:object_r:sysfs_gts6lwifi_fw_path:s0
+# The power key's and volume keys' wakeup source
+genfscon sysfs   /devices/platform/gpio-keys/wakeup				u:object_r:sysfs_wakeup:s0
+# The backlight class, which the composer lists to find the panel's
+genfscon sysfs   /class/backlight							u:object_r:sysfs_gts6lwifi_backlight:s0
+# The kernel's swappiness and console log level, which init sets
+genfscon proc    /sys/vm/swappiness						u:object_r:proc_gts6lwifi_swappiness:s0
+genfscon proc    /sys/kernel/printk						u:object_r:proc_gts6lwifi_printk:s0

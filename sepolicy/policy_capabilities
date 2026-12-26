@@ -1,0 +1,4 @@
+# Files of memfd_create(), which Android 17's shared memory is made of, have a
+# class of their own, and their creator's label, as Android 17's policy expects
+# of vendor partitions of its own level.
+policycap memfd_class;
