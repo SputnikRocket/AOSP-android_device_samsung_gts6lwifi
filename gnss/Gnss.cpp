@@ -45,7 +45,9 @@ ScopedAStatus Unsupported() {
 Gnss::Gnss()
     : callback_([this] { close(); }),
       engine_(this),
+      batching_(ndk::SharedRefBase::make<GnssBatching>(&engine_)),
       debug_(ndk::SharedRefBase::make<GnssDebug>()),
+      geofence_(ndk::SharedRefBase::make<GnssGeofence>(&engine_)),
       measurement_(ndk::SharedRefBase::make<GnssMeasurementInterface>(&engine_)),
       psds_(ndk::SharedRefBase::make<GnssPsds>(&engine_)) {}
 
@@ -54,9 +56,9 @@ ScopedAStatus Gnss::setCallback(const std::shared_ptr<IGnssCallback>& callback) 
     callback_.Set(callback);
     engine_.SetEnabled(true);
 
-    callback->gnssSetCapabilitiesCb(IGnssCallback::CAPABILITY_SCHEDULING |
-                                    IGnssCallback::CAPABILITY_SINGLE_SHOT |
-                                    IGnssCallback::CAPABILITY_MEASUREMENTS);
+    callback->gnssSetCapabilitiesCb(
+            IGnssCallback::CAPABILITY_SCHEDULING | IGnssCallback::CAPABILITY_SINGLE_SHOT |
+            IGnssCallback::CAPABILITY_GEOFENCING | IGnssCallback::CAPABILITY_MEASUREMENTS);
     callback->gnssSetSystemInfoCb({.yearOfHw = 2019, .name = "Qualcomm SM8150 modem"});
     std::vector<GnssSignalType> signals;
     for (const SatelliteSystem system :
@@ -166,12 +168,16 @@ ScopedAStatus Gnss::getExtensionGnssPowerIndication(
     return ScopedAStatus::ok();
 }
 
-ScopedAStatus Gnss::getExtensionGnssBatching(std::shared_ptr<aidl_gnss::IGnssBatching>*) {
-    return Unsupported();
+ScopedAStatus Gnss::getExtensionGnssBatching(
+        std::shared_ptr<aidl_gnss::IGnssBatching>* _aidl_return) {
+    *_aidl_return = batching_;
+    return ScopedAStatus::ok();
 }
 
-ScopedAStatus Gnss::getExtensionGnssGeofence(std::shared_ptr<aidl_gnss::IGnssGeofence>*) {
-    return Unsupported();
+ScopedAStatus Gnss::getExtensionGnssGeofence(
+        std::shared_ptr<aidl_gnss::IGnssGeofence>* _aidl_return) {
+    *_aidl_return = geofence_;
+    return ScopedAStatus::ok();
 }
 
 ScopedAStatus Gnss::getExtensionGnssNavigationMessage(
@@ -250,6 +256,22 @@ void Gnss::OnPositionRequest() {
 
 void Gnss::OnOrbitsRequest() {
     psds_->RequestDownload();
+}
+
+void Gnss::OnBatchSize(uint32_t positions) {
+    batching_->SetSize(positions);
+}
+
+void Gnss::OnBatch(const std::vector<PositionReport>& reports) {
+    batching_->Report(reports);
+}
+
+void Gnss::OnGeofenceBreach(int id, const GeofenceBreach& breach) {
+    geofence_->ReportBreach(id, breach);
+}
+
+void Gnss::OnGeofenceAvailability(bool available) {
+    geofence_->ReportAvailability(available);
 }
 
 void Gnss::ReportStatus(IGnssCallback::GnssStatusValue status) {

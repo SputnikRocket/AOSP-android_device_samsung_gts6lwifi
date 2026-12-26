@@ -169,6 +169,19 @@ TEST(MeasurementConverterTest, FollowsTheCarrierPhase) {
               M::ADR_STATE_VALID | M::ADR_STATE_RESET);
 }
 
+TEST(ConversionsTest, DatesPastLocations) {
+    PositionReport report;
+    EXPECT_EQ(ToPastLocation(report, kElapsedNs, 5000).elapsedRealtime.timestampNs, kElapsedNs);
+    report.utc_ms = 4000;
+    const GnssLocation location = ToPastLocation(report, 10'000'000'000, 5000);
+    EXPECT_EQ(location.timestampMillis, 4000);
+    EXPECT_EQ(location.elapsedRealtime.timestampNs, 9'000'000'000);
+    // From the future, and from before boot
+    EXPECT_EQ(ToPastLocation(report, 10'000'000'000, 3000).elapsedRealtime.timestampNs,
+              10'000'000'000);
+    EXPECT_EQ(ToPastLocation(report, 10'000'000'000, 1000000).elapsedRealtime.timestampNs, 0);
+}
+
 TEST(ConversionsTest, MapsAidingData) {
     using Data = IGnss::GnssAidingData;
     EXPECT_EQ(ToAssistanceData(Data::EPHEMERIS), uint32_t{kAssistEphemeris});

@@ -35,6 +35,18 @@ constexpr size_t kMaxOrbitPartSize = 1024;
 
 }  // namespace
 
+LocEngine::LocEngine(Listener* listener)
+    : listener_(listener),
+      batching_(&client_,
+                {.size = [listener](uint32_t positions) { listener->OnBatchSize(positions); },
+                 .batch =
+                         [listener](const std::vector<PositionReport>& reports) {
+                             listener->OnBatch(reports);
+                         }}),
+      geofences_(&client_, [listener](int id, const GeofenceBreach& breach) {
+          listener->OnGeofenceBreach(id, breach);
+      }) {}
+
 bool LocEngine::Init() {
     return client_.Start({
             .connected = [this] { OnConnected(); },
@@ -50,6 +62,7 @@ void LocEngine::SetEnabled(bool enabled) {
         positions_wanted_ = false;
         satellites_wanted_ = false;
         nmea_wanted_ = false;
+        batching_.SetWanted(std::nullopt);
         Update();
     });
 }
@@ -85,6 +98,54 @@ void LocEngine::SetNmeaWanted(bool wanted) {
 void LocEngine::SetMeasurementInterval(std::optional<uint32_t> interval_ms) {
     client_.Post([this, interval_ms] {
         measurement_interval_ms_ = interval_ms;
+        Update();
+    });
+}
+
+void LocEngine::SetBatching(std::optional<BatchingConfig> config) {
+    client_.Post([this, config] {
+        batching_.SetWanted(config);
+        Update();
+    });
+}
+
+void LocEngine::FlushBatch() {
+    client_.Post([this] { batching_.Flush(); });
+}
+
+void LocEngine::ClearBatch() {
+    client_.Post([this] {
+        batching_.Clear();
+        Update();
+    });
+}
+
+void LocEngine::AddGeofence(int id, const GeofenceConfig& config, GeofenceBreaches wanted,
+                            std::optional<bool> last_entered, Done done) {
+    client_.Post([=, this, done = std::move(done)] {
+        geofences_.Add(id, config, wanted, last_entered, done);
+        Update();
+    });
+}
+
+void LocEngine::PauseGeofence(int id, Done done) {
+    client_.Post([=, this, done = std::move(done)] { geofences_.Pause(id, done); });
+}
+
+void LocEngine::ResumeGeofence(int id, GeofenceBreaches wanted, Done done) {
+    client_.Post([=, this, done = std::move(done)] { geofences_.Resume(id, wanted, done); });
+}
+
+void LocEngine::RemoveGeofence(int id, Done done) {
+    client_.Post([=, this, done = std::move(done)] {
+        geofences_.Remove(id, done);
+        Update();
+    });
+}
+
+void LocEngine::RemoveAllGeofences() {
+    client_.Post([this] {
+        geofences_.RemoveAll();
         Update();
     });
 }
@@ -127,6 +188,8 @@ void LocEngine::OnConnected() {
     Update();
     client_.Request(kLocSetNmeaTypes, EncodeSetNmeaTypes());
     client_.Request(kLocSetMeasurementSystems, EncodeSetMeasurementSystems());
+    batching_.OnConnected();
+    geofences_.OnConnected();
 }
 
 void LocEngine::OnDisconnected() {
@@ -134,6 +197,8 @@ void LocEngine::OnDisconnected() {
     events_.reset();
     lock_.reset();
     assembler_ = {};
+    batching_.OnDisconnected();
+    geofences_.OnDisconnected();
 }
 
 void LocEngine::OnIndication(uint16_t message, const QmiFields& fields) {
@@ -164,6 +229,17 @@ void LocEngine::OnIndication(uint16_t message, const QmiFields& fields) {
             if (auto limits = DecodeOrbitsRequest(fields)) orbit_limits_ = *limits;
             listener_->OnOrbitsRequest();
             break;
+        case kLocBatchFull:
+            batching_.OnFull();
+            break;
+        case kLocGeofenceBreach:
+            if (auto breach = DecodeGeofenceBreach(fields)) geofences_.OnBreach(*breach);
+            break;
+        case kLocGeofenceAlert:
+            if (auto available = DecodeGeofenceAlert(fields)) {
+                listener_->OnGeofenceAvailability(*available);
+            }
+            break;
     }
 }
 
@@ -180,7 +256,11 @@ std::optional<SessionConfig> LocEngine::WantedSession() const {
 }
 
 uint64_t LocEngine::WantedEvents() const {
-    uint64_t events = kEventTimeRequest | kEventOrbitsRequest | kEventPositionRequest;
+    // Breaches always, for none to get lost between a geofence and its event
+    uint64_t events =
+            kEventTimeRequest | kEventOrbitsRequest | kEventPositionRequest | kEventGeofenceBreach;
+    if (batching_.wake_when_full()) events |= kEventBatchFull;
+    if (!geofences_.empty()) events |= kEventGeofenceAlert;
     if (!WantedSession()) return events;
     // Which satellites are in use comes with the positions
     if (positions_wanted_ || satellites_wanted_) events |= kEventPosition;
@@ -219,12 +299,15 @@ void LocEngine::Update() {
         }
         // Starting the session that's running changes its configuration
         client_.Request(kLocSetOperationMode, EncodeSetStandaloneMode());
-        client_.Request(kLocStart, EncodeStart(*session), [this](LocStatus status) {
-            // The next change is another chance
-            if (status != LocStatus::kSuccess) session_.reset();
-        });
+        client_.Request(kLocStart, EncodeStart(*session),
+                        [this](LocStatus status, const QmiFields&) {
+                            // The next change is another chance
+                            if (status != LocStatus::kSuccess) session_.reset();
+                        });
         session_ = session;
     }
+
+    batching_.Update();
 }
 
 void LocEngine::StartOrbitTransfer(std::vector<uint8_t> file) {
@@ -256,7 +339,7 @@ void LocEngine::SendOrbitPart() {
             orbits_->message,
             EncodeInjectOrbitsPart(orbits_->message, orbits_->file.size(), orbits_->parts,
                                    orbits_->part, std::span(orbits_->file).subspan(offset, size)),
-            [this](LocStatus status) { OnOrbitPartDone(status); });
+            [this](LocStatus status, const QmiFields&) { OnOrbitPartDone(status); });
 }
 
 void LocEngine::OnOrbitPartDone(LocStatus status) {

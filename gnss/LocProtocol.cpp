@@ -27,6 +27,10 @@ namespace {
 // Android asks for one session at a time
 constexpr uint8_t kSessionId = 1;
 
+// Some requests want an ID, for their answers to have it too. One at a time is
+// sent, so they need no telling apart.
+constexpr uint32_t kTransactionId = 1;
+
 constexpr uint8_t kFieldResult = 0x02;  // of all QMI responses
 
 constexpr uint32_t kSessionSuccess = 0;
@@ -96,6 +100,37 @@ enum MeasurementValid : uint16_t {
     kValidCarrierPhase = 0x10,
     kValidCycleSlips = 0x40,
     kValidLossOfLock = 0x80,
+};
+
+enum GeofenceAlert : uint32_t {
+    kAlertGnssUnavailable = 1,
+    kAlertGnssAvailable = 2,
+};
+
+enum GeofenceBreachType : uint32_t {
+    kBreachEntering = 1,
+    kBreachLeaving = 2,
+};
+
+constexpr uint8_t kReportEnteringAndLeaving = 0x1 | 0x2;
+
+enum GeofenceState : uint32_t {
+    kGeofenceActive = 1,
+    kGeofenceSuspended = 2,
+};
+
+// Which fields of a position in a batch are valid
+enum BatchedValid : uint64_t {
+    kBatchedLatitude = 0x1,
+    kBatchedLongitude = 0x2,
+    kBatchedHorizontalUncertainty = 0x4,
+    kBatchedSpeed = 0x8,
+    kBatchedSpeedUncertainty = 0x10,
+    kBatchedAltitude = 0x20,
+    kBatchedHeading = 0x80,
+    kBatchedHeadingUncertainty = 0x100,
+    kBatchedUtc = 0x400,
+    kBatchedVerticalUncertainty = 0x2000,
 };
 
 constexpr uint16_t kWeekUnknown = 65535;
@@ -255,6 +290,12 @@ std::optional<T> Finite(std::optional<T> value) {
     return value && std::isfinite(*value) ? value : std::nullopt;
 }
 
+// A value whose message says separately if it's valid
+template <typename T>
+std::optional<T> FiniteIf(bool valid, T value) {
+    return valid && std::isfinite(value) ? std::optional(value) : std::nullopt;
+}
+
 }  // namespace
 
 const char* ToString(LocStatus status) {
@@ -281,12 +322,18 @@ const char* ToString(LocStatus status) {
             return "too many geofences";
         case LocStatus::kXtraVersionCheckFailed:
             return "wrong version of the orbit data";
+        case LocStatus::kGnssDisabled:
+            return "GNSS disabled";
         case LocStatus::kRejected:
             return "rejected";
         case LocStatus::kNoAnswer:
             return "no answer";
         case LocStatus::kDisconnected:
             return "the location service went away";
+        case LocStatus::kGeofenceExists:
+            return "geofence exists";
+        case LocStatus::kUnknownGeofence:
+            return "unknown geofence";
     }
     return "unknown status";
 }
@@ -379,6 +426,95 @@ std::optional<OrbitLimits> DecodeOrbitsRequest(const QmiFields& fields) {
     OrbitLimits limits;
     if (!fields.Get(0x01, &limits.max_file_size, &limits.max_part_size)) return std::nullopt;
     return limits;
+}
+
+std::optional<bool> DecodeGeofenceAlert(const QmiFields& fields) {
+    const std::optional<uint32_t> alert = fields.Get<uint32_t>(0x01);
+    if (alert == kAlertGnssUnavailable) return false;
+    if (alert == kAlertGnssAvailable) return true;
+    return std::nullopt;
+}
+
+std::optional<GeofenceBreach> DecodeGeofenceBreach(const QmiFields& fields) {
+    GeofenceBreach breach;
+    uint32_t type;
+    if (!fields.Get(0x01, &breach.modem_id) || !fields.Get(0x02, &type) ||
+        (type != kBreachEntering && type != kBreachLeaving)) {
+        return std::nullopt;
+    }
+    breach.entered = type == kBreachEntering;
+
+    uint64_t utc_ms;
+    double latitude, longitude;
+    float semi_minor, semi_major, azimuth, speed, altitude, vertical_uncertainty, vertical_speed;
+    float heading;
+    uint8_t has_speed, has_altitude, has_vertical_uncertainty, has_vertical_speed, has_heading;
+    if (fields.Get(0x10, &utc_ms, &latitude, &longitude, &semi_minor, &semi_major, &azimuth,
+                   &has_speed, &speed, &has_altitude, &altitude, &has_vertical_uncertainty,
+                   &vertical_uncertainty, &has_vertical_speed, &vertical_speed, &has_heading,
+                   &heading)) {
+        PositionReport& position = breach.position;
+        position.success = true;
+        position.utc_ms = utc_ms;
+        position.latitude = Finite<double>(latitude);
+        position.longitude = Finite<double>(longitude);
+        position.horizontal_uncertainty_m = Finite<float>(std::hypot(semi_minor, semi_major));
+        position.speed_mps = FiniteIf(has_speed, speed);
+        position.altitude_m = FiniteIf(has_altitude, altitude);
+        position.vertical_uncertainty_m = FiniteIf(has_vertical_uncertainty, vertical_uncertainty);
+        position.heading_deg = FiniteIf(has_heading, heading);
+    }
+    return breach;
+}
+
+std::optional<uint32_t> DecodeAddGeofence(const QmiFields& fields) {
+    return fields.Get<uint32_t>(0x11);
+}
+
+uint32_t DecodeGetBatchSize(const QmiFields& fields) {
+    return fields.Get<uint32_t>(0x03).value_or(0);
+}
+
+std::vector<PositionReport> DecodeReadBatch(const QmiFields& fields) {
+    std::vector<PositionReport> positions;
+    std::optional<QmiReader> reader = fields.Find(0x11);
+    if (!reader) return positions;
+
+    uint8_t count = 0;
+    reader->Read(&count);
+    for (int i = 0; i < count; i++) {
+        uint32_t fix_id, technology, week_ms;
+        uint64_t valid, utc_ms;
+        double latitude, longitude;
+        float horizontal_uncertainty, speed, speed_uncertainty, altitude, vertical_speed, heading;
+        float heading_uncertainty, time_uncertainty, magnetic_deviation, vertical_uncertainty;
+        uint8_t confidence;
+        uint16_t week;
+        if (!reader->Read(&fix_id, &valid, &latitude, &longitude, &horizontal_uncertainty, &speed,
+                          &speed_uncertainty, &altitude, &vertical_speed, &heading,
+                          &heading_uncertainty, &technology, &utc_ms, &time_uncertainty,
+                          &magnetic_deviation, &vertical_uncertainty, &confidence, &week,
+                          &week_ms)) {
+            break;
+        }
+        PositionReport& position = positions.emplace_back();
+        position.success = true;
+        position.latitude = FiniteIf(valid & kBatchedLatitude, latitude);
+        position.longitude = FiniteIf(valid & kBatchedLongitude, longitude);
+        position.horizontal_uncertainty_m =
+                FiniteIf(valid & kBatchedHorizontalUncertainty, horizontal_uncertainty);
+        position.speed_mps = FiniteIf(valid & kBatchedSpeed, speed);
+        position.speed_uncertainty_mps =
+                FiniteIf(valid & kBatchedSpeedUncertainty, speed_uncertainty);
+        position.altitude_m = FiniteIf(valid & kBatchedAltitude, altitude);
+        position.vertical_uncertainty_m =
+                FiniteIf(valid & kBatchedVerticalUncertainty, vertical_uncertainty);
+        position.heading_deg = FiniteIf(valid & kBatchedHeading, heading);
+        position.heading_uncertainty_deg =
+                FiniteIf(valid & kBatchedHeadingUncertainty, heading_uncertainty);
+        if (valid & kBatchedUtc) position.utc_ms = utc_ms;
+    }
+    return positions;
 }
 
 std::optional<MeasurementReport> MeasurementAssembler::Add(const QmiFields& fields) {
@@ -486,6 +622,53 @@ std::vector<uint8_t> EncodeInjectOrbitsPart(LocMessage message, uint32_t total_s
         fields.Put(0x10, kFormatXtra);
     }
     return fields.data();
+}
+
+std::vector<uint8_t> EncodeAddGeofence(const GeofenceConfig& config) {
+    constexpr uint8_t kWithPosition = 1;
+    return QmiFieldsWriter()
+            .Put(0x01, kTransactionId)
+            .Put(0x02, config.latitude, config.longitude, config.radius_m)
+            .Put(0x03, kReportEnteringAndLeaving)
+            .Put(0x04, kWithPosition)
+            .Put(0x12, config.responsiveness_s)
+            .data();
+}
+
+std::vector<uint8_t> EncodeDeleteGeofence(uint32_t modem_id) {
+    return QmiFieldsWriter().Put(0x01, modem_id).Put(0x02, kTransactionId).data();
+}
+
+std::vector<uint8_t> EncodePauseGeofence(uint32_t modem_id, bool pause) {
+    return QmiFieldsWriter()
+            .Put(0x01, modem_id)
+            .Put(0x02, kTransactionId)
+            .Put(0x10, pause ? kGeofenceSuspended : kGeofenceActive)
+            .data();
+}
+
+std::vector<uint8_t> EncodeGetBatchSize(uint32_t positions) {
+    return QmiFieldsWriter().Put(0x01, kTransactionId).Put(0x02, positions).data();
+}
+
+std::vector<uint8_t> EncodeStartBatching(const BatchingConfig& config) {
+    QmiFieldsWriter fields;
+    // The accuracy is stock's
+    fields.Put(0x10, config.interval_ms).Put(0x11, kAccuracyMedium);
+    if (config.min_distance_m != 0) fields.Put(0x13, config.min_distance_m);
+    return fields.data();
+}
+
+std::vector<uint8_t> EncodeStopBatching() {
+    return QmiFieldsWriter().Put(0x01, kTransactionId).data();
+}
+
+std::vector<uint8_t> EncodeReadBatch(uint32_t positions) {
+    return QmiFieldsWriter().Put(0x01, positions).Put(0x02, kTransactionId).data();
+}
+
+std::vector<uint8_t> EncodeReleaseBatch() {
+    return QmiFieldsWriter().Put(0x01, kTransactionId).data();
 }
 
 std::vector<uint8_t> EncodeDeleteAllAssistance() {

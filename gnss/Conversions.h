@@ -45,6 +45,10 @@ aidl::android::hardware::gnss::GnssSignalType ToSignalType(SatelliteSystem syste
 aidl::android::hardware::gnss::GnssLocation ToLocation(const PositionReport& report,
                                                        int64_t elapsed_ns, int64_t now_ms);
 
+// For a report that's older than its message
+aidl::android::hardware::gnss::GnssLocation ToPastLocation(const PositionReport& report,
+                                                           int64_t elapsed_ns, int64_t now_ms);
+
 std::vector<aidl::android::hardware::gnss::IGnssCallback::GnssSvInfo> ToSvInfos(
         const std::vector<SatelliteInfo>& satellites, const std::vector<Satellite>& used,
         int64_t elapsed_ns);

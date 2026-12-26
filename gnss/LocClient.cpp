@@ -119,7 +119,7 @@ void LocClient::Post(std::function<void()> task) {
 
 void LocClient::Request(LocMessage message, std::vector<uint8_t> fields, Done done) {
     if (!connected()) {
-        if (done) done(LocStatus::kDisconnected);
+        if (done) done(LocStatus::kDisconnected, QmiFields({}));
         return;
     }
     requests_.push_back({.message = message, .fields = std::move(fields), .done = std::move(done)});
@@ -229,7 +229,7 @@ void LocClient::HandleMessage(const QmiMessage& message) {
         }
     } else if (message.header.type == QmiType::kIndication) {
         if (sent_ && id == requests_.front().message) {
-            FinishRequest(DecodeStatus(message.fields));
+            FinishRequest(DecodeStatus(message.fields), message.fields);
         } else {
             callbacks_.indication(id, message.fields);
         }
@@ -253,7 +253,7 @@ void LocClient::SendNext() {
 }
 
 // Ends the request that was sent
-void LocClient::FinishRequest(LocStatus status) {
+void LocClient::FinishRequest(LocStatus status, const QmiFields& fields) {
     const PendingRequest request = std::move(requests_.front());
     requests_.pop_front();
     sent_ = false;
@@ -261,14 +261,14 @@ void LocClient::FinishRequest(LocStatus status) {
         LOG(WARNING) << StringPrintf("Request 0x%04x failed: %s (%" PRIu32 ")", request.message,
                                      ToString(status), static_cast<uint32_t>(status));
     }
-    if (request.done) request.done(status);
+    if (request.done) request.done(status, fields);
 }
 
 void LocClient::Disconnect() {
     service_.reset();
     sent_ = false;
     for (const PendingRequest& request : std::exchange(requests_, {})) {
-        if (request.done) request.done(LocStatus::kDisconnected);
+        if (request.done) request.done(LocStatus::kDisconnected, QmiFields({}));
     }
     callbacks_.disconnected();
 }

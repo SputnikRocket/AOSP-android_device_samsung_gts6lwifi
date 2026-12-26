@@ -286,6 +286,76 @@ TEST(LocProtocolTest, EncodesSessions) {
     EXPECT_EQ(QmiFields(single).Get<uint32_t>(0x11), 3u);
 }
 
+TEST(LocProtocolTest, EncodesGeofences) {
+    const Bytes add = EncodeAddGeofence(
+            {.latitude = 51.5, .longitude = -0.125, .radius_m = 100, .responsiveness_s = 5});
+    double latitude, longitude;
+    uint32_t radius;
+    ASSERT_TRUE(QmiFields(add).Get(0x02, &latitude, &longitude, &radius));
+    EXPECT_EQ(latitude, 51.5);
+    EXPECT_EQ(longitude, -0.125);
+    EXPECT_EQ(radius, 100u);
+    EXPECT_EQ(QmiFields(add).Get<uint8_t>(0x03), 3);
+    EXPECT_EQ(QmiFields(add).Get<uint32_t>(0x12), 5u);
+    EXPECT_EQ(QmiFields(EncodePauseGeofence(7, true)).Get<uint32_t>(0x01), 7u);
+    EXPECT_EQ(QmiFields(EncodePauseGeofence(7, true)).Get<uint32_t>(0x10), 2u);
+    EXPECT_EQ(QmiFields(EncodePauseGeofence(7, false)).Get<uint32_t>(0x10), 1u);
+}
+
+TEST(LocProtocolTest, DecodesGeofenceBreaches) {
+    auto fields = QmiFieldsWriter().Put(0x01, 7u).Put(0x02, 1u);
+    auto breach = DecodeGeofenceBreach(QmiFields(fields.data()));
+    ASSERT_TRUE(breach);
+    EXPECT_EQ(breach->modem_id, 7u);
+    EXPECT_TRUE(breach->entered);
+    EXPECT_FALSE(breach->position.success);
+
+    fields.Put(0x10, uint64_t{1766700000000}, 51.5, -0.125, 3.0f, 4.0f, 0.0f, uint8_t{0}, 1.0f,
+               uint8_t{1}, 30.0f, uint8_t{0}, 0.0f, uint8_t{0}, 0.0f, uint8_t{1}, 90.0f);
+    breach = DecodeGeofenceBreach(QmiFields(fields.data()));
+    ASSERT_TRUE(breach);
+    EXPECT_EQ(breach->position.utc_ms, 1766700000000u);
+    EXPECT_EQ(breach->position.longitude, -0.125);
+    EXPECT_EQ(breach->position.horizontal_uncertainty_m, 5);
+    EXPECT_EQ(breach->position.speed_mps, std::nullopt);
+    EXPECT_EQ(breach->position.altitude_m, 30);
+    EXPECT_EQ(breach->position.heading_deg, 90);
+
+    const auto unknown = QmiFieldsWriter().Put(0x01, 7u).Put(0x02, 3u);
+    EXPECT_FALSE(DecodeGeofenceBreach(QmiFields(unknown.data())));
+}
+
+TEST(LocProtocolTest, DecodesBatches) {
+    const auto write = [](QmiWriter* list, uint64_t valid) {
+        list->Write(1u, valid, 51.5, -0.125, 4.0f, 1.5f, 0.5f, 30.0f, 0.0f, 90.0f, 2.0f, 1u,
+                    uint64_t{1766700000000}, 0.0f, 0.0f, 6.0f, uint8_t{68}, uint16_t{2398}, 5u);
+    };
+    QmiWriter list;
+    list.Write(uint8_t{3});  // one more than there are
+    write(&list, 0x2400 | 0x7);
+    write(&list, 0x1ff);
+    const auto fields = QmiFieldsWriter().Put(0x10, 3u).Put(0x11, list);
+    const auto reports = DecodeReadBatch(QmiFields(fields.data()));
+    ASSERT_EQ(reports.size(), 2u);
+    EXPECT_EQ(reports[0].latitude, 51.5);
+    EXPECT_EQ(reports[0].horizontal_uncertainty_m, 4);
+    EXPECT_EQ(reports[0].vertical_uncertainty_m, 6);
+    EXPECT_EQ(reports[0].speed_mps, std::nullopt);
+    EXPECT_EQ(reports[0].utc_ms, 1766700000000u);
+    EXPECT_EQ(reports[1].heading_uncertainty_deg, 2);
+    EXPECT_EQ(reports[1].altitude_m, 30);
+    EXPECT_EQ(reports[1].utc_ms, std::nullopt);
+    EXPECT_TRUE(DecodeReadBatch(QmiFields(Bytes{})).empty());
+}
+
+TEST(LocProtocolTest, EncodesBatching) {
+    const Bytes fields = EncodeStartBatching({.interval_ms = 60000});
+    EXPECT_EQ(QmiFields(fields).Get<uint32_t>(0x10), 60000u);
+    EXPECT_FALSE(QmiFields(fields).Find(0x13));
+    const Bytes far = EncodeStartBatching({.interval_ms = 1000, .min_distance_m = 50});
+    EXPECT_EQ(QmiFields(far).Get<uint32_t>(0x13), 50u);
+}
+
 TEST(LocProtocolTest, InjectsNoMoreAccuratePositionsThanStock) {
     const Bytes fields = EncodeInjectPosition(51.5, -0.125, 20);
     EXPECT_EQ(QmiFields(fields).Get<float>(0x12), 1000);

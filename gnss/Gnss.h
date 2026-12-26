@@ -23,7 +23,9 @@
 #include <aidl/android/hardware/gnss/BnGnss.h>
 
 #include "CallbackHolder.h"
+#include "GnssBatching.h"
 #include "GnssDebug.h"
+#include "GnssGeofence.h"
 #include "GnssMeasurementInterface.h"
 #include "GnssPsds.h"
 #include "LocEngine.h"
@@ -96,12 +98,18 @@ class Gnss : public aidl::android::hardware::gnss::BnGnss, private LocEngine::Li
     void OnTimeRequest() override;
     void OnPositionRequest() override;
     void OnOrbitsRequest() override;
+    void OnBatchSize(uint32_t positions) override;
+    void OnBatch(const std::vector<PositionReport>& reports) override;
+    void OnGeofenceBreach(int id, const GeofenceBreach& breach) override;
+    void OnGeofenceAvailability(bool available) override;
 
     void ReportStatus(aidl_gnss::IGnssCallback::GnssStatusValue status);
 
     CallbackHolder<aidl_gnss::IGnssCallback> callback_;
     LocEngine engine_;
+    const std::shared_ptr<GnssBatching> batching_;
     const std::shared_ptr<GnssDebug> debug_;
+    const std::shared_ptr<GnssGeofence> geofence_;
     const std::shared_ptr<GnssMeasurementInterface> measurement_;
     const std::shared_ptr<GnssPsds> psds_;
 };

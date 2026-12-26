@@ -167,6 +167,16 @@ GnssLocation ToLocation(const PositionReport& report, int64_t elapsed_ns, int64_
     return location;
 }
 
+GnssLocation ToPastLocation(const PositionReport& report, int64_t elapsed_ns, int64_t now_ms) {
+    int64_t age_ns = 0;
+    if (report.utc_ms) {
+        // The system's clock may be behind GNSS's, or may have been set since
+        const int64_t age_ms = now_ms - static_cast<int64_t>(*report.utc_ms);
+        age_ns = std::clamp<int64_t>(age_ms, 0, elapsed_ns / 1000000) * 1000000;
+    }
+    return ToLocation(report, elapsed_ns - age_ns, now_ms);
+}
+
 std::vector<IGnssCallback::GnssSvInfo> ToSvInfos(const std::vector<SatelliteInfo>& satellites,
                                                  const std::vector<Satellite>& used,
                                                  int64_t elapsed_ns) {

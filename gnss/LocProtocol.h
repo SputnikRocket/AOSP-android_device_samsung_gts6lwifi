@@ -61,6 +61,17 @@ enum LocMessage : uint16_t {
     kLocSetNmeaTypes = 0x003e,
     kLocDeleteAssistance = 0x0044,
     kLocSetOperationMode = 0x004a,
+    kLocGeofenceAlert = 0x0061,
+    kLocGeofenceBreach = 0x0062,
+    kLocAddGeofence = 0x0063,
+    kLocDeleteGeofence = 0x0064,
+    kLocEditGeofence = 0x0066,
+    kLocGetBatchSize = 0x0075,
+    kLocStartBatching = 0x0076,
+    kLocBatchFull = 0x0077,
+    kLocReadBatch = 0x0079,
+    kLocStopBatching = 0x007a,
+    kLocReleaseBatch = 0x007b,
     kLocMeasurementReport = 0x0086,
     kLocSetMeasurementSystems = 0x0088,
     kLocInjectXtra = 0x00a7,
@@ -74,6 +85,9 @@ enum LocEvent : uint64_t {
     kEventTimeRequest = 0x10,
     kEventOrbitsRequest = 0x20,
     kEventPositionRequest = 0x40,
+    kEventGeofenceAlert = 0x8000,
+    kEventGeofenceBreach = 0x10000,
+    kEventBatchFull = 0x80000,
     kEventMeasurements = 0x1000000,
 };
 
@@ -90,10 +104,13 @@ enum class LocStatus : uint32_t {
     kInsufficientMemory = 8,
     kMaxGeofences = 9,
     kXtraVersionCheckFailed = 10,
+    kGnssDisabled = 11,
 
     kRejected = 0x10000,  // the service didn't take the request
     kNoAnswer,
     kDisconnected,
+    kGeofenceExists,
+    kUnknownGeofence,
 };
 
 const char* ToString(LocStatus status);
@@ -200,6 +217,35 @@ struct MeasurementReport {
     std::vector<SignalMeasurement> measurements;
 };
 
+struct GeofenceConfig {
+    double latitude = 0;
+    double longitude = 0;
+    uint32_t radius_m = 0;
+    // How long after a breach the modem may take to notice it
+    uint32_t responsiveness_s = 0;
+};
+
+// Which breaches to report
+struct GeofenceBreaches {
+    bool entering = false;
+    bool leaving = false;
+};
+
+struct GeofenceBreach {
+    uint32_t modem_id = 0;
+    bool entered = false;  // or else, left
+    PositionReport position;
+};
+
+struct BatchingConfig {
+    uint32_t interval_ms = 0;
+    uint32_t min_distance_m = 0;
+    // Or else, the oldest positions make room for new ones
+    bool wake_when_full = false;
+
+    bool operator==(const BatchingConfig&) const = default;
+};
+
 struct OrbitLimits {
     uint32_t max_file_size = 0;
     uint32_t max_part_size = 0;
@@ -225,6 +271,13 @@ PositionReport DecodePositionReport(const QmiFields& fields);
 std::vector<SatelliteInfo> DecodeSatelliteReport(const QmiFields& fields);
 std::string DecodeNmea(const QmiFields& fields);
 std::optional<OrbitLimits> DecodeOrbitsRequest(const QmiFields& fields);
+// Whether geofences are watched. Nothing if the alert is about something else.
+std::optional<bool> DecodeGeofenceAlert(const QmiFields& fields);
+std::optional<GeofenceBreach> DecodeGeofenceBreach(const QmiFields& fields);
+// The answers to these requests
+std::optional<uint32_t> DecodeAddGeofence(const QmiFields& fields);  // the modem's ID for it
+uint32_t DecodeGetBatchSize(const QmiFields& fields);
+std::vector<PositionReport> DecodeReadBatch(const QmiFields& fields);
 
 // The fields of requests
 std::vector<uint8_t> EncodeRegisterEvents(uint64_t events);
@@ -239,6 +292,18 @@ std::vector<uint8_t> EncodeSetMeasurementSystems();
 // Both kLocInjectOrbits' and kLocInjectXtra's. Parts count from 1.
 std::vector<uint8_t> EncodeInjectOrbitsPart(LocMessage message, uint32_t total_size, uint16_t parts,
                                             uint16_t part, std::span<const uint8_t> data);
+// It reports both entering and leaving, with the position
+std::vector<uint8_t> EncodeAddGeofence(const GeofenceConfig& config);
+std::vector<uint8_t> EncodeDeleteGeofence(uint32_t modem_id);
+std::vector<uint8_t> EncodePauseGeofence(uint32_t modem_id, bool pause);
+// Reserves room for that many positions, or as many as the modem can
+std::vector<uint8_t> EncodeGetBatchSize(uint32_t positions);
+std::vector<uint8_t> EncodeStartBatching(const BatchingConfig& config);
+std::vector<uint8_t> EncodeStopBatching();
+// The most positions that one kLocReadBatch gets
+constexpr uint32_t kMaxBatchRead = 5;
+std::vector<uint8_t> EncodeReadBatch(uint32_t positions);
+std::vector<uint8_t> EncodeReleaseBatch();
 
 enum AssistanceData : uint32_t {
     kAssistEphemeris = 1 << 0,

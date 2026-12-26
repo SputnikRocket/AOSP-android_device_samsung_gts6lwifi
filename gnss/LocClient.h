@@ -48,7 +48,8 @@ class LocClient {
         std::function<void()> disconnected;
         std::function<void(uint16_t message, const QmiFields& fields)> indication;
     };
-    using Done = std::function<void(LocStatus status)>;
+    // fields: the indication's, if the request got as far as one
+    using Done = std::function<void(LocStatus status, const QmiFields& fields)>;
 
     ~LocClient();
 
@@ -86,7 +87,7 @@ class LocClient {
     void HandleControlPacket(std::span<const uint8_t> packet);
     void HandleMessage(const QmiMessage& message);
     void SendNext();
-    void FinishRequest(LocStatus status);
+    void FinishRequest(LocStatus status, const QmiFields& fields = QmiFields({}));
     void Disconnect();
 
     Callbacks callbacks_;

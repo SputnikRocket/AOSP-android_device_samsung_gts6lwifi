@@ -22,7 +22,9 @@
 #include <string>
 #include <vector>
 
+#include "LocBatching.h"
 #include "LocClient.h"
+#include "LocGeofences.h"
 #include "LocProtocol.h"
 
 namespace gts6lwifi::gnss {
@@ -51,15 +53,22 @@ class LocEngine {
         virtual void OnTimeRequest() = 0;
         virtual void OnPositionRequest() = 0;
         virtual void OnOrbitsRequest() = 0;
+        // How many positions a batch can hold: 0 if there's no batching
+        virtual void OnBatchSize(uint32_t positions) = 0;
+        // The answer to each FlushBatch(), or a batch that's full
+        virtual void OnBatch(const std::vector<PositionReport>& reports) = 0;
+        virtual void OnGeofenceBreach(int id, const GeofenceBreach& breach) = 0;
+        // Whether geofences are watched
+        virtual void OnGeofenceAvailability(bool available) = 0;
     };
 
     // The listener has to outlive the engine
-    explicit LocEngine(Listener* listener) : listener_(listener) {}
+    explicit LocEngine(Listener* listener);
 
     bool Init();
 
     // The engine is locked, and nothing runs, until it's enabled. Either way,
-    // positions, satellites and NMEA are no longer wanted.
+    // positions, satellites, NMEA and batches are no longer wanted.
     void SetEnabled(bool enabled);
 
     // A session runs while there are positions or measurements to report
@@ -69,6 +78,24 @@ class LocEngine {
     void SetNmeaWanted(bool wanted);
     // Nothing for no measurements
     void SetMeasurementInterval(std::optional<uint32_t> interval_ms);
+
+    // The modem gathers positions by itself, beside any session. Nothing to
+    // stop.
+    void SetBatching(std::optional<BatchingConfig> config);
+    void FlushBatch();
+    // Stops it, and drops what the batch holds
+    void ClearBatch();
+
+    // The modem watches geofences by itself. last_entered: whether the client
+    // knows the tablet to be inside it, if it knows. The results come on the
+    // client's thread.
+    using Done = LocGeofences::Done;
+    void AddGeofence(int id, const GeofenceConfig& config, GeofenceBreaches wanted,
+                     std::optional<bool> last_entered, Done done);
+    void PauseGeofence(int id, Done done);
+    void ResumeGeofence(int id, GeofenceBreaches wanted, Done done);
+    void RemoveGeofence(int id, Done done);
+    void RemoveAllGeofences();
 
     // utc_ms was the time at elapsed_ms, on the clock that counts since boot
     void InjectTime(int64_t utc_ms, int64_t elapsed_ms, uint32_t uncertainty_ms);
@@ -119,6 +146,9 @@ class LocEngine {
     std::unique_ptr<OrbitTransfer> orbits_;
     // Sent after the one that's underway
     std::vector<uint8_t> next_orbits_;
+
+    LocBatching batching_;
+    LocGeofences geofences_;
 
     // Last, for its thread to stop before the rest goes
     LocClient client_;
