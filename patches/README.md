@@ -9,6 +9,9 @@ device/samsung/gts6lwifi/patches/apply.sh
 
 The build stops, and says so, if they are missing ([`Android.mk`](../Android.mk)).
 
+Those in `external/libcamera-upstream` are for libcamera's own checkout:
+[`camera/libcamera/setup.sh`](../camera/libcamera/README.md) applies them.
+
 | Patch | Why |
 | --- | --- |
 | [`compare-color-gamuts.patch`](external/drm_hwcomposer/compare-color-gamuts.patch) | Upstream drm_hwcomposer's own fix, from after Android 17 QPR2. The composer has the GPU draw the whole screen when its windows have different colour spaces, and took a window that names none, as the status bar, for different from sRGB: the GPU drew every screen with a status bar |
