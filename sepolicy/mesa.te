@@ -7,6 +7,12 @@ get_prop(system_server, vendor_mesa_prop)
 get_prop(hal_graphics_composer_default, vendor_mesa_prop)
 get_prop(mediacodec, vendor_mesa_prop)
 
+# The video codecs' service converts pictures on the GPU. EGL's loader looks up
+# the driver that is chosen in gpuservice (persist.graphics.egl), and Mesa a
+# vendor name that isn't set here (drm.gpu.vendor_name).
+get_prop(mediacodec, graphics_config_writable_prop)
+dontaudit mediacodec default_prop:file read;
+
 # minigbm's option (vendor.minigbm.debug), which minigbm_msm/minigbm_debug.te
 # lets most processes read: also the media codecs', which map graphics
 # buffers too
