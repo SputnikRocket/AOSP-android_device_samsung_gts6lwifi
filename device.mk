@@ -373,10 +373,12 @@ PRODUCT_PACKAGES += \
     gts6lwifi_hexagonrpcd_soc_id \
     gts6lwifi_hexagonrpcd_ssc_core
 
-# The sensors HAL: AOSP's multi-HAL, with this device's sub-HAL for the
-# sensor core (sensors/hal), which hals.conf lists
+# The sensors HAL: AOSP's multi-HAL, with this device's sub-HALs, which
+# hals.conf lists: for the sensor core (sensors/hal), and for the grip
+# sensors, which the kernel drives (sensors/grip)
 PRODUCT_PACKAGES += \
     android.hardware.sensors-service.multihal \
+    sensors.grip.gts6lwifi \
     sensors.ssc.gts6lwifi \
     sensors.ssc.gts6lwifi.hals.conf
 
