@@ -95,3 +95,6 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-26 `7cdc112` **sepolicy: Let the video codecs' service look up EGL's driver**
   The conversion works without: persist.graphics.egl only says so when another
   driver than ro.hardware.egl's is chosen.
+
+- 2026-12-26 `5ec3e90` **sepolicy: Quieten all of the video codecs' lookup of a missing property**
+  One message each per start.

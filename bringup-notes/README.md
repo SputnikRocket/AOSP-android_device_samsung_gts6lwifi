@@ -9,8 +9,8 @@ each. Commits that only edit the documentation are left out.
 | --- | --- |
 | [Display](display.md) | 45 |
 | [Touchscreen](touchscreen.md) | 3 |
-| [GPU](gpu.md) | 14 |
-| [Video codecs](video-codecs.md) | 21 |
+| [GPU](gpu.md) | 15 |
+| [Video codecs](video-codecs.md) | 22 |
 | [Cameras](cameras.md) | 5 |
 | [Audio](audio.md) | 60 |
 | [USB-C and DisplayPort](usb-c-and-displayport.md) | 13 |
