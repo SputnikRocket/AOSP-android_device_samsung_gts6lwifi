@@ -1,0 +1,12 @@
+# qsee-supplicant serves the secure world's trusted applications their files
+# (/data/vendor/qsee). AOSP's policy has the TEE's device and the files.
+
+# The kernel only opens /dev/teepriv* to it with this
+allow tee self:global_capability_class_set sys_admin;
+
+allow tee vendor_data_file:dir search;
+
+# Its output, to the kernel log (stdio_to_kmsg)
+userdebug_or_eng(`
+  allow tee kmsg_debug_device:chr_file { getattr ioctl write };
+')

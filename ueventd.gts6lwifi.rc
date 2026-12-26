@@ -29,6 +29,9 @@ subsystem usbmisc
 /dev/video*               0660   system     camera
 /dev/fastrpc-*            0660   system     system
 
+# The secure world's trusted applications (qsee-supplicant)
+/dev/tee*                 0600   system     system
+
 # The panel's backlight. drm_hwcomposer (user system) sets the brightness
 # Android asks for, and turns the backlight off and on with the screen.
 /sys/class/backlight/*    brightness    0664   system   system

@@ -393,6 +393,15 @@ PRODUCT_PACKAGES_DEBUG += \
     qrtr-lookup
 
 #
+# The secure world's trusted applications: the daemon that serves them their
+# files, and a loader to test them with (qsee-supplicant/README.md). Nothing
+# in Android uses them yet, so only for debugging.
+#
+PRODUCT_PACKAGES_DEBUG += \
+    gts6lwifi_qsee-supplicant \
+    gts6lwifi_qsee-app-loader
+
+#
 # Wireless: the WCN3998 (Wi-Fi 5 and Bluetooth 5). Its WLAN firmware runs on
 # the modem DSP. Samsung's firmware for both (the modem's, from the modem
 # partition; the WLAN firmware, signed for this device, the WLAN board data
