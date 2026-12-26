@@ -586,12 +586,15 @@ system image can take the place of `system`:
   (display density, graphics, Wi-Fi interfaces, Bluetooth profiles) in
   `vendor/build.prop`.
 
-One part is on `system_ext`: the tablet's settings app
+Two parts are on `system_ext`. One is the tablet's settings app
 ([`settings`](settings)), for Settings' Sunlight boost, Surround sound,
 Protect battery and desktop mode switches, which sets system properties and
 calls the health HAL,
 in an SELinux domain of its own. Its pages are made of SettingsLib's parts, in
 Material 3 Expressive as Settings' own. Under a GSI it is absent, and all of them stay off.
+The other is a plugin for Android's display service
+([`display/plugin`](display/plugin)), which keeps the interface from getting
+darker under HDR with the sunlight boost on: not needed where that stays off.
 
 A GSI has not run on the tablet yet. It has to be Android 17 or newer: the
 vendor's SELinux policy is Android 17's (202604), and init stops on a system

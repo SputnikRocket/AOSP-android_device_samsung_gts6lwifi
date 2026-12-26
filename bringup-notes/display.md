@@ -24,15 +24,21 @@ both. What this costs, or leaves open:
 - The GPU draws the screen while HDR is on it, and also when wide-gamut and
   sRGB content are on it together.
 - The panel switches its colour mode with a command of its own, not with a
-  frame: the colours can be off for a frame then.
+  frame: saturated colours can be off for a frame then, whites and greys not.
 - HDR10+ plays as HDR10, without its dynamic metadata.
 - With the sunlight boost on, and the brightness at its maximum, the interface
-  gets darker (from 500 to 360 nits) while HDR is on the screen: the panel's
-  driver does the boost, and Android doesn't know of it.
+  is at the panel's 500 nits already, and HDR gets no brighter than it. The
+  panel's driver does the boost, and Android, not knowing of it, would dim the
+  interface to 360 nits while HDR is on the screen; a plugin for Android's
+  display service ([`display/plugin`](../display/plugin)) has it leave the
+  brightness as it is. Not while an app sets the brightness of its window
+  itself: the interface still gets darker then.
 
 To test: `dumpsys SurfaceFlinger` lists the HDR types and colour modes, and
 `/sys/bus/mipi-dsi/devices/ae94000.dsi.0/screen_mode` reads `auto` while HDR or
 wide-gamut content is on the screen, `srgb` otherwise (with Natural or Boosted).
+`dumpsys display` lists the plugin, with `mHdrBoostOff=true` at full brightness
+with the sunlight boost on.
 
 The tablet draws up to 60 frames per second, Android's default, also in Battery
 Saver, where Android's limit is 60, too. When it is critically hot, from 45
@@ -273,3 +279,6 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-26 `728f14c` **display: Show HDR content brighter than SDR**
   Up to four times, and at most 500 nits; not in Battery Saver, or when warm.
+
+- 2026-12-26 `a999746` **display: Keep the interface's brightness under HDR with the sunlight boost**
+  Android dimmed it from 500 to 360 nits, as it doesn't know of the boost.
