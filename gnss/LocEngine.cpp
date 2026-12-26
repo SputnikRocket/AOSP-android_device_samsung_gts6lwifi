@@ -102,6 +102,14 @@ void LocEngine::SetMeasurements(std::optional<MeasurementConfig> config) {
     });
 }
 
+void LocEngine::SetBlocklist(const SatelliteBlocklist& blocklist) {
+    client_.Post([this, blocklist] {
+        if (blocklist == blocklist_) return;
+        blocklist_ = blocklist;
+        if (client_.connected()) client_.Request(kLocSetBlocklist, EncodeSetBlocklist(blocklist_));
+    });
+}
+
 void LocEngine::SetBatching(std::optional<BatchingConfig> config) {
     client_.Post([this, config] {
         batching_.SetWanted(config);
@@ -188,6 +196,8 @@ void LocEngine::OnConnected() {
     Update();
     client_.Request(kLocSetNmeaTypes, EncodeSetNmeaTypes());
     client_.Request(kLocSetMeasurementSystems, EncodeSetMeasurementSystems());
+    // Even if it's empty: the engine may have kept one
+    client_.Request(kLocSetBlocklist, EncodeSetBlocklist(blocklist_));
     batching_.OnConnected();
     geofences_.OnConnected();
 }

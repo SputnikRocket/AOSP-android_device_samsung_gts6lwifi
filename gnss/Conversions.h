@@ -37,6 +37,8 @@ aidl::android::hardware::gnss::ElapsedRealtime ToElapsedRealtime(int64_t elapsed
 
 aidl::android::hardware::gnss::GnssConstellationType ToConstellation(SatelliteSystem system);
 
+SatelliteSystem ToSystem(aidl::android::hardware::gnss::GnssConstellationType constellation);
+
 aidl::android::hardware::gnss::GnssSignalType ToSignalType(Signal signal, int glonass_channel = 0);
 
 // now_ms: the time, if the report has none

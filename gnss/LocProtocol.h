@@ -77,6 +77,7 @@ enum LocMessage : uint16_t {
     kLocMeasurementReport = 0x0086,
     kLocSetMeasurementSystems = 0x0088,
     kLocInjectXtra = 0x00a7,
+    kLocSetBlocklist = 0x00b6,
 };
 
 // What the service sends without being asked, to those who registered for it
@@ -287,6 +288,23 @@ struct BatchingConfig {
     bool operator==(const BatchingConfig&) const = default;
 };
 
+// Satellites that the engine does without, as the service has them: a mask for
+// each system. There's none for GPS, whose satellites it always takes.
+struct SatelliteBlocklist {
+    uint64_t glonass = 0;
+    uint64_t beidou = 0;
+    uint64_t qzss = 0;
+    uint64_t galileo = 0;
+    uint64_t sbas = 0;
+    uint64_t navic = 0;
+
+    // ID 0 is for all of the system's. False if the engine can't do without
+    // it.
+    bool Add(const Satellite& satellite);
+
+    bool operator==(const SatelliteBlocklist&) const = default;
+};
+
 struct OrbitLimits {
     uint32_t max_file_size = 0;
     uint32_t max_part_size = 0;
@@ -329,6 +347,8 @@ std::vector<uint8_t> EncodeSetEngineLock(LocLock lock);
 std::vector<uint8_t> EncodeSetNmeaTypes();
 std::vector<uint8_t> EncodeSetStandaloneMode();
 std::vector<uint8_t> EncodeSetMeasurementSystems();
+// In place of the one before
+std::vector<uint8_t> EncodeSetBlocklist(const SatelliteBlocklist& blocklist);
 // Both kLocInjectOrbits' and kLocInjectXtra's. Parts count from 1.
 std::vector<uint8_t> EncodeInjectOrbitsPart(LocMessage message, uint32_t total_size, uint16_t parts,
                                             uint16_t part, std::span<const uint8_t> data);

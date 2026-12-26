@@ -23,7 +23,6 @@
 #include <aidl/android/hardware/gnss/BnAGnss.h>
 #include <aidl/android/hardware/gnss/BnAGnssRil.h>
 #include <aidl/android/hardware/gnss/BnGnssAntennaInfo.h>
-#include <aidl/android/hardware/gnss/BnGnssConfiguration.h>
 #include <aidl/android/hardware/gnss/BnGnssPowerIndication.h>
 #include <aidl/android/hardware/gnss/IGnss.h>
 #include <aidl/android/hardware/gnss/visibility_control/BnGnssVisibilityControl.h>
@@ -80,21 +79,6 @@ class GnssAntennaInfo : public aidl_gnss::BnGnssAntennaInfo {
         return ndk::ScopedAStatus::ok();
     }
     ndk::ScopedAStatus close() override { return ndk::ScopedAStatus::ok(); }
-};
-
-class GnssConfiguration : public aidl_gnss::BnGnssConfiguration {
-  public:
-    ndk::ScopedAStatus setSuplVersion(int32_t) override { return ndk::ScopedAStatus::ok(); }
-    ndk::ScopedAStatus setSuplMode(int32_t) override { return ndk::ScopedAStatus::ok(); }
-    ndk::ScopedAStatus setLppProfile(int32_t) override { return ndk::ScopedAStatus::ok(); }
-    ndk::ScopedAStatus setGlonassPositioningProtocol(int32_t) override {
-        return ndk::ScopedAStatus::ok();
-    }
-    ndk::ScopedAStatus setEmergencySuplPdn(bool) override { return ndk::ScopedAStatus::ok(); }
-    ndk::ScopedAStatus setEsExtensionSec(int32_t) override { return ndk::ScopedAStatus::ok(); }
-    ndk::ScopedAStatus setBlocklist(const std::vector<aidl_gnss::BlocklistedSource>&) override {
-        return ndk::ScopedAStatus::ok();
-    }
 };
 
 class GnssPowerIndication : public aidl_gnss::BnGnssPowerIndication {

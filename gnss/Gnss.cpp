@@ -58,7 +58,8 @@ ScopedAStatus Gnss::setCallback(const std::shared_ptr<IGnssCallback>& callback) 
 
     callback->gnssSetCapabilitiesCb(
             IGnssCallback::CAPABILITY_SCHEDULING | IGnssCallback::CAPABILITY_SINGLE_SHOT |
-            IGnssCallback::CAPABILITY_GEOFENCING | IGnssCallback::CAPABILITY_MEASUREMENTS);
+            IGnssCallback::CAPABILITY_GEOFENCING | IGnssCallback::CAPABILITY_MEASUREMENTS |
+            IGnssCallback::CAPABILITY_SATELLITE_BLOCKLIST);
     callback->gnssSetSystemInfoCb({.yearOfHw = 2019, .name = "Qualcomm SM8150 modem"});
     // Only what the engine surely takes. It reports other signals too, if this
     // model's receiver has them.
@@ -154,7 +155,7 @@ ScopedAStatus Gnss::getExtensionPsds(std::shared_ptr<aidl_gnss::IGnssPsds>* _aid
 
 ScopedAStatus Gnss::getExtensionGnssConfiguration(
         std::shared_ptr<aidl_gnss::IGnssConfiguration>* _aidl_return) {
-    *_aidl_return = ndk::SharedRefBase::make<GnssConfiguration>();
+    *_aidl_return = ndk::SharedRefBase::make<GnssConfiguration>(&engine_);
     return ScopedAStatus::ok();
 }
 

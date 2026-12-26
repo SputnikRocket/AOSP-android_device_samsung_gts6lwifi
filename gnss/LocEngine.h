@@ -84,6 +84,9 @@ class LocEngine {
     // Nothing for no measurements
     void SetMeasurements(std::optional<MeasurementConfig> config);
 
+    // In place of the one before
+    void SetBlocklist(const SatelliteBlocklist& blocklist);
+
     // The modem gathers positions by itself, beside any session. Nothing to
     // stop.
     void SetBatching(std::optional<BatchingConfig> config);
@@ -139,6 +142,7 @@ class LocEngine {
     bool satellites_wanted_ = false;
     bool nmea_wanted_ = false;
     std::optional<MeasurementConfig> measurement_config_;
+    SatelliteBlocklist blocklist_;
 
     // What the modem was last told
     std::optional<SessionConfig> session_;

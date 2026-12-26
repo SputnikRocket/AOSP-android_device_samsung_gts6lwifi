@@ -47,6 +47,7 @@ cc_binary {
         "Conversions.cpp",
         "Gnss.cpp",
         "GnssBatching.cpp",
+        "GnssConfiguration.cpp",
         "GnssDebug.cpp",
         "GnssGeofence.cpp",
         "GnssMeasurementInterface.cpp",

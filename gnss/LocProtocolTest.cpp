@@ -385,6 +385,32 @@ TEST(LocProtocolTest, EncodesSessions) {
     EXPECT_EQ(QmiFields(single).Get<uint32_t>(0x11), 3u);
 }
 
+TEST(LocProtocolTest, EncodesTheBlocklist) {
+    SatelliteBlocklist blocklist;
+    EXPECT_TRUE(blocklist.Add({SatelliteSystem::kGlonass, 1}));
+    EXPECT_TRUE(blocklist.Add({SatelliteSystem::kBeidou, 63}));
+    EXPECT_TRUE(blocklist.Add({SatelliteSystem::kQzss, 194}));
+    EXPECT_TRUE(blocklist.Add({SatelliteSystem::kGalileo, 5}));
+    EXPECT_TRUE(blocklist.Add({SatelliteSystem::kGalileo, 6}));
+    EXPECT_TRUE(blocklist.Add({SatelliteSystem::kSbas, 0}));
+    EXPECT_FALSE(blocklist.Add({SatelliteSystem::kGps, 5}));
+    EXPECT_FALSE(blocklist.Add({SatelliteSystem::kGlonass, 101}));  // a channel
+    EXPECT_FALSE(blocklist.Add({SatelliteSystem::kBeidou, -1}));
+    EXPECT_FALSE(blocklist.Add({SatelliteSystem::kNavic, 1 << 20}));
+
+    const Bytes data = EncodeSetBlocklist(blocklist);
+    const QmiFields fields(data);
+    EXPECT_EQ(fields.Get<uint64_t>(0x10), 1u);
+    EXPECT_EQ(fields.Get<uint64_t>(0x11), ~uint64_t{1});
+    EXPECT_EQ(fields.Get<uint64_t>(0x12), uint64_t{1} << 62);
+    EXPECT_EQ(fields.Get<uint64_t>(0x14), 0x2u);
+    EXPECT_EQ(fields.Get<uint64_t>(0x16), 0x30u);
+    EXPECT_EQ(fields.Get<uint64_t>(0x18), ~uint64_t{0});
+    EXPECT_EQ(fields.Get<uint64_t>(0x19), 0u);
+    EXPECT_EQ(fields.Get<uint64_t>(0x1a), 0u);
+    EXPECT_EQ(fields.Get<uint64_t>(0x1b), ~uint64_t{0});
+}
+
 TEST(LocProtocolTest, EncodesGeofences) {
     const Bytes add = EncodeAddGeofence(
             {.latitude = 51.5, .longitude = -0.125, .radius_m = 100, .responsiveness_s = 5});

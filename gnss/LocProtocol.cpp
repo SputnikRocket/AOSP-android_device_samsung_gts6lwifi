@@ -443,6 +443,45 @@ const char* ToString(LocStatus status) {
     return "unknown status";
 }
 
+bool SatelliteBlocklist::Add(const Satellite& satellite) {
+    uint64_t* mask = nullptr;
+    int first_id = 1;
+    switch (satellite.system) {
+        case SatelliteSystem::kGlonass:
+            mask = &glonass;
+            break;
+        case SatelliteSystem::kCompass:
+        case SatelliteSystem::kBeidou:
+            mask = &beidou;
+            break;
+        case SatelliteSystem::kQzss:
+            mask = &qzss;
+            first_id = 193;
+            break;
+        case SatelliteSystem::kGalileo:
+            mask = &galileo;
+            break;
+        case SatelliteSystem::kSbas:
+            mask = &sbas;
+            first_id = 120;
+            break;
+        case SatelliteSystem::kNavic:
+            mask = &navic;
+            break;
+        case SatelliteSystem::kGps:
+        case SatelliteSystem::kUnknown:
+            return false;
+    }
+    if (satellite.id == 0) {
+        *mask = ~uint64_t{0};
+        return true;
+    }
+    const std::optional<Satellite> known = ToSatellite(satellite.system, satellite.id);
+    if (!known) return false;
+    *mask |= uint64_t{1} << (known->id - first_id);
+    return true;
+}
+
 std::optional<uint16_t> DecodeResponseError(const QmiFields& fields) {
     constexpr uint16_t kMalformedMessage = 1;
     uint16_t result, error;
@@ -729,6 +768,18 @@ std::vector<uint8_t> EncodeSetMeasurementSystems() {
     const uint64_t systems = kMeasureGps | kMeasureGlonass | kMeasureBeidou | kMeasureGalileo |
                              kMeasureQzss | kMeasureNavic;
     return QmiFieldsWriter().Put(0x10, systems).data();
+}
+
+std::vector<uint8_t> EncodeSetBlocklist(const SatelliteBlocklist& blocklist) {
+    QmiFieldsWriter fields;
+    uint8_t type = 0x10;
+    for (const uint64_t mask : {blocklist.glonass, blocklist.beidou, blocklist.qzss,
+                                blocklist.galileo, blocklist.sbas, blocklist.navic}) {
+        // Those to add to the engine's list, and those to take off it
+        fields.Put(type, mask).Put(type + 1, ~mask);
+        type += 2;
+    }
+    return fields.data();
 }
 
 std::vector<uint8_t> EncodeInjectOrbitsPart(LocMessage message, uint32_t total_size, uint16_t parts,

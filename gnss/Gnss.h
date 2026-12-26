@@ -24,6 +24,7 @@
 
 #include "CallbackHolder.h"
 #include "GnssBatching.h"
+#include "GnssConfiguration.h"
 #include "GnssDebug.h"
 #include "GnssGeofence.h"
 #include "GnssMeasurementInterface.h"

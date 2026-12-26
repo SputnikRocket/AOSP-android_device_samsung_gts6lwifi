@@ -131,6 +131,28 @@ GnssConstellationType ToConstellation(SatelliteSystem system) {
     return GnssConstellationType::UNKNOWN;
 }
 
+SatelliteSystem ToSystem(GnssConstellationType constellation) {
+    switch (constellation) {
+        case GnssConstellationType::GPS:
+            return SatelliteSystem::kGps;
+        case GnssConstellationType::SBAS:
+            return SatelliteSystem::kSbas;
+        case GnssConstellationType::GLONASS:
+            return SatelliteSystem::kGlonass;
+        case GnssConstellationType::QZSS:
+            return SatelliteSystem::kQzss;
+        case GnssConstellationType::BEIDOU:
+            return SatelliteSystem::kBeidou;
+        case GnssConstellationType::GALILEO:
+            return SatelliteSystem::kGalileo;
+        case GnssConstellationType::IRNSS:
+            return SatelliteSystem::kNavic;
+        case GnssConstellationType::UNKNOWN:
+            break;
+    }
+    return SatelliteSystem::kUnknown;
+}
+
 GnssSignalType ToSignalType(Signal signal, int glonass_channel) {
     using Type = GnssSignalType;
     const auto type = [](SatelliteSystem system, double frequency_hz, const char* code) {
