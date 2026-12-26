@@ -10,3 +10,5 @@ vendor.wlan.firmware.version	u:object_r:vendor_gts6lwifi_wlan_version_prop:s0
 vendor.wlan.driver.version	u:object_r:vendor_gts6lwifi_wlan_version_prop:s0
 # Whether the audio HAL applies the speakers' tuning (on unless false)
 vendor.audio.speaker_tuning	u:object_r:vendor_gts6lwifi_audio_prop:s0
+# The mains' frequency, 50 or 60 Hz, which the camera HAL avoids flicker for
+persist.vendor.gts6lwifi.mains_hz	u:object_r:vendor_gts6lwifi_camera_prop:s0 exact int

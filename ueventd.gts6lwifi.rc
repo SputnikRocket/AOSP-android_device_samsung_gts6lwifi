@@ -27,6 +27,10 @@ subsystem usbmisc
 
 # The video codec's decoder and encoder (Venus), for the Codec2 service
 /dev/video*               0660   system     camera
+# The camera subsystem, for the camera HAL, with its /dev/video* above: its
+# pipeline, and the sensors and the lens
+/dev/media*               0660   system     camera
+/dev/v4l-subdev*          0660   system     camera
 /dev/fastrpc-*            0660   system     system
 
 # The panel's backlight. drm_hwcomposer (user system) sets the brightness

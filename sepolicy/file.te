@@ -69,5 +69,9 @@ type sysfs_gts6lwifi_charger_control, sysfs_type, fs_type;
 # user's settings (init.gts6lwifi.rc)
 type sysfs_gts6lwifi_panel_control, sysfs_type, fs_type;
 
+# The camera subsystem, and its I2C buses with the sensors and the lens, which
+# the camera HAL looks up (camera/hal)
+type sysfs_gts6lwifi_camera, sysfs_type, fs_type;
+
 # The grip sensors, which the sensors HAL reads and sets (sensors/grip)
 type sysfs_gts6lwifi_grip, sysfs_type, fs_type;
