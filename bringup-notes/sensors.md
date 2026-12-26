@@ -3,7 +3,9 @@
 hexagonrpcd serves the SLPI its registry and files from the persist partition,
 and a sensors sub-HAL talks to Qualcomm's sensor core over QMI: accelerometer,
 gyroscope, magnetometer and light, restarting with the SLPI, with batching,
-flushes, direct channels, and lift to wake from Samsung's pickup gesture.
+flushes, direct channels, and lift to wake from Samsung's pickup gesture. A
+second sub-HAL has the two grip sensors, from the kernel's IIO driver, to be
+tested.
 
 See also: the kernel tree's bringup-notes/sensors.md, for the other tree's side, where it has one.
 
@@ -165,3 +167,11 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-25 `d38f028` **boot: Leave out what Android 17 has as its default**
   With the launch level at 37, more is Android's default, and nothing here has
   to ask for it: device features, properties, and build variables.
+
+- 2026-12-26 `7afeadc` **sensors: Add a sub-HAL for the grip sensors**
+  The kernel drives the tablet's two grip sensors, as IIO devices. Each
+  becomes a vendor sensor (com.abov.sensor.grip and com.abov.sensor.grip_wifi)
+  that reports, on a change, 1 or 0 for each of its two electrodes: something
+  is close, or not. When the cover closes, the sub-HAL has them calibrate
+  themselves, as stock's driver does. To check them on the tablet: "dumpsys
+  sensorservice" lists both.

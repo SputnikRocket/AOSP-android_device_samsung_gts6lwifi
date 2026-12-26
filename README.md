@@ -30,7 +30,7 @@ and the kernel tree has its own.
 | Microphones (CS48L33) | Work: the main microphone for mono, both for stereo, with stock's routing, filter and gains | [audio](bringup-notes/audio.md) |
 | Video codecs (Venus) | The hardware decoders (H.264, HEVC, VP8, VP9) and encoders (H.264, VP8), through v4l2_codec2, with stock's limits, ahead of the software ones; the GPU converts screen recordings' RGB for the encoders ([`Encoder.h`](media/Encoder.h)), or the CPU if it can't. H.264, HEVC, VP8 and VP9 play, with seeking, HEVC at up to 2160p60, and screen recording works. The encoder's firmware lists no RGB input. At the full size, the GPU takes 3.3 ms for a picture, and a recording has 59 to 60 frames per second, with the codecs' service at 63 % of a core instead of 97 % with the CPU's conversion; in desktop mode, where the GPU composes the windows as well, 52 to 53 (`gts6lwifi_gpu_converter_test` checks the result, and says how long it takes). The first video after a restart may stay black in Gallery until it is opened again | [video codecs](bringup-notes/video-codecs.md) |
 | Cameras | Not yet: stock's ISP tuning is decoded for libcamera's software ISP; no camera HAL yet | [cameras](bringup-notes/cameras.md) |
-| Sensors | Accelerometer, gyroscope, magnetometer, light, and the sensor core's virtual sensors, through this device's sensors sub-HAL and hexagonrpcd, with batching in the sensor core, direct channels for apps, and the lift gesture as Android's Lift to wake (off until turned on in Settings) | [sensors](bringup-notes/sensors.md) |
+| Sensors | Accelerometer, gyroscope, magnetometer, light, and the sensor core's virtual sensors, through this device's sensors sub-HAL and hexagonrpcd, with batching in the sensor core, direct channels for apps, and the lift gesture as Android's Lift to wake (off until turned on in Settings). The two grip sensors, as vendor sensors, through a sub-HAL of their own (to be tested) | [sensors](bringup-notes/sensors.md) |
 | Battery | Level, temperature, health (the measured capacity's share of the design's), charge left and charge cycles, through AOSP's health HAL with a cycle counter; stock's charge currents, temperature limits and ageing compensation (a lower full voltage as the cycles add up). Fast charging as stock: Samsung AFC and Quick Charge 2.0 at 9 V, and a USB Type-C or Power Delivery charger's current, up to 15 W, less when the tablet or the charger is hot. Settings, Battery, Protect battery charges to 85%, as stock's battery protection | [battery and charging](bringup-notes/battery-and-charging.md) |
 | Suspend, Doze | Works: the tablet suspends with the screen off, and wakes on the power key, a double tap, or the charger's checks. Doze holds apps' background work to maintenance windows, as on stock | [power and thermal](bringup-notes/power-and-thermal.md) |
 | Temperatures, performance | Google's Pixel thermal HAL and power HAL (libperfmgr), configured for this tablet: stock's touch, app launch, storage and game loading boosts, and sustained performance mode. | [power and thermal](bringup-notes/power-and-thermal.md) |
@@ -724,10 +724,10 @@ depended on, and the AIDL HALs that replace them here.
   the wrong time (AOSP's own, not patched here).
 * **Untested on the tablet** so far: fast charging, the charge limit, the
   ageing compensation, heat throttling of the charging, wake on WLAN,
-  sensor batching and direct channels, Lift to wake, the display's
-  speakers, music decoded by the ADSP for them, and USB headphones. The fast
-  audio output (touch sounds, notifications, games) was silent: fixed, to be
-  tested.
+  sensor batching and direct channels, Lift to wake, the grip sensors, the
+  display's speakers, music decoded by the ADSP for them, and USB
+  headphones. The fast audio output (touch sounds, notifications, games) was
+  silent: fixed, to be tested.
 * **Bluetooth** can't wake the tablet from suspend.
 * No cameras, S Pen, fingerprint sensor or GNSS yet.
 
