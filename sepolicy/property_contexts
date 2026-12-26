@@ -1,5 +1,7 @@
-# drm_hwcomposer's settings (vendor.hwc.drm.device), set by vendor init
+# drm_hwcomposer's settings (vendor.hwc.drm.device), set by vendor init, and
+# the panel's colours (ro.vendor.hwc.drm.panel_*), from the vendor build.prop
 vendor.hwc.			u:object_r:vendor_hwc_prop:s0
+ro.vendor.hwc.			u:object_r:vendor_hwc_prop:s0
 # minigbm's options for 10-bit formats, next to vendor.minigbm.debug
 vendor.minigbm.p010		u:object_r:vendor_minigbm_debug_prop:s0
 vendor.minigbm.p210		u:object_r:vendor_minigbm_debug_prop:s0
@@ -10,3 +12,5 @@ vendor.wlan.firmware.version	u:object_r:vendor_gts6lwifi_wlan_version_prop:s0
 vendor.wlan.driver.version	u:object_r:vendor_gts6lwifi_wlan_version_prop:s0
 # Whether the audio HAL applies the speakers' tuning (on unless false)
 vendor.audio.speaker_tuning	u:object_r:vendor_gts6lwifi_audio_prop:s0
+# The mains' frequency, 50 or 60 Hz, which the camera HAL avoids flicker for
+persist.vendor.gts6lwifi.mains_hz	u:object_r:vendor_gts6lwifi_camera_prop:s0 exact int

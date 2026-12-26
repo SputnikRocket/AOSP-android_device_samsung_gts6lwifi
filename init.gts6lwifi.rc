@@ -84,20 +84,6 @@ on property:sys.boot_completed=1
     setprop vendor.powerhal.init 1
     trigger sys-boot-completed-set
 
-# The user's colour mode, as the framework hands it to SurfaceFlinger
-# (Natural and Boosted: managed, 0; Saturated: unmanaged, 1; Adaptive:
-# enhanced, 2), as the panel's: the stock calibration's sRGB, or the
-# panel's native wide gamut (Samsung's Vivid). Boosted's extra saturation
-# is SurfaceFlinger's colour matrix.
-on property:persist.sys.sf.native_mode=0
-    write /sys/bus/mipi-dsi/devices/ae94000.dsi.0/screen_mode srgb
-
-on property:persist.sys.sf.native_mode=1
-    write /sys/bus/mipi-dsi/devices/ae94000.dsi.0/screen_mode auto
-
-on property:persist.sys.sf.native_mode=2
-    write /sys/bus/mipi-dsi/devices/ae94000.dsi.0/screen_mode auto
-
 # The sunlight boost, from the tablet's settings (settings/)
 on property:persist.sys.gts6lwifi.sunlight_boost=*
     write /sys/bus/mipi-dsi/devices/ae94000.dsi.0/sunlight_boost ${persist.sys.gts6lwifi.sunlight_boost}

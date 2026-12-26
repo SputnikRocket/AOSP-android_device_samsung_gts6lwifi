@@ -7,8 +7,9 @@ genfscon sysfs   /devices/platform/soc@0/4080000.remoteproc/wakeup		u:object_r:s
 genfscon sysfs   /devices/platform/9e400000.memory/rmtfs			u:object_r:sysfs_rmtfs:s0
 # The panel's backlight, which drm_hwcomposer sets
 genfscon sysfs   /devices/platform/soc@0/ae00000.display-subsystem/ae94000.dsi/ae94000.dsi.0/backlight	u:object_r:sysfs_gts6lwifi_backlight:s0
-# The panel's colour mode and sunlight boost, which init sets
-genfscon sysfs   /devices/platform/soc@0/ae00000.display-subsystem/ae94000.dsi/ae94000.dsi.0/screen_mode	u:object_r:sysfs_gts6lwifi_panel_control:s0
+# The panel's colour mode, which drm_hwcomposer sets, and its sunlight boost,
+# which init does
+genfscon sysfs   /devices/platform/soc@0/ae00000.display-subsystem/ae94000.dsi/ae94000.dsi.0/screen_mode	u:object_r:sysfs_gts6lwifi_panel_color_mode:s0
 genfscon sysfs   /devices/platform/soc@0/ae00000.display-subsystem/ae94000.dsi/ae94000.dsi.0/sunlight_boost	u:object_r:sysfs_gts6lwifi_panel_control:s0
 # The power supplies, which the health HAL reads: the fuel gauge (I2C11),
 # and the USB port (the MUIC, I2C4)
@@ -69,3 +70,8 @@ genfscon proc    /sys/kernel/printk						u:object_r:proc_gts6lwifi_printk:s0
 # The grip sensors, on their two I2C buses (i2c-grip and i2c-grip-wifi), which
 # the sensors HAL reads and sets
 genfscon sysfs   /devices/platform/i2c-grip						u:object_r:sysfs_gts6lwifi_grip:s0
+# The camera subsystem, and its I2C buses with the sensors and the lens, where
+# the camera HAL finds their devices' names
+genfscon sysfs   /devices/platform/soc@0/acb3000.isp					u:object_r:sysfs_gts6lwifi_camera:s0
+genfscon sysfs   /devices/platform/soc@0/ac4a000.cci					u:object_r:sysfs_gts6lwifi_camera:s0
+genfscon sysfs   /devices/platform/soc@0/ac4b000.cci					u:object_r:sysfs_gts6lwifi_camera:s0

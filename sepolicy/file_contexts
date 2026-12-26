@@ -52,5 +52,11 @@
 # of theirs
 /vendor/lib(64)?/libaconfig_storage_read_api_cc\.so			u:object_r:same_process_hal_file:s0
 
+# The camera HAL (camera/hal), and the camera subsystem's devices next to
+# /dev/video*
+/vendor/bin/hw/android\.hardware\.camera\.provider-service\.gts6lwifi	u:object_r:hal_camera_default_exec:s0
+/dev/media[0-9]*							u:object_r:video_device:s0
+/dev/v4l-subdev[0-9]*							u:object_r:video_device:s0
+
 # The hardware video codecs' Codec2 service (media/), as AOSP's
 /vendor/bin/hw/android\.hardware\.media\.c2-service\.gts6lwifi		u:object_r:mediacodec_exec:s0

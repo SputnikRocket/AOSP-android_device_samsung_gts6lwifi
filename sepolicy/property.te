@@ -9,3 +9,6 @@ vendor_internal_prop(vendor_gts6lwifi_wlan_version_prop)
 
 # The audio HAL's switch for the speakers' tuning (vendor.audio.speaker_tuning)
 vendor_internal_prop(vendor_gts6lwifi_audio_prop)
+
+# The camera HAL's setting for the mains' frequency
+vendor_internal_prop(vendor_gts6lwifi_camera_prop)

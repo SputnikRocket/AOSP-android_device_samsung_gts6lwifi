@@ -1,0 +1,11 @@
+# The camera group for the camera subsystem's devices (ueventd.gts6lwifi.rc)
+service vendor.camera-provider-gts6lwifi /vendor/bin/hw/android.hardware.camera.provider-service.gts6lwifi
+    interface aidl android.hardware.camera.provider.ICameraProvider/internal/0
+    class hal
+    user cameraserver
+    group camera
+    ioprio rt 4
+    # libcamera's warnings and errors, to logcat
+    setenv LIBCAMERA_LOG_FILE syslog
+    setenv LIBCAMERA_LOG_LEVELS *:WARN
+    task_profiles CameraServiceCapacity MaxPerformance

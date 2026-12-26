@@ -80,7 +80,8 @@ flash).
   steeper than a power law in the shadows; the software ISP has a gamma
   exponent only (2.2 by default, a control), and no table in its tuning.
 * **Noise reduction, sharpening, local tone mapping** (`abf34`, `anr10`,
-  `tf10`, `asf30`, `ltm13`, ...): the software ISP has none of them.
+  `tf10`, `asf30`, `ltm13`, ...): the software ISP has none of them. The
+  camera HAL has its own noise reduction and sharpening ([`hal`](hal)).
 * **Exposure** (`Metering`): the software ISP's AGC has its own targets.
 * **Per-module calibration**: stock scales the lens shading with each
   module's factory calibration from its EEPROM; not read yet. Nor is the

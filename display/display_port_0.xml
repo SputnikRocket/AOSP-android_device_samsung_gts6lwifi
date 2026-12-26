@@ -346,7 +346,39 @@
             <timeMinSecs>60</timeMinSecs>
         </timing>
         <allowInLowPowerMode>false</allowInLowPowerMode>
+        <!-- The HDR brightness, see below, as a ratio to the SDR brightness -->
+        <sdrHdrRatioMap>
+            <point><sdrNits>2</sdrNits><hdrRatio>4.0</hdrRatio></point>
+            <point><sdrNits>125</sdrNits><hdrRatio>4.0</hdrRatio></point>
+            <point><sdrNits>162</sdrNits><hdrRatio>3.086</hdrRatio></point>
+            <point><sdrNits>200</sdrNits><hdrRatio>2.5</hdrRatio></point>
+            <point><sdrNits>270</sdrNits><hdrRatio>1.852</hdrRatio></point>
+            <point><sdrNits>360</sdrNits><hdrRatio>1.389</hdrRatio></point>
+            <point><sdrNits>500</sdrNits><hdrRatio>1.0</hdrRatio></point>
+        </sdrHdrRatioMap>
     </highBrightnessMode>
+    <!--
+         HDR content: up to four times as bright as the rest of the screen,
+         which keeps the brightness that is set, and at most the panel's 500
+         nits. HDR on less than half of the screen stays below the high
+         brightness mode (360 nits), and on less than a fifth gets no more
+         than SDR. Not in Battery Saver, nor from the moderate thermal status
+         on, whose limits above it would exceed. The limit by ambient light
+         isn't used (stock has none), but Android wants one.
+    -->
+    <hdrBrightnessConfig>
+        <brightnessMap>
+            <point><first>100000</first><second>1.0</second></point>
+        </brightnessMap>
+        <brightnessIncreaseDebounceMillis>1000</brightnessIncreaseDebounceMillis>
+        <brightnessDecreaseDebounceMillis>1000</brightnessDecreaseDebounceMillis>
+        <screenBrightnessRampIncrease>0.5</screenBrightnessRampIncrease>
+        <screenBrightnessRampDecrease>0.5</screenBrightnessRampDecrease>
+        <minimumHdrPercentOfScreenForNbm>0.2</minimumHdrPercentOfScreenForNbm>
+        <minimumHdrPercentOfScreenForHbm>0.5</minimumHdrPercentOfScreenForHbm>
+        <allowInLowPowerMode>false</allowInLowPowerMode>
+        <allowInMaxThermalStatus>light</allowInMaxThermalStatus>
+    </hdrBrightnessConfig>
     <autoBrightness enabled="true">
         <luxToBrightnessMapping>
             <map>
