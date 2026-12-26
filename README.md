@@ -282,8 +282,10 @@ with the files from the new run.
 * hexagonrpcd serves the SLPI's sensor domain its files from boot, and is
   restarted whenever the SLPI restarts.
 * At boot, `set_bdaddr.sh` gives the Bluetooth controller, which has no
-  address of its own, a random static address derived from the serial
-  number: the same at every boot.
+  address of its own, the one Samsung's factory assigned to the tablet
+  (`bluetooth/bt_addr` on `efs`), as stock does. Without a usable one there,
+  it falls back to a random static address derived from the serial number,
+  which starts with `C0` and is the same at every boot.
 * **`on boot`** sets stock's swappiness, 130: unused apps' memory goes to
   zram sooner, rather than what would have to be read back from storage.
 * **Once boot completes**, the cpusets narrow (the Kryo 485's cores 0-3
