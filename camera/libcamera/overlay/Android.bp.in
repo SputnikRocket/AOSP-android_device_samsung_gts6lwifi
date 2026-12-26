@@ -5,7 +5,7 @@
 // says how to get the checkout.
 //
 // The flags and the source lists follow libcamera's meson files with
-//   -Dpipelines=simple -Dipas=simple -Dsoftisp-gpu=disabled -Dudev=disabled
+//   -Dpipelines=simple -Dipas=simple -Dsoftisp-gpu=enabled -Dudev=disabled
 //   -Dtracing=disabled -Dcam=enabled -Dandroid=disabled
 // in a namespace of its own: AOSP's external/libcamera (ChromeOS's) has
 // modules of the same names.
@@ -144,6 +144,21 @@ genrule {
     export_include_dirs: ["include"],
 }
 
+// The GPU software ISP's shaders, in the order of shaders/meson.build
+genrule {
+    name: "libcamera_shaders_h",
+    srcs: [
+        "src/libcamera/shaders/bayer_1x_packed.frag",
+        "src/libcamera/shaders/bayer_unpacked.frag",
+        "src/libcamera/shaders/bayer_unpacked.vert",
+        "src/libcamera/shaders/identity.vert",
+    ],
+    tools: ["libcamera_gen_shader_header"],
+    cmd: "$(location libcamera_gen_shader_header) -o $(out) $(in)",
+    out: ["src/libcamera/shaders/glsl_shaders.h"],
+    export_include_dirs: ["src/libcamera/shaders"],
+}
+
 // libcamera.h, as utils/codegen/gen-header.sh writes it
 genrule {
     name: "libcamera_libcamera_h",
@@ -266,6 +281,7 @@ cc_defaults {
         // config.h, as meson finds it for bionic
         "-DHAVE_BACKTRACE=1",
         "-DHAVE_CLOSE_RANGE=1",
+        "-DHAVE_DEBAYER_EGL=1",
         "-DHAVE_FILE_SEALS=1",
         "-DHAVE_LOCALE_T=1",
         "-DHAVE_MEMFD_CREATE=1",
@@ -348,6 +364,7 @@ cc_library_shared {
         "src/libcamera/device_enumerator.cpp",
         "src/libcamera/device_enumerator_sysfs.cpp",
         "src/libcamera/dma_buf_allocator.cpp",
+        "src/libcamera/egl.cpp",
         "src/libcamera/formats.cpp",
         "src/libcamera/global_configuration.cpp",
         "src/libcamera/ipa_controls.cpp",
@@ -388,14 +405,20 @@ cc_library_shared {
         "src/libcamera/sensor/camera_sensor_legacy.cpp",
         "src/libcamera/sensor/camera_sensor_properties.cpp",
         "src/libcamera/sensor/camera_sensor_raw.cpp",
-        // The software ISP, on the CPU
+        // The software ISP, on the GPU, or the CPU without EGL
         "src/libcamera/software_isp/benchmark.cpp",
         "src/libcamera/software_isp/debayer.cpp",
         "src/libcamera/software_isp/debayer_cpu.cpp",
+        "src/libcamera/software_isp/debayer_egl.cpp",
         "src/libcamera/software_isp/software_isp.cpp",
         "src/libcamera/software_isp/swstats_cpu.cpp",
     ],
-    shared_libs: ["libcamera-base"],
+    generated_headers: ["libcamera_shaders_h"],
+    shared_libs: [
+        "libEGL",
+        "libGLESv2",
+        "libcamera-base",
+    ],
     export_shared_lib_headers: ["libcamera-base"],
     static_libs: ["libyaml"],
 }

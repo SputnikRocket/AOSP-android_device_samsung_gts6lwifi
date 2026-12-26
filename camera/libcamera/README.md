@@ -23,7 +23,8 @@ files from here, in a Soong namespace of its own.
    It copies [`overlay`](overlay) into the checkout: the `Android.bp` files
    (`Android.bp.in` here, so that Soong doesn't read them in this tree), the
    device's sources, and the files Soong's packaging of libcamera's code
-   generators needs. Upstream's own files stay as they are.
+   generators needs. Then it applies the
+   [patches](../../patches/external/libcamera-upstream) to upstream's files.
 
 `device.mk` builds libcamera, the software ISP's IPA, the tuning, and
 `cam` (userdebug) only once the checkout has its `Android.bp`.
@@ -31,10 +32,11 @@ files from here, in a Soong namespace of its own.
 ## What the build has
 
 As meson would build it with `-Dpipelines=simple -Dipas=simple
--Dsoftisp-gpu=disabled -Dudev=disabled -Dtracing=disabled`:
+-Dsoftisp-gpu=enabled -Dudev=disabled -Dtracing=disabled`:
 
 * `libcamera-base`, `libcamera` (`/vendor/lib64`): the simple pipeline
-  handler, which takes `qcom-camss` with the software ISP on the CPU.
+  handler, which takes `qcom-camss` with the software ISP on the GPU
+  (OpenGL ES), or on the CPU if that has no EGL display.
 * `ipa_softisp` (`/vendor/lib64/libcamera`): the software ISP's IPA, with
   sensor helpers for the S5K3M5, S5K4HA and S5K5E9
   ([`overlay/gts6lwifi/camera_sensor_helpers.cpp`](overlay/gts6lwifi/camera_sensor_helpers.cpp)):
@@ -59,7 +61,17 @@ Device specifics:
   (no tracing) are filled in with `sed`.
 * **Logging**: libcamera logs to stderr, or to logcat with
   `LIBCAMERA_LOG_FILE=syslog` (bionic's `syslog()`).
-
+* **The raw frames' stride.** The capture hardware can't align it to what the
+  GPU needs, so libcamera would copy each frame, 16 MB for the largest.
+  [`35-debayer-egl-stride.patch`](../../patches/external/libcamera-upstream/35-debayer-egl-stride.patch)
+  has the shader find the image's bytes in a texture of another shape
+  instead, and [`30-shader-all-bits.patch`](../../patches/external/libcamera-upstream/30-shader-all-bits.patch)
+  has it use all 10 bits of the pixels, not 8.
+* **Exposure.** [`20-softisp-frame-duration.patch`](../../patches/external/libcamera-upstream/20-softisp-frame-duration.patch)
+  makes `FrameDurationLimits` work: frames can take longer in the dark.
+  [`25-agc-flicker.patch`](../../patches/external/libcamera-upstream/25-agc-flicker.patch)
+  adds `AeFlickerMode` and `AeFlickerPeriod`, against the flicker of lamps
+  on 50 and 60 Hz mains.
 * **Autofocus** for the rear camera, which the software ISP lacks:
   [`50-softisp-autofocus.patch`](../../patches/external/libcamera-upstream/50-softisp-autofocus.patch),
   which `setup.sh` applies. It measures the contrast in the middle of the
