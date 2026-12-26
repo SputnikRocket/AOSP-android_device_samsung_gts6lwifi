@@ -407,6 +407,7 @@ cc_library_static {
     local_include_dirs: ["src/ipa"],
     export_include_dirs: ["src/ipa"],
     srcs: [
+        "src/ipa/libipa/af_contrast.cpp",
         "src/ipa/libipa/agc.cpp",
         "src/ipa/libipa/agc_mean_luminance.cpp",
         "src/ipa/libipa/agc_msv.cpp",
@@ -452,6 +453,7 @@ cc_library_shared {
     srcs: [
         ":libcamera_gts6lwifi_sensor_helpers",
         "src/ipa/softisp/algorithms/adjust.cpp",
+        "src/ipa/softisp/algorithms/af.cpp",
         "src/ipa/softisp/algorithms/agc.cpp",
         "src/ipa/softisp/algorithms/awb.cpp",
         "src/ipa/softisp/algorithms/blc.cpp",

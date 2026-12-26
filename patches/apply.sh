@@ -21,6 +21,7 @@
 #   device/samsung/gts6lwifi/patches/apply.sh
 #
 # Patches that are there already are left alone, so it can run again.
+# libcamera's (external/libcamera-upstream) are camera/libcamera/setup.sh's.
 
 set -e
 
@@ -32,7 +33,8 @@ if [ ! -f "$top/build/envsetup.sh" ]; then
 	exit 1
 fi
 
-(cd "$patches" && find . -name '*.patch' | sort) | while read -r patch; do
+(cd "$patches" && find . -path ./external/libcamera-upstream -prune -o \
+	-name '*.patch' -print | sort) | while read -r patch; do
 	patch=${patch#./}
 	project=$(dirname "$patch")
 	if git -C "$top/$project" apply --reverse --check "$patches/$patch" 2>/dev/null; then
