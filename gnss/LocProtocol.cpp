@@ -139,7 +139,9 @@ constexpr int64_t kMsPerBit = 20;
 // Stock doesn't take the receiver's time if it's less certain than this
 constexpr float kMaxTimeUncertaintyMs = 15;
 
-constexpr uint8_t kGlonassChannelOffset = 7;
+// Channels -7 to 6 are 1 to 14. The published header has it as 7, against its
+// own range; stock takes off 8.
+constexpr uint8_t kGlonassChannelOffset = 8;
 constexpr int kGlonassUnknown = 255;
 
 // Stock says a position it injects is no more accurate than this
@@ -202,6 +204,11 @@ std::optional<Satellite> ToSatellite(SatelliteSystem system, int id) {
     return Satellite{system, id};
 }
 
+std::optional<int> ToGlonassChannel(uint8_t value) {
+    if (value < 1 || value > 14) return std::nullopt;
+    return value - kGlonassChannelOffset;
+}
+
 int64_t MsToNs(double ms) {
     return std::llround(ms * 1e6);
 }
@@ -227,9 +234,7 @@ std::optional<SignalMeasurement> ReadMeasurement(SatelliteSystem system, QmiRead
     if (cn0 == 0 || status & kStatusDontUse) return std::nullopt;
 
     SignalMeasurement m;
-    if (system == SatelliteSystem::kGlonass && glonass_channel <= 2 * kGlonassChannelOffset) {
-        m.glonass_channel = glonass_channel - kGlonassChannelOffset;
-    }
+    if (system == SatelliteSystem::kGlonass) m.glonass_channel = ToGlonassChannel(glonass_channel);
     if (std::optional<Satellite> satellite = ToSatellite(system, id)) {
         m.satellite = *satellite;
     } else if (id == kGlonassUnknown && m.glonass_channel) {

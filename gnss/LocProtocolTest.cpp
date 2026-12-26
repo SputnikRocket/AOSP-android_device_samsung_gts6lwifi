@@ -202,9 +202,10 @@ TEST(MeasurementAssemblerTest, PutsAnEpochTogether) {
     EXPECT_FALSE(assembler.Add(QmiFields(gps.data())));
 
     const auto glonass = MeasurementPart(2, 2, SatelliteSystem::kGlonass,
-                                         {{.id = 70, .glonass_channel = 3},
-                                          {.id = 255, .glonass_channel = 8},
-                                          {.id = 255, .glonass_channel = 200}});
+                                         {{.id = 70, .glonass_channel = 1},
+                                          {.id = 255, .glonass_channel = 14},
+                                          {.id = 255, .glonass_channel = 0},
+                                          {.id = 255, .glonass_channel = 15}});
     const auto report = assembler.Add(QmiFields(glonass.data()));
     ASSERT_TRUE(report);
 
@@ -228,8 +229,8 @@ TEST(MeasurementAssemblerTest, PutsAnEpochTogether) {
     EXPECT_EQ(m[2].satellite_time_ns, 250000);
     EXPECT_EQ(m[3].time_state, TimeState::kNone);
     EXPECT_EQ(m[4].satellite, (Satellite{SatelliteSystem::kGlonass, 6}));
-    EXPECT_EQ(m[4].glonass_channel, -4);
-    EXPECT_EQ(m[5].satellite, (Satellite{SatelliteSystem::kGlonass, 101}));
+    EXPECT_EQ(m[4].glonass_channel, -7);
+    EXPECT_EQ(m[5].satellite, (Satellite{SatelliteSystem::kGlonass, 106}));
 }
 
 TEST(MeasurementAssemblerTest, TakesTheCarrierPhaseWhileItsTracked) {
