@@ -16,10 +16,14 @@
 
 #define TEE_IMPL_ID_QSEECOM 5u
 #define APP_NAME_MAX 64u
+#define APP_PATH_MAX 192u
 
 static volatile sig_atomic_t stopping;
 
 struct loader_context {
+	/* The firmware to load, which may be in a directory. */
+	const char *path;
+	/* The name a loaded application goes by, the last part of the path. */
 	const char *application;
 	int client_fd;
 	int loader_fd;
@@ -55,7 +59,7 @@ static int open_qseecom_device(bool privileged)
 static int open_named_session(int fd, const char *application,
 			      uint32_t *session_id)
 {
-	struct tee_ioctl_shm_alloc_data allocation = { .size = APP_NAME_MAX };
+	struct tee_ioctl_shm_alloc_data allocation = { .size = APP_PATH_MAX };
 	uint64_t session_storage[(sizeof(struct tee_ioctl_open_session_arg) +
 				  sizeof(struct tee_ioctl_param) + 7) / 8] = {};
 	struct tee_ioctl_open_session_arg *session = (void *)session_storage;
@@ -115,8 +119,7 @@ static int load_application(void *opaque, uint32_t *session)
 		if (context->loader_fd < 0)
 			return -errno;
 	}
-	return open_named_session(context->loader_fd, context->application,
-				  session);
+	return open_named_session(context->loader_fd, context->path, session);
 }
 
 int main(int argc, char **argv)
@@ -131,17 +134,23 @@ int main(int argc, char **argv)
 	};
 	struct sigaction action = { .sa_handler = stop_handler };
 	enum qs_app_acquisition acquisition;
+	const char *name = "";
 	uint32_t session;
 	int active_fd;
 	int result;
 
-	if (argc != 2 || !argv[1][0] || strlen(argv[1]) >= APP_NAME_MAX ||
-	    strchr(argv[1], '/')) {
-		fprintf(stderr, "usage: %s APPLICATION\n", argv[0]);
+	if (argc == 2) {
+		name = strrchr(argv[1], '/');
+		name = name ? name + 1 : argv[1];
+	}
+	if (!name[0] || strlen(name) >= APP_NAME_MAX ||
+	    strlen(argv[1]) >= APP_PATH_MAX) {
+		fprintf(stderr, "usage: %s [DIRECTORY/]APPLICATION\n", argv[0]);
 		return 2;
 	}
 
-	context.application = argv[1];
+	context.path = argv[1];
+	context.application = name;
 	result = qs_app_acquire(&ops, &context, &acquisition, &session);
 	if (result) {
 		result = -result;
