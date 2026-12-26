@@ -8,13 +8,17 @@
 # It copies the Android.bp files (overlay/**/Android.bp.in, named so that
 # Soong doesn't read them here), the device's sources (overlay/gts6lwifi),
 # the template precompiler, and the __init__.py files the mojo tools'
-# directories lack. Nothing upstream is changed: repo sync leaves the
-# copies, which git sees as untracked files.
+# directories lack: git sees them as untracked files. Then it applies the
+# patches to upstream's own files (patches/external/libcamera-upstream), in
+# the order of their names. It can run again: it first puts upstream's files
+# back as they were, so changes made to them in the checkout are lost.
 
 set -e
 
 dst=${1:-external/libcamera-upstream}
-src=$(dirname "$(readlink -f "$0")")/overlay
+here=$(dirname "$(readlink -f "$0")")
+src=$here/overlay
+patches=$(readlink -f "$here/../../patches/external/libcamera-upstream")
 
 if [ ! -f "$dst/meson.build" ]; then
 	echo "$0: no libcamera checkout in $dst (see local_manifest.xml)" >&2
@@ -36,6 +40,19 @@ cp "$src/utils/codegen/ipc/precompile_templates.py" "$dst/utils/codegen/ipc/"
 for dir in mojo mojo/public mojo/public/tools mojo/public/tools/bindings \
 	   mojo/public/tools/mojom; do
 	: > "$dst/utils/codegen/ipc/$dir/__init__.py"
+done
+
+git -C "$dst" checkout -q -- .
+for patch in "$patches"/*.patch; do
+	[ -f "$patch" ] || continue
+	# Files that it added the last time
+	git -C "$dst" apply --summary "$patch" |
+		sed -n 's/^ create mode [0-7]* //p' |
+		while read -r file; do rm -f "$dst/$file"; done
+	if ! git -C "$dst" apply "$patch"; then
+		echo "$0: $(basename "$patch") doesn't apply" >&2
+		exit 1
+	fi
 done
 
 echo "libcamera's Android build is in $dst"

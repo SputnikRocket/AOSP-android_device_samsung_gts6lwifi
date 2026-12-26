@@ -60,6 +60,16 @@ Device specifics:
 * **Logging**: libcamera logs to stderr, or to logcat with
   `LIBCAMERA_LOG_FILE=syslog` (bionic's `syslog()`).
 
+* **Autofocus** for the rear camera, which the software ISP lacks:
+  [`50-softisp-autofocus.patch`](../../patches/external/libcamera-upstream/50-softisp-autofocus.patch),
+  which `setup.sh` applies. It measures the contrast in the middle of the
+  picture on every fourth frame and searches for the lens position with the
+  most: about 2 to 3 seconds at 30 frames per second. It takes libcamera's
+  `AfMode` (manual, the default, auto and continuous), `AfTrigger` and
+  `AfPause` controls, and reports `AfState`. Not yet: focus windows
+  (`AfWindows`), and distances (`LensPosition`), which need the lens'
+  calibration. The kernel needs the lens' driver (`CONFIG_VIDEO_DW9768`).
+
 ## Trying it
 
 As root (`adb root`):
@@ -68,6 +78,22 @@ As root (`adb root`):
 cam -l
 LIBCAMERA_LOG_LEVELS='*:INFO' cam -c 1 -C10 -s width=1920,height=1080,pixelformat=RGB888 -F/data/local/tmp/cam-#.ppm
 ```
+
+With autofocus, `af.yaml` being:
+
+```yaml
+frames:
+  - 0:
+      AfMode: 2
+```
+
+```bash
+LIBCAMERA_LOG_LEVELS='AfContrast:DEBUG' cam -c 1 -C150 --metadata --script=af.yaml \
+    -s width=1920,height=1080,pixelformat=RGB888
+```
+
+The log has the contrast and the lens position of each scan, and the
+metadata `AfState`: 1 while it scans, 2 when focused, 3 if it failed.
 
 ## Not yet
 

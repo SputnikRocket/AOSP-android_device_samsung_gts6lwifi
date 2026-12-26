@@ -37,3 +37,13 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-24 `2a1f160` **camera: Tidy the scripts that decode stock's tuning**
   Unused functions are gone. The tuning files they make are the same, byte for
   byte.
+
+- 2026-12-26 `e5e9dda` **camera: Autofocus in libcamera's software ISP**
+  Neither the software ISP nor the simple pipeline handler drove a focus
+  lens. A patch to libcamera (patches/external/libcamera-upstream) has them
+  find the lens position with the most contrast in the middle of the picture,
+  once or whenever the scene changes. Tested with simulated pictures only.
+
+- 2026-12-26 `a2ab3fc` **camera: Focus the rear camera**
+  The S5K3M5's tuning file turns the autofocus on, from stock's starting
+  position. The kernel tree has the lens' driver.
