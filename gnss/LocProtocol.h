@@ -1,0 +1,255 @@
+/*
+ * Copyright (C) 2026 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+#pragma once
+
+/*
+ * The messages of the modem's location service (QMI service 16, "LOC"), which
+ * runs its GNSS engine. Only the ones the HAL uses, and only their fields
+ * that it uses.
+ *
+ * Their layout is that of the copy of Qualcomm's location_service_v02.h that
+ * AOSP published for the Nexus 5X (device/lge/bullhead). Later modems add
+ * fields to these messages, under types of their own, and keep the ones here.
+ *
+ * The service answers each request with a response, which only says if it took
+ * it. Most requests then get an indication with the same message ID, with how
+ * it went.
+ */
+
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "QmiMessage.h"
+
+namespace gts6lwifi::gnss {
+
+constexpr uint32_t kLocService = 16;
+
+enum LocMessage : uint16_t {
+    kLocRegisterEvents = 0x0021,
+    kLocStart = 0x0022,
+    kLocStop = 0x0023,
+    kLocPositionReport = 0x0024,
+    kLocSatelliteReport = 0x0025,
+    kLocNmea = 0x0026,
+    kLocTimeRequest = 0x0028,
+    kLocOrbitsRequest = 0x0029,
+    kLocPositionRequest = 0x002a,
+    kLocInjectOrbits = 0x0035,
+    kLocInjectTime = 0x0038,
+    kLocInjectPosition = 0x0039,
+    kLocSetEngineLock = 0x003a,
+    kLocSetNmeaTypes = 0x003e,
+    kLocDeleteAssistance = 0x0044,
+    kLocSetOperationMode = 0x004a,
+    kLocMeasurementReport = 0x0086,
+    kLocSetMeasurementSystems = 0x0088,
+    kLocInjectXtra = 0x00a7,
+};
+
+// What the service sends without being asked, to those who registered for it
+enum LocEvent : uint64_t {
+    kEventPosition = 0x1,
+    kEventSatellites = 0x2,
+    kEventNmea = 0x4,
+    kEventTimeRequest = 0x10,
+    kEventOrbitsRequest = 0x20,
+    kEventPositionRequest = 0x40,
+    kEventMeasurements = 0x1000000,
+};
+
+// How a request went: the service's own values, and ours above them
+enum class LocStatus : uint32_t {
+    kSuccess = 0,
+    kGeneralFailure = 1,
+    kUnsupported = 2,
+    kInvalidParameter = 3,
+    kEngineBusy = 4,
+    kPhoneOffline = 5,
+    kTimeout = 6,
+    kConfigNotSupported = 7,
+    kInsufficientMemory = 8,
+    kMaxGeofences = 9,
+    kXtraVersionCheckFailed = 10,
+
+    kRejected = 0x10000,  // the service didn't take the request
+    kNoAnswer,
+    kDisconnected,
+};
+
+const char* ToString(LocStatus status);
+
+enum class LocLock : uint32_t {
+    kNone = 1,
+    kAll = 4,
+};
+
+struct SessionConfig {
+    bool single = false;
+    uint32_t interval_ms = 1000;
+    uint32_t accuracy_m = 0;
+
+    bool operator==(const SessionConfig&) const = default;
+};
+
+enum class SatelliteSystem : uint32_t {
+    kUnknown = 0,
+    kGps = 1,
+    kGalileo = 2,
+    kSbas = 3,
+    kCompass = 4,  // BeiDou's old name
+    kGlonass = 5,
+    kBeidou = 6,
+    // Not in the Nexus 5X's header: from Qualcomm's later location HALs
+    kQzss = 7,
+    kNavic = 8,
+};
+
+// A satellite, with its ID as Android counts it: the service's own ones
+// differ between messages
+struct Satellite {
+    SatelliteSystem system = SatelliteSystem::kUnknown;
+    int id = 0;
+
+    bool operator==(const Satellite&) const = default;
+};
+
+struct PositionReport {
+    bool success = false;
+    std::optional<double> latitude;
+    std::optional<double> longitude;
+    std::optional<float> horizontal_uncertainty_m;
+    std::optional<float> altitude_m;  // above the WGS 84 ellipsoid
+    std::optional<float> vertical_uncertainty_m;
+    std::optional<float> speed_mps;
+    std::optional<float> speed_uncertainty_mps;
+    std::optional<float> heading_deg;
+    std::optional<float> heading_uncertainty_deg;
+    std::optional<uint64_t> utc_ms;
+    std::vector<Satellite> satellites_used;
+};
+
+struct SatelliteInfo {
+    Satellite satellite;
+    bool healthy = false;
+    bool health_known = false;
+    bool has_ephemeris = false;
+    bool has_almanac = false;
+    float elevation_deg = 0;
+    float azimuth_deg = 0;
+    float cn0_dbhz = 0;
+};
+
+// What was measured of a satellite's signal
+struct SignalMeasurement {
+    enum class TimeState {
+        kNone,
+        kCodeLock,  // the time within a millisecond
+        kBitSync,   // within a bit
+        kFull,      // within a week (a day for GLONASS)
+    };
+
+    Satellite satellite;
+    std::optional<int> glonass_channel;
+    float cn0_dbhz = 0;
+    TimeState time_state = TimeState::kNone;
+    // When the satellite sent the signal, as far as time_state goes
+    int64_t satellite_time_ns = 0;
+    int64_t satellite_time_uncertainty_ns = 0;
+    float range_rate_mps = 0;
+    float range_rate_uncertainty_mps = 0;
+};
+
+// The receiver's clock when the measurements were made
+struct ReceiverClock {
+    // The receiver's own count of milliseconds
+    std::optional<uint32_t> counter_ms;
+    // GPS time: the milliseconds since its epoch, minus the bias
+    std::optional<int64_t> gps_time_ms;
+    float bias_ms = 0;
+    float bias_uncertainty_ms = 0;
+    std::optional<int> leap_seconds;
+    std::optional<float> drift_mps;
+    float drift_uncertainty_mps = 0;
+};
+
+struct MeasurementReport {
+    ReceiverClock clock;
+    std::vector<SignalMeasurement> measurements;
+};
+
+struct OrbitLimits {
+    uint32_t max_file_size = 0;
+    uint32_t max_part_size = 0;
+};
+
+// The measurements of an epoch come in several messages, one for each
+// satellite system. This puts them together.
+class MeasurementAssembler {
+  public:
+    // The whole epoch's, once its last message is here
+    std::optional<MeasurementReport> Add(const QmiFields& fields);
+
+  private:
+    MeasurementReport report_;
+    uint8_t last_part_ = 0;
+};
+
+// Received messages
+// Nothing if the service took the request, or else QMI's own error code
+std::optional<uint16_t> DecodeResponseError(const QmiFields& fields);
+LocStatus DecodeStatus(const QmiFields& fields);
+PositionReport DecodePositionReport(const QmiFields& fields);
+std::vector<SatelliteInfo> DecodeSatelliteReport(const QmiFields& fields);
+std::string DecodeNmea(const QmiFields& fields);
+std::optional<OrbitLimits> DecodeOrbitsRequest(const QmiFields& fields);
+
+// The fields of requests
+std::vector<uint8_t> EncodeRegisterEvents(uint64_t events);
+std::vector<uint8_t> EncodeStart(const SessionConfig& config);
+std::vector<uint8_t> EncodeStop();
+std::vector<uint8_t> EncodeInjectTime(int64_t utc_ms, uint32_t uncertainty_ms);
+std::vector<uint8_t> EncodeInjectPosition(double latitude, double longitude, float accuracy_m);
+std::vector<uint8_t> EncodeSetEngineLock(LocLock lock);
+std::vector<uint8_t> EncodeSetNmeaTypes();
+std::vector<uint8_t> EncodeSetStandaloneMode();
+std::vector<uint8_t> EncodeSetMeasurementSystems();
+// Both kLocInjectOrbits' and kLocInjectXtra's. Parts count from 1.
+std::vector<uint8_t> EncodeInjectOrbitsPart(LocMessage message, uint32_t total_size, uint16_t parts,
+                                            uint16_t part, std::span<const uint8_t> data);
+
+enum AssistanceData : uint32_t {
+    kAssistEphemeris = 1 << 0,
+    kAssistAlmanac = 1 << 1,
+    kAssistPosition = 1 << 2,
+    kAssistTime = 1 << 3,
+    kAssistIonosphere = 1 << 4,
+    kAssistUtc = 1 << 5,
+    kAssistHealth = 1 << 6,
+    kAssistSatelliteDirections = 1 << 7,
+    kAssistSatelliteSteering = 1 << 8,
+    kAssistSensitivity = 1 << 9,
+    kAssistIntegrity = 1 << 10,
+    kAssistCells = 1 << 11,
+};
+std::vector<uint8_t> EncodeDeleteAllAssistance();
+std::vector<uint8_t> EncodeDeleteAssistance(uint32_t data);
+
+}  // namespace gts6lwifi::gnss
