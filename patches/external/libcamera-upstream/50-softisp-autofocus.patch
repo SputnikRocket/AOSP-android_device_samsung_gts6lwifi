@@ -24,23 +24,23 @@ lens. Nor is there AfWindows yet.
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
- .../internal/software_isp/software_isp.h      |   3 +-
- .../internal/software_isp/swisp_stats.h       |  28 +-
- .../internal/software_isp/swstats_cpu.h       |  23 +-
- include/libcamera/ipa/softisp.mojom           |   4 +-
- src/ipa/libipa/af_contrast.cpp                | 332 ++++++++++++++++++
- src/ipa/libipa/af_contrast.h                  | 105 ++++++
- src/ipa/libipa/meson.build                    |   2 +
- src/ipa/softisp/algorithms/af.cpp             | 217 ++++++++++++
- src/ipa/softisp/algorithms/af.h               |  42 +++
- src/ipa/softisp/algorithms/meson.build        |   1 +
- src/ipa/softisp/ipa_context.h                 |   4 +
- src/ipa/softisp/softisp.cpp                   |  29 ++
- src/libcamera/pipeline/simple/simple.cpp      |  13 +
- src/libcamera/software_isp/software_isp.cpp   |  16 +-
- src/libcamera/software_isp/swstats_cpu.cpp    |  60 +++-
- test/ipa/libipa/af_contrast.cpp               | 161 +++++++++
- test/ipa/libipa/meson.build                   |   1 +
+ .../libcamera/internal/software_isp/software_isp.h |   3 +-
+ .../libcamera/internal/software_isp/swisp_stats.h  |  28 +-
+ .../libcamera/internal/software_isp/swstats_cpu.h  |  23 +-
+ include/libcamera/ipa/softisp.mojom                |   4 +-
+ src/ipa/libipa/af_contrast.cpp                     | 332 +++++++++++++++++++++
+ src/ipa/libipa/af_contrast.h                       | 105 +++++++
+ src/ipa/libipa/meson.build                         |   2 +
+ src/ipa/softisp/algorithms/af.cpp                  | 217 ++++++++++++++
+ src/ipa/softisp/algorithms/af.h                    |  42 +++
+ src/ipa/softisp/algorithms/meson.build             |   1 +
+ src/ipa/softisp/ipa_context.h                      |   4 +
+ src/ipa/softisp/softisp.cpp                        |  29 ++
+ src/libcamera/pipeline/simple/simple.cpp           |  13 +
+ src/libcamera/software_isp/software_isp.cpp        |  16 +-
+ src/libcamera/software_isp/swstats_cpu.cpp         |  60 +++-
+ test/ipa/libipa/af_contrast.cpp                    | 161 ++++++++++
+ test/ipa/libipa/meson.build                        |   1 +
  17 files changed, 1035 insertions(+), 6 deletions(-)
  create mode 100644 src/ipa/libipa/af_contrast.cpp
  create mode 100644 src/ipa/libipa/af_contrast.h
@@ -980,7 +980,7 @@ index 1c5db17..3b016b9 100644
  	IPASessionConfiguration configuration;
  	IPAActiveState activeState;
 diff --git a/src/ipa/softisp/softisp.cpp b/src/ipa/softisp/softisp.cpp
-index 00249a3..801e62e 100644
+index df24fd0..b0e6c56 100644
 --- a/src/ipa/softisp/softisp.cpp
 +++ b/src/ipa/softisp/softisp.cpp
 @@ -6,6 +6,7 @@
@@ -1050,9 +1050,9 @@ index 00249a3..801e62e 100644
  }
  
  void IPASoftIsp::computeParams(const uint32_t frame)
-@@ -257,6 +271,21 @@ void IPASoftIsp::processStats(const uint32_t frame,
- 	agc::prepareControls(ctrls, context_.camHelper.get(),
- 			     frameContext.agc.exposure, frameContext.agc.gain);
+@@ -261,6 +275,21 @@ void IPASoftIsp::processStats(const uint32_t frame,
+ 		ctrls.set(V4L2_CID_VBLANK,
+ 			  static_cast<int32_t>(frameContext.agc.vblank));
  	setSensorControls.emit(ctrls);
 +
 +	updateLens();
@@ -1073,7 +1073,7 @@ index 00249a3..801e62e 100644
  
  std::string IPASoftIsp::logPrefix() const
 diff --git a/src/libcamera/pipeline/simple/simple.cpp b/src/libcamera/pipeline/simple/simple.cpp
-index 35e0664..14cd550 100644
+index 08c6499..e61e3e3 100644
 --- a/src/libcamera/pipeline/simple/simple.cpp
 +++ b/src/libcamera/pipeline/simple/simple.cpp
 @@ -34,6 +34,7 @@
@@ -1092,7 +1092,7 @@ index 35e0664..14cd550 100644
  };
  
  class SimpleCameraConfiguration : public CameraConfiguration
-@@ -629,6 +631,7 @@ int SimpleCameraData::init()
+@@ -630,6 +632,7 @@ int SimpleCameraData::init()
  			swIsp_->ispStatsReady.connect(this, &SimpleCameraData::ispStatsReady);
  			swIsp_->metadataReady.connect(this, &SimpleCameraData::metadataReady);
  			swIsp_->setSensorControls.connect(this, &SimpleCameraData::setSensorControls);
@@ -1100,7 +1100,7 @@ index 35e0664..14cd550 100644
  		}
  	}
  
-@@ -1063,6 +1066,16 @@ void SimpleCameraData::setSensorControls(const ControlList &sensorControls)
+@@ -1073,6 +1076,16 @@ void SimpleCameraData::setSensorControls(const ControlList &sensorControls)
  	}
  }
  
