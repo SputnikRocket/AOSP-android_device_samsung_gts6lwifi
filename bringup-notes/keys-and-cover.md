@@ -3,6 +3,13 @@
 The keys need no HAL; the cover's hall sensor puts the tablet to sleep and
 wakes it, as on stock.
 
+The keyboard cover (EF-DT860) needs none either: its keys and touchpad are
+standard input devices of the kernel's driver, which come and go with it.
+What Android needs for them is the driver's module, the image of the FPGA the
+cover is behind, and that they are marked as external, for a key to wake the
+tablet. Android doesn't map the codes of the keys for the on-screen keyboard,
+DeX, and the touchpad's on and off. Not yet tested on the tablet.
+
 See also: the kernel tree's bringup-notes/keys-and-cover.md, for the other tree's side, where it has one.
 
 ## Changelog
@@ -50,3 +57,20 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   class directory and let it read them; system_suspend reads the keys' wakeup
   source; installd asks every mounted filesystem for its quotas: not the read-
   only firmware, persist and EFS partitions, which have none.
+
+- 2026-12-26 `ea18b58` **input: Load the keyboard cover's driver, with its FPGA's image**
+  The keyboard cover (EF-DT860) is on the tablet's pogo pins, behind an FPGA
+  that the kernel's driver configures from an image. The image is Samsung's,
+  from the SM-T860 kernel source, where it is part of the kernel
+  (firmware/fpga/pogo_gts5l.fw.ihex): the stock partitions don't have it as a
+  file. Install it, and load the driver with the others that load firmware
+  from /vendor.
+
+- 2026-12-26 `0042734` **input: Treat the keyboard cover as a detachable keyboard**
+  Android takes an input device on an I2C bus as built in, and then ignores
+  its keys while the tablet sleeps. The cover comes off: mark its keyboard and
+  touchpad as external, so that a key wakes the tablet, as on stock. Label the
+  driver's wakeup source for system_suspend.
+
+  No key layout is needed: the kernel reports the keys with their standard
+  codes, which AOSP's generic layout has.

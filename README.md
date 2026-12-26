@@ -36,7 +36,7 @@ and the kernel tree has its own.
 | Temperatures, performance | Google's Pixel thermal HAL and power HAL (libperfmgr), configured for this tablet: stock's touch, app launch, storage and game loading boosts, and sustained performance mode. | [power and thermal](bringup-notes/power-and-thermal.md) |
 | Interface | AOSP's for a tablet: Settings in two panes, Wallpaper & style (colours, the lock screen's clock and shortcuts), blurred backgrounds, Night Light and Extra dim, up to four users and a guest, widgets on the lock screen, a notification lights the screen for some seconds, and desktop windows, which Developer options can make the default ("Enable desktop mode for primary display": the taskbar stays on the home screen, and apps open in windows). No always-on display: it would keep the tablet from suspending | [display](bringup-notes/display.md) |
 | Vibrator | This device's HAL, over the kernel's regulator-haptic: effects as pulses the coin motor can play | [vibrator](bringup-notes/vibrator.md) |
-| Keys and cover | Work; the cover puts the tablet to sleep and wakes it | [keys and cover](bringup-notes/keys-and-cover.md) |
+| Keys and cover | Work; the cover puts the tablet to sleep and wakes it. The keyboard cover (EF-DT860), with its touchpad, is written, to be tested | [keys and cover](bringup-notes/keys-and-cover.md) |
 | KeyMint, Gatekeeper | Software implementations: the mainline kernel has no Qualcomm TEE (qseecom) driver (see [Security](#security)) | |
 | S Pen (Wacom W9021) | To be tested: position, pressure, tilt, hovering and the side button, through the kernel's input driver, without a HAL. Not there: the pen's Bluetooth button and gestures | [S Pen](bringup-notes/s-pen.md) |
 | Fingerprint, GNSS | Not yet | |
@@ -270,6 +270,8 @@ with the files from the new run.
   * the Wi-Fi stack: cfg80211 reads `regulatory.db` as it loads, ath10k
     its firmware description and board data;
   * `hci_uart`: hci_qca loads the Bluetooth firmware on its first setup;
+  * `samsung-ef-dt860`, the keyboard cover's driver, which has the FPGA
+    between the cover and the tablet configured from its image;
   * `venus-dec` and `venus-enc`, the video codec, which loads its firmware
     as it probes;
   * then `qcom-camss`, the camera subsystem, which loads no firmware but
@@ -316,6 +318,7 @@ with the files from the new run.
 | `qca/crbtfw21.tlv`, `qca/crnv21.bin` | Samsung's, from the stock vendor partition (`extract-files.sh`): the Bluetooth firmware and its NVM |
 | `cirrus/cs35l41-dsp1-spk-prot-samsung-gts6lwifi.wmfw`, `.bin` | Samsung's `cs35l41-dsp1-spk-prot.wmfw` and `.bin`, from the stock vendor partition (`extract-files.sh`): Cirrus's speaker protection for the amplifiers' DSPs, and its tuning for these speakers, named after the amplifiers' subsystem ID |
 | `qcom/sm8150/samsung/gts6lwifi-sensors/*` | Samsung's sensor configuration (`/vendor/etc/sensors`), from the stock vendor partition (`extract-files.sh`): hexagonrpcd serves it the SLPI, with the registry stock generated from it, on the persist partition (mounted read-only) |
+| `fpga/pogo_gts5l.fw` | Samsung's, from the SM-T860 kernel source (`firmware/fpga/pogo_gts5l.fw.ihex`, GPL-2.0), in [`firmware/`](firmware): the image of the FPGA between the keyboard cover's pogo pins and the I2C bus |
 | `regulatory.db` | [wireless-regdb](https://git.kernel.org/pub/scm/linux/kernel/git/wens/wireless-regdb.git), in [`firmware/`](firmware) (with its license): the regulatory database for cfg80211 |
 
 The rest of the stock vendor partition's `/vendor/firmware` isn't used:
