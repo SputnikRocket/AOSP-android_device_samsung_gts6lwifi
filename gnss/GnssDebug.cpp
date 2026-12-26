@@ -67,17 +67,22 @@ ScopedAStatus GnssDebug::getDebugData(DebugData* _aidl_return) {
                 .ageSeconds = age_ns / 1e9f,
         };
     }
-    for (const SatelliteInfo& info : satellites_) {
+    for (auto info = satellites_.begin(); info != satellites_.end(); ++info) {
+        // Once each, however many signals it has
+        const auto is_same = [&info](const SatelliteInfo& other) {
+            return other.source.satellite == info->source.satellite;
+        };
+        if (std::any_of(satellites_.begin(), info, is_same)) continue;
         SatelliteData& satellite = data.satelliteDataArray.emplace_back();
-        satellite.svid = info.satellite.id;
-        satellite.constellation = ToConstellation(info.satellite.system);
-        satellite.ephemerisType = info.has_ephemeris ? SatelliteEphemerisType::EPHEMERIS
-                                  : info.has_almanac ? SatelliteEphemerisType::ALMANAC_ONLY
-                                                     : SatelliteEphemerisType::NOT_AVAILABLE;
+        satellite.svid = info->source.satellite.id;
+        satellite.constellation = ToConstellation(info->source.satellite.system);
+        satellite.ephemerisType = info->has_ephemeris ? SatelliteEphemerisType::EPHEMERIS
+                                  : info->has_almanac ? SatelliteEphemerisType::ALMANAC_ONLY
+                                                      : SatelliteEphemerisType::NOT_AVAILABLE;
         satellite.ephemerisSource = SatellitePvt::SatelliteEphemerisSource::OTHER;
-        satellite.ephemerisHealth = !info.health_known ? SatelliteEphemerisHealth::UNKNOWN
-                                    : info.healthy     ? SatelliteEphemerisHealth::GOOD
-                                                       : SatelliteEphemerisHealth::BAD;
+        satellite.ephemerisHealth = !info->health_known ? SatelliteEphemerisHealth::UNKNOWN
+                                    : info->healthy     ? SatelliteEphemerisHealth::GOOD
+                                                        : SatelliteEphemerisHealth::BAD;
     }
     *_aidl_return = std::move(data);
     return ScopedAStatus::ok();

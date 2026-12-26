@@ -92,7 +92,7 @@ class Gnss : public aidl::android::hardware::gnss::BnGnss, private LocEngine::Li
     // On the engine's thread
     void OnPosition(const PositionReport& report) override;
     void OnSatellites(const std::vector<SatelliteInfo>& satellites,
-                      const std::vector<Satellite>& used) override;
+                      const std::vector<SatelliteSignal>& used) override;
     void OnNmea(const std::string& sentence) override;
     void OnMeasurements(const MeasurementReport& report) override;
     void OnTimeRequest() override;

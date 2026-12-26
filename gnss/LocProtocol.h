@@ -153,6 +153,40 @@ struct Satellite {
     bool operator==(const Satellite&) const = default;
 };
 
+// The signals that satellites send, as the service has them in its masks
+enum class Signal : uint64_t {
+    kGpsL1Ca = 0x1,
+    kGpsL1C = 0x2,
+    kGpsL2C = 0x4,
+    kGpsL5 = 0x8,
+    kGlonassG1 = 0x10,
+    kGlonassG2 = 0x20,
+    kGalileoE1 = 0x40,
+    kGalileoE5a = 0x80,
+    kGalileoE5b = 0x100,
+    kBeidouB1i = 0x200,
+    kBeidouB1c = 0x400,
+    kBeidouB2i = 0x800,
+    kBeidouB2aData = 0x1000,
+    kQzssL1Ca = 0x2000,
+    kQzssL1s = 0x4000,
+    kQzssL2C = 0x8000,
+    kQzssL5 = 0x10000,
+    kSbasL1 = 0x20000,
+    kNavicL5 = 0x40000,
+    kBeidouB2aPilot = 0x80000,
+};
+
+// The one that receivers for a single band take
+Signal MainSignal(SatelliteSystem system);
+
+struct SatelliteSignal {
+    Satellite satellite;
+    Signal signal = Signal::kGpsL1Ca;
+
+    bool operator==(const SatelliteSignal&) const = default;
+};
+
 struct PositionReport {
     bool success = false;
     std::optional<double> latitude;
@@ -165,11 +199,13 @@ struct PositionReport {
     std::optional<float> heading_deg;
     std::optional<float> heading_uncertainty_deg;
     std::optional<uint64_t> utc_ms;
-    std::vector<Satellite> satellites_used;
+    std::vector<SatelliteSignal> signals_used;
 };
 
+// Of one signal: a satellite may be there more than once
 struct SatelliteInfo {
-    Satellite satellite;
+    SatelliteSignal source;
+    std::optional<int> glonass_channel;
     bool healthy = false;
     bool health_known = false;
     bool has_ephemeris = false;
@@ -188,7 +224,7 @@ struct SignalMeasurement {
         kFull,      // within a week (a day for GLONASS)
     };
 
-    Satellite satellite;
+    SatelliteSignal source;
     std::optional<int> glonass_channel;
     float cn0_dbhz = 0;  // in the baseband
     TimeState time_state = TimeState::kNone;
@@ -256,16 +292,15 @@ struct OrbitLimits {
     uint32_t max_part_size = 0;
 };
 
-// The measurements of an epoch come in several messages, one for each
-// satellite system. This puts them together.
+// The measurements of an epoch come in several messages, one or more for each
+// signal. This puts them together.
 class MeasurementAssembler {
   public:
     // The whole epoch's, once its last message is here
     std::optional<MeasurementReport> Add(const QmiFields& fields);
 
   private:
-    MeasurementReport report_;
-    uint8_t last_part_ = 0;
+    std::optional<MeasurementReport> report_;
 };
 
 // Received messages

@@ -60,11 +60,13 @@ ScopedAStatus Gnss::setCallback(const std::shared_ptr<IGnssCallback>& callback) 
             IGnssCallback::CAPABILITY_SCHEDULING | IGnssCallback::CAPABILITY_SINGLE_SHOT |
             IGnssCallback::CAPABILITY_GEOFENCING | IGnssCallback::CAPABILITY_MEASUREMENTS);
     callback->gnssSetSystemInfoCb({.yearOfHw = 2019, .name = "Qualcomm SM8150 modem"});
+    // Only what the engine surely takes. It reports other signals too, if this
+    // model's receiver has them.
     std::vector<GnssSignalType> signals;
     for (const SatelliteSystem system :
          {SatelliteSystem::kGps, SatelliteSystem::kGlonass, SatelliteSystem::kGalileo,
           SatelliteSystem::kBeidou, SatelliteSystem::kQzss, SatelliteSystem::kSbas}) {
-        signals.push_back(ToSignalType(system));
+        signals.push_back(ToSignalType(MainSignal(system)));
     }
     callback->gnssSetSignalTypeCapabilitiesCb(signals);
     return ScopedAStatus::ok();
@@ -230,7 +232,7 @@ void Gnss::OnPosition(const PositionReport& report) {
 }
 
 void Gnss::OnSatellites(const std::vector<SatelliteInfo>& satellites,
-                        const std::vector<Satellite>& used) {
+                        const std::vector<SatelliteSignal>& used) {
     debug_->SetSatellites(satellites);
     if (auto callback = callback_.Get()) {
         callback->gnssSvStatusCb(ToSvInfos(satellites, used, ElapsedNs()));

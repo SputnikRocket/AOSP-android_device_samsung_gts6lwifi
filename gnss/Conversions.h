@@ -37,9 +37,7 @@ aidl::android::hardware::gnss::ElapsedRealtime ToElapsedRealtime(int64_t elapsed
 
 aidl::android::hardware::gnss::GnssConstellationType ToConstellation(SatelliteSystem system);
 
-// The one signal of each system that the reports are about, on L1
-aidl::android::hardware::gnss::GnssSignalType ToSignalType(SatelliteSystem system,
-                                                           int glonass_channel = 0);
+aidl::android::hardware::gnss::GnssSignalType ToSignalType(Signal signal, int glonass_channel = 0);
 
 // now_ms: the time, if the report has none
 aidl::android::hardware::gnss::GnssLocation ToLocation(const PositionReport& report,
@@ -50,7 +48,7 @@ aidl::android::hardware::gnss::GnssLocation ToPastLocation(const PositionReport&
                                                            int64_t elapsed_ns, int64_t now_ms);
 
 std::vector<aidl::android::hardware::gnss::IGnssCallback::GnssSvInfo> ToSvInfos(
-        const std::vector<SatelliteInfo>& satellites, const std::vector<Satellite>& used,
+        const std::vector<SatelliteInfo>& satellites, const std::vector<SatelliteSignal>& used,
         int64_t elapsed_ns);
 
 // Android's measurements want to know when the receiver's clock jumped, and
@@ -65,7 +63,7 @@ class MeasurementConverter {
 
   private:
     struct Phase {
-        Satellite satellite;
+        SatelliteSignal source;
         std::optional<uint8_t> cycle_slips;
     };
 

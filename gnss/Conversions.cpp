@@ -36,11 +36,16 @@ using aidl::android::hardware::gnss::IGnssCallback;
 
 namespace {
 
+// Systems share these bands, under names of their own
 constexpr double kL1Hz = 1575.42e6;
+constexpr double kL2Hz = 1227.6e6;
+constexpr double kL5Hz = 1176.45e6;
+constexpr double kE5bHz = 1207.14e6;
+constexpr double kBeidouB1iHz = 1561.098e6;
 constexpr double kGlonassG1Hz = 1602e6;
-constexpr double kGlonassChannelHz = 562.5e3;
-constexpr double kBeidouB1Hz = 1561.098e6;
-constexpr double kNavicL5Hz = 1176.45e6;
+constexpr double kGlonassG1ChannelHz = 562.5e3;
+constexpr double kGlonassG2Hz = 1246e6;
+constexpr double kGlonassG2ChannelHz = 437.5e3;
 
 // What stock adds to the engine's figure, on this model, for the strength at
 // the antenna
@@ -52,9 +57,11 @@ float ToAntennaCn0(float baseband_dbhz) {
     return baseband_dbhz > 0 ? baseband_dbhz + kAntennaLossDb : 0;
 }
 
-int32_t ToMeasurementState(SatelliteSystem system, SignalMeasurement::TimeState state) {
-    const bool glonass = system == SatelliteSystem::kGlonass;
-    const bool galileo = system == SatelliteSystem::kGalileo;
+int32_t ToMeasurementState(const SatelliteSignal& source, SignalMeasurement::TimeState state) {
+    const bool glonass = source.satellite.system == SatelliteSystem::kGlonass;
+    const bool galileo_e1 = source.signal == Signal::kGalileoE1;
+    const bool has_second_code =
+            source.signal == Signal::kGpsL5 || source.signal == Signal::kGalileoE5a;
     int32_t bits = GnssMeasurement::STATE_UNKNOWN;
     switch (state) {
         case SignalMeasurement::TimeState::kFull:
@@ -64,14 +71,15 @@ int32_t ToMeasurementState(SatelliteSystem system, SignalMeasurement::TimeState 
             } else {
                 bits |= GnssMeasurement::STATE_TOW_DECODED | GnssMeasurement::STATE_SUBFRAME_SYNC;
             }
-            if (galileo) bits |= GnssMeasurement::STATE_GAL_E1B_PAGE_SYNC;
+            if (galileo_e1) bits |= GnssMeasurement::STATE_GAL_E1B_PAGE_SYNC;
             [[fallthrough]];
         case SignalMeasurement::TimeState::kBitSync:
             bits |= GnssMeasurement::STATE_BIT_SYNC;
+            if (has_second_code) bits |= GnssMeasurement::STATE_2ND_CODE_LOCK;
             [[fallthrough]];
         case SignalMeasurement::TimeState::kCodeLock:
             bits |= GnssMeasurement::STATE_CODE_LOCK;
-            if (galileo) bits |= GnssMeasurement::STATE_GAL_E1BC_CODE_LOCK;
+            if (galileo_e1) bits |= GnssMeasurement::STATE_GAL_E1BC_CODE_LOCK;
             [[fallthrough]];
         case SignalMeasurement::TimeState::kNone:
             break;
@@ -81,10 +89,10 @@ int32_t ToMeasurementState(SatelliteSystem system, SignalMeasurement::TimeState 
 
 GnssMeasurement ToMeasurement(const SignalMeasurement& m) {
     GnssMeasurement measurement;
-    measurement.svid = m.satellite.id;
-    measurement.signalType = ToSignalType(m.satellite.system, m.glonass_channel.value_or(0));
+    measurement.svid = m.source.satellite.id;
+    measurement.signalType = ToSignalType(m.source.signal, m.glonass_channel.value_or(0));
     measurement.flags = GnssMeasurement::HAS_CARRIER_FREQUENCY;
-    measurement.state = ToMeasurementState(m.satellite.system, m.time_state);
+    measurement.state = ToMeasurementState(m.source, m.time_state);
     measurement.receivedSvTimeInNs = m.satellite_time_ns;
     measurement.receivedSvTimeUncertaintyInNs = m.satellite_time_uncertainty_ns;
     measurement.antennaCN0DbHz = ToAntennaCn0(m.cn0_dbhz);
@@ -123,28 +131,59 @@ GnssConstellationType ToConstellation(SatelliteSystem system) {
     return GnssConstellationType::UNKNOWN;
 }
 
-GnssSignalType ToSignalType(SatelliteSystem system, int glonass_channel) {
-    double frequency_hz = kL1Hz;
-    std::string code = GnssSignalType::CODE_TYPE_C;
-    switch (system) {
-        case SatelliteSystem::kGlonass:
-            frequency_hz = kGlonassG1Hz + glonass_channel * kGlonassChannelHz;
-            break;
-        case SatelliteSystem::kCompass:
-        case SatelliteSystem::kBeidou:
-            frequency_hz = kBeidouB1Hz;
-            code = GnssSignalType::CODE_TYPE_I;
-            break;
-        case SatelliteSystem::kNavic:
-            frequency_hz = kNavicL5Hz;
-            code = GnssSignalType::CODE_TYPE_A;
-            break;
-        default:
-            break;
+GnssSignalType ToSignalType(Signal signal, int glonass_channel) {
+    using Type = GnssSignalType;
+    const auto type = [](SatelliteSystem system, double frequency_hz, const char* code) {
+        return Type{.constellation = ToConstellation(system),
+                    .carrierFrequencyHz = frequency_hz,
+                    .codeType = code};
+    };
+    // Of the signals with a pilot, what's tracked is that
+    switch (signal) {
+        case Signal::kGpsL1Ca:
+            return type(SatelliteSystem::kGps, kL1Hz, Type::CODE_TYPE_C);
+        case Signal::kGpsL1C:
+            return type(SatelliteSystem::kGps, kL1Hz, Type::CODE_TYPE_L);
+        case Signal::kGpsL2C:
+            return type(SatelliteSystem::kGps, kL2Hz, Type::CODE_TYPE_L);
+        case Signal::kGpsL5:
+            return type(SatelliteSystem::kGps, kL5Hz, Type::CODE_TYPE_Q);
+        case Signal::kGlonassG1:
+            return type(SatelliteSystem::kGlonass,
+                        kGlonassG1Hz + glonass_channel * kGlonassG1ChannelHz, Type::CODE_TYPE_C);
+        case Signal::kGlonassG2:
+            return type(SatelliteSystem::kGlonass,
+                        kGlonassG2Hz + glonass_channel * kGlonassG2ChannelHz, Type::CODE_TYPE_C);
+        case Signal::kGalileoE1:
+            return type(SatelliteSystem::kGalileo, kL1Hz, Type::CODE_TYPE_C);
+        case Signal::kGalileoE5a:
+            return type(SatelliteSystem::kGalileo, kL5Hz, Type::CODE_TYPE_Q);
+        case Signal::kGalileoE5b:
+            return type(SatelliteSystem::kGalileo, kE5bHz, Type::CODE_TYPE_Q);
+        case Signal::kBeidouB1i:
+            return type(SatelliteSystem::kBeidou, kBeidouB1iHz, Type::CODE_TYPE_I);
+        case Signal::kBeidouB1c:
+            return type(SatelliteSystem::kBeidou, kL1Hz, Type::CODE_TYPE_P);
+        case Signal::kBeidouB2i:
+            return type(SatelliteSystem::kBeidou, kE5bHz, Type::CODE_TYPE_I);
+        case Signal::kBeidouB2aData:
+            return type(SatelliteSystem::kBeidou, kL5Hz, Type::CODE_TYPE_D);
+        case Signal::kBeidouB2aPilot:
+            return type(SatelliteSystem::kBeidou, kL5Hz, Type::CODE_TYPE_P);
+        case Signal::kQzssL1Ca:
+            return type(SatelliteSystem::kQzss, kL1Hz, Type::CODE_TYPE_C);
+        case Signal::kQzssL1s:
+            return type(SatelliteSystem::kQzss, kL1Hz, Type::CODE_TYPE_Z);
+        case Signal::kQzssL2C:
+            return type(SatelliteSystem::kQzss, kL2Hz, Type::CODE_TYPE_L);
+        case Signal::kQzssL5:
+            return type(SatelliteSystem::kQzss, kL5Hz, Type::CODE_TYPE_Q);
+        case Signal::kSbasL1:
+            return type(SatelliteSystem::kSbas, kL1Hz, Type::CODE_TYPE_C);
+        case Signal::kNavicL5:
+            return type(SatelliteSystem::kNavic, kL5Hz, Type::CODE_TYPE_A);
     }
-    return {.constellation = ToConstellation(system),
-            .carrierFrequencyHz = frequency_hz,
-            .codeType = code};
+    return {};
 }
 
 GnssLocation ToLocation(const PositionReport& report, int64_t elapsed_ns, int64_t now_ms) {
@@ -186,27 +225,28 @@ GnssLocation ToPastLocation(const PositionReport& report, int64_t elapsed_ns, in
 }
 
 std::vector<IGnssCallback::GnssSvInfo> ToSvInfos(const std::vector<SatelliteInfo>& satellites,
-                                                 const std::vector<Satellite>& used,
+                                                 const std::vector<SatelliteSignal>& used,
                                                  int64_t elapsed_ns) {
     using Flags = IGnssCallback::GnssSvFlags;
     std::vector<IGnssCallback::GnssSvInfo> infos;
     infos.reserve(satellites.size());
     for (const SatelliteInfo& satellite : satellites) {
         IGnssCallback::GnssSvInfo& info = infos.emplace_back();
-        info.svid = satellite.satellite.id;
-        info.constellation = ToConstellation(satellite.satellite.system);
+        info.svid = satellite.source.satellite.id;
+        info.constellation = ToConstellation(satellite.source.satellite.system);
         info.cN0Dbhz = ToAntennaCn0(satellite.cn0_dbhz);
         info.basebandCN0DbHz = satellite.cn0_dbhz;
         info.elevationDegrees = satellite.elevation_deg;
         info.azimuthDegrees = satellite.azimuth_deg;
-        info.signalType = ToSignalType(satellite.satellite.system);
+        info.signalType =
+                ToSignalType(satellite.source.signal, satellite.glonass_channel.value_or(0));
         info.carrierFrequencyHz = std::llround(info.signalType->carrierFrequencyHz);
         info.elapsedRealtime = ToElapsedRealtime(elapsed_ns);
 
         info.svFlag = static_cast<int>(Flags::HAS_CARRIER_FREQUENCY);
         if (satellite.has_ephemeris) info.svFlag |= static_cast<int>(Flags::HAS_EPHEMERIS_DATA);
         if (satellite.has_almanac) info.svFlag |= static_cast<int>(Flags::HAS_ALMANAC_DATA);
-        if (std::ranges::find(used, satellite.satellite) != used.end()) {
+        if (std::ranges::find(used, satellite.source) != used.end()) {
             info.svFlag |= static_cast<int>(Flags::USED_IN_FIX);
         }
     }
@@ -226,7 +266,7 @@ GnssData MeasurementConverter::Convert(const MeasurementReport& report, int64_t 
     for (const SignalMeasurement& measurement : report.measurements) {
         ConvertPhase(measurement, &data.measurements.emplace_back(ToMeasurement(measurement)));
         if (measurement.carrier_phase_cycles) {
-            phases.push_back({measurement.satellite, measurement.cycle_slips});
+            phases.push_back({measurement.source, measurement.cycle_slips});
         }
     }
     phases_ = std::move(phases);
@@ -248,7 +288,7 @@ void MeasurementConverter::ConvertPhase(const SignalMeasurement& from, GnssMeasu
             wavelength_m / (2 * std::numbers::pi) * std::sqrt(kLoopBandwidthHz / cn0_hz);
 
     to->accumulatedDeltaRangeState = GnssMeasurement::ADR_STATE_VALID;
-    const auto last = std::ranges::find(phases_, from.satellite, &Phase::satellite);
+    const auto last = std::ranges::find(phases_, from.source, &Phase::source);
     if (last == phases_.end()) {
         to->accumulatedDeltaRangeState |= GnssMeasurement::ADR_STATE_RESET;
     } else if (last->cycle_slips != from.cycle_slips) {
@@ -258,7 +298,7 @@ void MeasurementConverter::ConvertPhase(const SignalMeasurement& from, GnssMeasu
 
 GnssClock MeasurementConverter::ConvertClock(const ReceiverClock& clock, int64_t elapsed_ns) {
     GnssClock result;
-    result.referenceSignalTypeForIsb = ToSignalType(SatelliteSystem::kGps);
+    result.referenceSignalTypeForIsb = ToSignalType(Signal::kGpsL1Ca);
 
     if (clock.counter_ms) {
         result.timeNs = *clock.counter_ms * 1000000LL;

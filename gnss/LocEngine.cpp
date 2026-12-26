@@ -206,12 +206,12 @@ void LocEngine::OnIndication(uint16_t message, const QmiFields& fields) {
         case kLocPositionReport: {
             const PositionReport report = DecodePositionReport(fields);
             if (!report.success) return;
-            satellites_used_ = report.satellites_used;
+            signals_used_ = report.signals_used;
             if (positions_wanted_) listener_->OnPosition(report);
             break;
         }
         case kLocSatelliteReport:
-            listener_->OnSatellites(DecodeSatelliteReport(fields), satellites_used_);
+            listener_->OnSatellites(DecodeSatelliteReport(fields), signals_used_);
             break;
         case kLocNmea:
             listener_->OnNmea(DecodeNmea(fields));
@@ -298,7 +298,7 @@ void LocEngine::Update() {
 
     if (session && session != session_) {
         if (!session_) {
-            satellites_used_.clear();
+            signals_used_.clear();
             assembler_ = {};
         }
         // Starting the session that's running changes its configuration

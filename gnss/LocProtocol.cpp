@@ -17,6 +17,7 @@
 #include "LocProtocol.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <utility>
 
@@ -72,6 +73,8 @@ enum MeasurementSystems : uint64_t {
     kMeasureGlonass = 0x2,
     kMeasureBeidou = 0x4,
     kMeasureGalileo = 0x8,
+    kMeasureQzss = 0x10,
+    kMeasureNavic = 0x20,
 };
 
 // Which fields of a satellite's entry are valid
@@ -138,6 +141,9 @@ enum BatchedValid : uint64_t {
     kBatchedUtc = 0x400,
     kBatchedVerticalUncertainty = 0x2000,
 };
+
+// Of an epoch: as many as stock takes
+constexpr size_t kMaxMeasurements = 128;
 
 constexpr uint16_t kWeekUnknown = 65535;
 constexpr int64_t kMsPerWeek = 7 * 24 * 3600 * 1000LL;
@@ -210,6 +216,70 @@ std::optional<Satellite> ToSatellite(SatelliteSystem system, int id) {
     return Satellite{system, id};
 }
 
+uint64_t SignalsOf(SatelliteSystem system) {
+    switch (system) {
+        case SatelliteSystem::kGps:
+            return 0xf;
+        case SatelliteSystem::kGlonass:
+            return 0x30;
+        case SatelliteSystem::kGalileo:
+            return 0x1c0;
+        case SatelliteSystem::kCompass:
+        case SatelliteSystem::kBeidou:
+            return 0x81e00;
+        case SatelliteSystem::kQzss:
+            return 0x1e000;
+        case SatelliteSystem::kSbas:
+            return 0x20000;
+        case SatelliteSystem::kNavic:
+            return 0x40000;
+        case SatelliteSystem::kUnknown:
+            break;
+    }
+    return 0;
+}
+
+// Nothing for a signal that isn't known, so whose frequency isn't either.
+// Without the field, or if it's empty, it's the main one.
+std::optional<Signal> ToSignal(SatelliteSystem system, uint64_t bits) {
+    if (bits == 0) return MainSignal(system);
+    if (!std::has_single_bit(bits) || !(bits & SignalsOf(system))) return std::nullopt;
+    return static_cast<Signal>(bits);
+}
+
+// A list that begins with its length
+template <typename T>
+std::vector<T> ReadList(const QmiFields& fields, uint8_t type) {
+    std::vector<T> list;
+    std::optional<QmiReader> reader = fields.Find(type);
+    if (!reader) return list;
+    uint8_t count = 0;
+    reader->Read(&count);
+    T value;
+    while (list.size() < count && reader->Read(&value)) list.push_back(value);
+    return list;
+}
+
+std::vector<SatelliteSignal> ReadSignalsUsed(const QmiFields& fields) {
+    // Later versions have a longer list, beside the first
+    std::vector<uint16_t> ids = ReadList<uint16_t>(fields, 0x36);
+    if (ids.empty()) ids = ReadList<uint16_t>(fields, 0x2c);
+    std::vector<uint64_t> signals = ReadList<uint64_t>(fields, 0x37);
+    signals.resize(ids.size());
+
+    std::vector<SatelliteSignal> used;
+    for (size_t i = 0; i < ids.size(); i++) {
+        const std::optional<Satellite> satellite = ToSatellite(SystemFromId(ids[i]), ids[i]);
+        if (!satellite) continue;
+        uint64_t bits = signals[i];
+        if (bits == 0) bits = static_cast<uint64_t>(MainSignal(satellite->system));
+        for (bits &= SignalsOf(satellite->system); bits != 0; bits &= bits - 1) {
+            used.push_back({*satellite, static_cast<Signal>(bits & -bits)});
+        }
+    }
+    return used;
+}
+
 std::optional<int> ToGlonassChannel(uint8_t value) {
     if (value < 1 || value > 14) return std::nullopt;
     return value - kGlonassChannelOffset;
@@ -219,8 +289,8 @@ int64_t MsToNs(double ms) {
     return std::llround(ms * 1e6);
 }
 
-std::optional<SignalMeasurement> ReadMeasurement(SatelliteSystem system, QmiReader* reader,
-                                                 bool* ok) {
+std::optional<SignalMeasurement> ReadMeasurement(SatelliteSystem system, Signal signal,
+                                                 QmiReader* reader, bool* ok) {
     uint16_t id, valid_mask, cn0, rf_loss;
     uint8_t glonass_channel, health, data_mask, accel_valid, loss_of_lock, cycle_slip;
     uint32_t tracking, sat_ms;
@@ -240,12 +310,13 @@ std::optional<SignalMeasurement> ReadMeasurement(SatelliteSystem system, QmiRead
     if (cn0 == 0 || status & kStatusDontUse) return std::nullopt;
 
     SignalMeasurement m;
+    m.source.signal = signal;
     if (system == SatelliteSystem::kGlonass) m.glonass_channel = ToGlonassChannel(glonass_channel);
     if (std::optional<Satellite> satellite = ToSatellite(system, id)) {
-        m.satellite = *satellite;
+        m.source.satellite = *satellite;
     } else if (id == kGlonassUnknown && m.glonass_channel) {
         // Android's ID for a GLONASS satellite of which only the channel is known
-        m.satellite = {system, 100 + *m.glonass_channel};
+        m.source.satellite = {system, 100 + *m.glonass_channel};
     } else {
         return std::nullopt;
     }
@@ -286,7 +357,8 @@ void DecodeClock(const QmiFields& fields, ReceiverClock* clock) {
     uint16_t week;
     uint32_t week_ms;
     float bias_ms, uncertainty_ms;
-    if (fields.Get(0x18, &system, &week, &week_ms, &bias_ms, &uncertainty_ms) &&
+    if (!clock->gps_time_ms &&
+        fields.Get(0x18, &system, &week, &week_ms, &bias_ms, &uncertainty_ms) &&
         system == SatelliteSystem::kGps && week != kWeekUnknown && std::isfinite(bias_ms) &&
         uncertainty_ms <= kMaxTimeUncertaintyMs) {
         clock->gps_time_ms = week * kMsPerWeek + week_ms;
@@ -308,6 +380,28 @@ std::optional<T> FiniteIf(bool valid, T value) {
 }
 
 }  // namespace
+
+Signal MainSignal(SatelliteSystem system) {
+    switch (system) {
+        case SatelliteSystem::kGps:
+        case SatelliteSystem::kUnknown:
+            break;
+        case SatelliteSystem::kGlonass:
+            return Signal::kGlonassG1;
+        case SatelliteSystem::kGalileo:
+            return Signal::kGalileoE1;
+        case SatelliteSystem::kCompass:
+        case SatelliteSystem::kBeidou:
+            return Signal::kBeidouB1i;
+        case SatelliteSystem::kQzss:
+            return Signal::kQzssL1Ca;
+        case SatelliteSystem::kSbas:
+            return Signal::kSbasL1;
+        case SatelliteSystem::kNavic:
+            return Signal::kNavicL5;
+    }
+    return Signal::kGpsL1Ca;
+}
 
 const char* ToString(LocStatus status) {
     switch (status) {
@@ -375,42 +469,43 @@ PositionReport DecodePositionReport(const QmiFields& fields) {
     report.heading_uncertainty_deg = Finite(fields.Get<float>(0x21));
     report.utc_ms = fields.Get<uint64_t>(0x25);
 
-    if (std::optional<QmiReader> reader = fields.Find(0x2c)) {
-        uint8_t count = 0;
-        reader->Read(&count);
-        uint16_t id;
-        for (int i = 0; i < count && reader->Read(&id); i++) {
-            if (auto satellite = ToSatellite(SystemFromId(id), id)) {
-                report.satellites_used.push_back(*satellite);
-            }
-        }
-    }
+    report.signals_used = ReadSignalsUsed(fields);
     return report;
 }
 
 std::vector<SatelliteInfo> DecodeSatelliteReport(const QmiFields& fields) {
     std::vector<SatelliteInfo> satellites;
-    std::optional<QmiReader> reader = fields.Find(0x10);
+    // Later versions have a longer list, beside the first, in which each of a
+    // satellite's signals has an entry
+    std::optional<QmiReader> reader = fields.Find(0x11);
+    const bool has_channels = reader.has_value();
+    if (!reader) reader = fields.Find(0x10);
     if (!reader) return satellites;
+    const std::vector<uint64_t> signals = ReadList<uint64_t>(fields, 0x12);
 
     uint8_t count = 0;
     reader->Read(&count);
-    for (int i = 0; i < count; i++) {
+    for (size_t i = 0; i < count; i++) {
         uint32_t valid, tracking;
         SatelliteSystem system;
         uint16_t id;
-        uint8_t health, data_mask;
+        uint8_t health, data_mask, glonass_channel = 0;
         float elevation, azimuth, snr;
         if (!reader->Read(&valid, &system, &id, &health, &tracking, &data_mask, &elevation,
-                          &azimuth, &snr)) {
+                          &azimuth, &snr) ||
+            (has_channels && !reader->Read(&glonass_channel))) {
             break;
         }
         if (!(valid & kValidSystem) || !(valid & kValidId)) continue;
         std::optional<Satellite> satellite = ToSatellite(system, id);
-        if (!satellite) continue;
+        const std::optional<Signal> signal = ToSignal(system, i < signals.size() ? signals[i] : 0);
+        if (!satellite || !signal) continue;
 
         SatelliteInfo info;
-        info.satellite = *satellite;
+        info.source = {*satellite, *signal};
+        if (satellite->system == SatelliteSystem::kGlonass) {
+            info.glonass_channel = ToGlonassChannel(glonass_channel);
+        }
         info.health_known = valid & kValidHealth;
         info.healthy = info.health_known && health == kHealthy;
         if (valid & kValidDataMask) {
@@ -534,29 +629,40 @@ std::optional<MeasurementReport> MeasurementAssembler::Add(const QmiFields& fiel
     const std::optional<SatelliteSystem> system = fields.Get<SatelliteSystem>(0x03);
     if (!part || !parts || !system) return std::nullopt;
 
-    if (*part != last_part_ + 1) {
-        // The last epoch's end got lost, or this one's start
-        report_ = {};
-        last_part_ = 0;
-        if (*part != 1) return std::nullopt;
-    }
-    last_part_ = *part;
+    // With many satellites, a part may itself come in several
+    uint8_t subpart = 1, subparts = 1;
+    if (!fields.Get(0x36, &subpart) || !fields.Get(0x37, &subparts)) subpart = subparts = 1;
 
-    DecodeClock(fields, &report_.clock);
-    if (std::optional<QmiReader> reader = fields.Find(0x1b)) {
-        uint8_t count = 0;
-        reader->Read(&count);
-        bool ok = true;
-        for (int i = 0; i < count && ok; i++) {
-            if (auto measurement = ReadMeasurement(*system, &*reader, &ok)) {
-                report_.measurements.push_back(*measurement);
+    const std::optional<uint32_t> counter_ms = fields.Get<uint32_t>(0x1a);
+    if (*part == 1 && subpart <= 1) {
+        report_.emplace();
+    } else if (report_ && counter_ms && report_->clock.counter_ms &&
+               counter_ms != report_->clock.counter_ms) {
+        // Another epoch, whose start got lost
+        report_.reset();
+    }
+    if (!report_) return std::nullopt;
+
+    DecodeClock(fields, &report_->clock);
+    // Each message is about one signal
+    if (auto signal = ToSignal(*system, fields.Get<uint64_t>(0x1e).value_or(0))) {
+        // The second list is for what the first has no room for
+        for (const uint8_t list : {0x1b, 0x2e}) {
+            std::optional<QmiReader> reader = fields.Find(list);
+            if (!reader) continue;
+            uint8_t count = 0;
+            reader->Read(&count);
+            bool ok = true;
+            for (int i = 0; i < count && ok && report_->measurements.size() < kMaxMeasurements;
+                 i++) {
+                if (auto measurement = ReadMeasurement(*system, *signal, &*reader, &ok)) {
+                    report_->measurements.push_back(*measurement);
+                }
             }
         }
     }
-    if (*part < *parts) return std::nullopt;
-
-    last_part_ = 0;
-    return std::exchange(report_, {});
+    if (*part < *parts || subpart < subparts) return std::nullopt;
+    return std::exchange(report_, std::nullopt);
 }
 
 std::vector<uint8_t> EncodeRegisterEvents(uint64_t events) {
@@ -620,7 +726,8 @@ std::vector<uint8_t> EncodeSetStandaloneMode() {
 }
 
 std::vector<uint8_t> EncodeSetMeasurementSystems() {
-    const uint64_t systems = kMeasureGps | kMeasureGlonass | kMeasureBeidou | kMeasureGalileo;
+    const uint64_t systems = kMeasureGps | kMeasureGlonass | kMeasureBeidou | kMeasureGalileo |
+                             kMeasureQzss | kMeasureNavic;
     return QmiFieldsWriter().Put(0x10, systems).data();
 }
 

@@ -51,7 +51,7 @@ class LocEngine {
         virtual void OnPosition(const PositionReport& report) = 0;
         // used: those in the last position
         virtual void OnSatellites(const std::vector<SatelliteInfo>& satellites,
-                                  const std::vector<Satellite>& used) = 0;
+                                  const std::vector<SatelliteSignal>& used) = 0;
         virtual void OnNmea(const std::string& sentence) = 0;
         virtual void OnMeasurements(const MeasurementReport& report) = 0;
         // The engine would start faster with these
@@ -145,7 +145,7 @@ class LocEngine {
     std::optional<uint64_t> events_;
     std::optional<LocLock> lock_;
 
-    std::vector<Satellite> satellites_used_;
+    std::vector<SatelliteSignal> signals_used_;
     MeasurementAssembler assembler_;
     OrbitLimits orbit_limits_;
     std::unique_ptr<OrbitTransfer> orbits_;

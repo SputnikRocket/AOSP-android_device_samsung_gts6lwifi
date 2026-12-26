@@ -107,11 +107,12 @@ TEST(LocProtocolTest, DecodesPositions) {
     EXPECT_EQ(report.altitude_m, std::nullopt);  // not a number
     EXPECT_EQ(report.heading_deg, std::nullopt);
     EXPECT_EQ(report.utc_ms, 1766700000000u);
-    EXPECT_EQ(report.satellites_used, (std::vector<Satellite>{{SatelliteSystem::kGps, 5},
-                                                              {SatelliteSystem::kSbas, 127},
-                                                              {SatelliteSystem::kGlonass, 6},
-                                                              {SatelliteSystem::kBeidou, 7},
-                                                              {SatelliteSystem::kGalileo, 11}}));
+    EXPECT_EQ(report.signals_used, (std::vector<SatelliteSignal>{
+                                           {{SatelliteSystem::kGps, 5}, Signal::kGpsL1Ca},
+                                           {{SatelliteSystem::kSbas, 127}, Signal::kSbasL1},
+                                           {{SatelliteSystem::kGlonass, 6}, Signal::kGlonassG1},
+                                           {{SatelliteSystem::kBeidou, 7}, Signal::kBeidouB1i},
+                                           {{SatelliteSystem::kGalileo, 11}, Signal::kGalileoE1}}));
 
     const auto timeout = QmiFieldsWriter().Put(0x01, 3u);
     EXPECT_FALSE(DecodePositionReport(QmiFields(timeout.data())).success);
@@ -133,17 +134,58 @@ TEST(LocProtocolTest, DecodesSatellites) {
 
     const auto satellites = DecodeSatelliteReport(QmiFields(fields.data()));
     ASSERT_EQ(satellites.size(), 3u);
-    EXPECT_EQ(satellites[0].satellite, (Satellite{SatelliteSystem::kGps, 12}));
+    EXPECT_EQ(satellites[0].source.satellite, (Satellite{SatelliteSystem::kGps, 12}));
     EXPECT_TRUE(satellites[0].healthy);
     EXPECT_TRUE(satellites[0].has_ephemeris);
     EXPECT_TRUE(satellites[0].has_almanac);
     EXPECT_EQ(satellites[0].elevation_deg, 45);
     EXPECT_EQ(satellites[0].azimuth_deg, 180);
     EXPECT_EQ(satellites[0].cn0_dbhz, 38.5f);
-    EXPECT_EQ(satellites[1].satellite, (Satellite{SatelliteSystem::kGlonass, 3}));
-    EXPECT_EQ(satellites[2].satellite, (Satellite{SatelliteSystem::kBeidou, 7}));
+    EXPECT_EQ(satellites[1].source.satellite, (Satellite{SatelliteSystem::kGlonass, 3}));
+    EXPECT_EQ(satellites[2].source.satellite, (Satellite{SatelliteSystem::kBeidou, 7}));
     EXPECT_FALSE(satellites[2].health_known);
     EXPECT_EQ(satellites[2].cn0_dbhz, 0);
+}
+
+TEST(LocProtocolTest, DecodesTheSignalsInUse) {
+    // Of the longer list, in place of the first. The signals of the last
+    // satellite are missing, and one is unknown.
+    const auto fields =
+            QmiFieldsWriter()
+                    .Put(0x01, 0u)
+                    .Put(0x2c, uint8_t{1}, uint16_t{9})
+                    .Put(0x36, uint8_t{3}, uint16_t{5}, uint16_t{311}, uint16_t{70})
+                    .Put(0x37, uint8_t{2}, uint64_t{0x9}, uint64_t{0x80} | uint64_t{1} << 40);
+    EXPECT_EQ(DecodePositionReport(QmiFields(fields.data())).signals_used,
+              (std::vector<SatelliteSignal>{{{SatelliteSystem::kGps, 5}, Signal::kGpsL1Ca},
+                                            {{SatelliteSystem::kGps, 5}, Signal::kGpsL5},
+                                            {{SatelliteSystem::kGalileo, 11}, Signal::kGalileoE5a},
+                                            {{SatelliteSystem::kGlonass, 6}, Signal::kGlonassG1}}));
+}
+
+TEST(LocProtocolTest, DecodesEachSignalOfASatellite) {
+    QmiWriter first;
+    first.Write(uint8_t{1});
+    PutSatellite(first, 0xff, SatelliteSystem::kGps, 1);
+    QmiWriter list;
+    list.Write(uint8_t{5});
+    PutSatellite(list, 0xff, SatelliteSystem::kGps, 12).Write(uint8_t{0});
+    PutSatellite(list, 0xff, SatelliteSystem::kGps, 12).Write(uint8_t{0});
+    PutSatellite(list, 0xff, SatelliteSystem::kGps, 13).Write(uint8_t{0});  // GLONASS's signal
+    PutSatellite(list, 0xff, SatelliteSystem::kGlonass, 70).Write(uint8_t{4});
+    PutSatellite(list, 0xff, SatelliteSystem::kGalileo, 311).Write(uint8_t{0});
+    QmiWriter signals;
+    signals.Write(uint8_t{4}, uint64_t{0x1}, uint64_t{0x8}, uint64_t{0x10}, uint64_t{0x10});
+    const auto fields = QmiFieldsWriter().Put(0x10, first).Put(0x11, list).Put(0x12, signals);
+
+    const auto satellites = DecodeSatelliteReport(QmiFields(fields.data()));
+    ASSERT_EQ(satellites.size(), 4u);
+    const Satellite gps = {SatelliteSystem::kGps, 12};
+    EXPECT_EQ(satellites[0].source, (SatelliteSignal{gps, Signal::kGpsL1Ca}));
+    EXPECT_EQ(satellites[1].source, (SatelliteSignal{gps, Signal::kGpsL5}));
+    EXPECT_EQ(satellites[1].cn0_dbhz, 38.5f);
+    EXPECT_EQ(satellites[2].glonass_channel, -4);
+    EXPECT_EQ(satellites[3].source.signal, Signal::kGalileoE1);
 }
 
 TEST(LocProtocolTest, SurvivesCutLists) {
@@ -152,7 +194,7 @@ TEST(LocProtocolTest, SurvivesCutLists) {
     PutSatellite(list, 0xff, SatelliteSystem::kGps, 12).Write(0xffu);
     const auto fields = QmiFieldsWriter().Put(0x10, list).Put(0x2c, uint8_t{9}, uint16_t{1});
     EXPECT_EQ(DecodeSatelliteReport(QmiFields(fields.data())).size(), 1u);
-    EXPECT_EQ(DecodePositionReport(QmiFields(fields.data())).satellites_used.size(), 1u);
+    EXPECT_EQ(DecodePositionReport(QmiFields(fields.data())).signals_used.size(), 1u);
 }
 
 TEST(LocProtocolTest, DecodesNmea) {
@@ -217,7 +259,7 @@ TEST(MeasurementAssemblerTest, PutsAnEpochTogether) {
 
     const auto& m = report->measurements;
     ASSERT_EQ(m.size(), 6u);
-    EXPECT_EQ(m[0].satellite, (Satellite{SatelliteSystem::kGps, 12}));
+    EXPECT_EQ(m[0].source.satellite, (Satellite{SatelliteSystem::kGps, 12}));
     EXPECT_EQ(m[0].cn0_dbhz, 38.5f);
     EXPECT_EQ(m[0].time_state, TimeState::kFull);
     EXPECT_EQ(m[0].satellite_time_ns, 345678045250000);
@@ -228,9 +270,9 @@ TEST(MeasurementAssemblerTest, PutsAnEpochTogether) {
     EXPECT_EQ(m[2].time_state, TimeState::kCodeLock);
     EXPECT_EQ(m[2].satellite_time_ns, 250000);
     EXPECT_EQ(m[3].time_state, TimeState::kNone);
-    EXPECT_EQ(m[4].satellite, (Satellite{SatelliteSystem::kGlonass, 6}));
+    EXPECT_EQ(m[4].source.satellite, (Satellite{SatelliteSystem::kGlonass, 6}));
     EXPECT_EQ(m[4].glonass_channel, -7);
-    EXPECT_EQ(m[5].satellite, (Satellite{SatelliteSystem::kGlonass, 106}));
+    EXPECT_EQ(m[5].source.satellite, (Satellite{SatelliteSystem::kGlonass, 106}));
 }
 
 TEST(MeasurementAssemblerTest, TakesTheCarrierPhaseWhileItsTracked) {
@@ -253,17 +295,67 @@ TEST(MeasurementAssemblerTest, TakesTheCarrierPhaseWhileItsTracked) {
     EXPECT_EQ(m[4].cycle_slips, std::nullopt);
 }
 
-TEST(MeasurementAssemblerTest, DropsEpochsWithLostParts) {
+TEST(MeasurementAssemblerTest, PutsTheSignalsTogether) {
     MeasurementAssembler assembler;
-    const auto first = MeasurementPart(1, 3, SatelliteSystem::kGps, {{}});
-    const auto last = MeasurementPart(3, 3, SatelliteSystem::kBeidou, {{.id = 201}});
-    const auto only = MeasurementPart(1, 1, SatelliteSystem::kGps, {{}, {.id = 13}});
-    EXPECT_FALSE(assembler.Add(QmiFields(first.data())));
-    EXPECT_FALSE(assembler.Add(QmiFields(last.data())));
-    EXPECT_FALSE(assembler.Add(QmiFields(first.data())));
-    const auto report = assembler.Add(QmiFields(only.data()));
+    const auto l1 = MeasurementPart(1, 3, SatelliteSystem::kGps, {{}, {.id = 13}});
+    auto l5 = MeasurementPart(2, 3, SatelliteSystem::kGps, {{}});
+    l5.Put(0x1e, uint64_t{0x8});
+    auto unknown = MeasurementPart(3, 3, SatelliteSystem::kGps, {{}});
+    unknown.Put(0x1e, uint64_t{1} << 40);
+    EXPECT_FALSE(assembler.Add(QmiFields(l1.data())));
+    EXPECT_FALSE(assembler.Add(QmiFields(l5.data())));
+    const auto report = assembler.Add(QmiFields(unknown.data()));
     ASSERT_TRUE(report);
-    EXPECT_EQ(report->measurements.size(), 2u);
+    const auto& m = report->measurements;
+    ASSERT_EQ(m.size(), 3u);
+    EXPECT_EQ(m[0].source.signal, Signal::kGpsL1Ca);
+    EXPECT_EQ(m[2].source, (SatelliteSignal{{SatelliteSystem::kGps, 12}, Signal::kGpsL5}));
+}
+
+TEST(MeasurementAssemblerTest, PutsSubpartsTogether) {
+    MeasurementAssembler assembler;
+    const auto subpart = [](uint8_t part, uint8_t number, uint8_t count, uint16_t id) {
+        auto fields = MeasurementPart(part, 2, SatelliteSystem::kGps, {{.id = id}});
+        // The list for more satellites has the same entries
+        const auto more = MeasurementPart(1, 1, SatelliteSystem::kGps,
+                                          {{.id = static_cast<uint16_t>(id + 1)}});
+        QmiWriter list;
+        const std::vector<uint8_t>& data = more.data();
+        // After the fields 1 to 3 and the list's own header
+        list.WriteBytes(std::span(data).subspan(4 + 4 + 7 + 3));
+        fields.Put(0x2e, list).Put(0x36, number).Put(0x37, count);
+        return fields;
+    };
+    EXPECT_FALSE(assembler.Add(QmiFields(subpart(1, 1, 2, 1).data())));
+    EXPECT_FALSE(assembler.Add(QmiFields(subpart(1, 2, 2, 3).data())));
+    EXPECT_FALSE(assembler.Add(QmiFields(subpart(2, 1, 2, 5).data())));
+    const auto report = assembler.Add(QmiFields(subpart(2, 2, 2, 7).data()));
+    ASSERT_TRUE(report);
+    ASSERT_EQ(report->measurements.size(), 8u);
+    for (int i = 0; i < 8; i++) EXPECT_EQ(report->measurements[i].source.satellite.id, i + 1);
+}
+
+TEST(MeasurementAssemblerTest, KeepsEpochsApart) {
+    MeasurementAssembler assembler;
+    const auto part = [](uint8_t number, uint32_t counter_ms) {
+        auto fields = MeasurementPart(number, 3, SatelliteSystem::kGps, {{.id = number}});
+        fields.Put(0x1a, counter_ms, uint8_t{0}, uint64_t{0}, 0u);
+        return fields;
+    };
+    // Without its start
+    EXPECT_FALSE(assembler.Add(QmiFields(part(3, 1000).data())));
+    // The end of one and the start of the next are lost
+    EXPECT_FALSE(assembler.Add(QmiFields(part(1, 2000).data())));
+    EXPECT_FALSE(assembler.Add(QmiFields(part(2, 3000).data())));
+    EXPECT_FALSE(assembler.Add(QmiFields(part(3, 3000).data())));
+    // The end of one is lost
+    EXPECT_FALSE(assembler.Add(QmiFields(part(1, 4000).data())));
+    EXPECT_FALSE(assembler.Add(QmiFields(part(1, 5000).data())));
+    EXPECT_FALSE(assembler.Add(QmiFields(part(2, 5000).data())));
+    const auto report = assembler.Add(QmiFields(part(3, 5000).data()));
+    ASSERT_TRUE(report);
+    EXPECT_EQ(report->clock.counter_ms, 5000u);
+    EXPECT_EQ(report->measurements.size(), 3u);
 }
 
 TEST(MeasurementAssemblerTest, TakesNoUncertainTime) {

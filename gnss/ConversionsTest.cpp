@@ -56,11 +56,11 @@ TEST(ConversionsTest, FlagsWhatALocationHas) {
 
 TEST(ConversionsTest, MarksTheSatellitesInUse) {
     using Flags = IGnssCallback::GnssSvFlags;
-    const Satellite gps = {SatelliteSystem::kGps, 5};
-    const Satellite galileo = {SatelliteSystem::kGalileo, 5};
-    const auto infos = ToSvInfos(
-            {{.satellite = gps, .has_ephemeris = true, .cn0_dbhz = 40}, {.satellite = galileo}},
-            {gps}, kElapsedNs);
+    const SatelliteSignal gps = {{SatelliteSystem::kGps, 5}, Signal::kGpsL1Ca};
+    const SatelliteSignal gps_l5 = {{SatelliteSystem::kGps, 5}, Signal::kGpsL5};
+    const auto infos =
+            ToSvInfos({{.source = gps, .has_ephemeris = true, .cn0_dbhz = 40}, {.source = gps_l5}},
+                      {gps}, kElapsedNs);
     ASSERT_EQ(infos.size(), 2u);
     EXPECT_EQ(infos[0].svid, 5);
     EXPECT_EQ(infos[0].cN0Dbhz, 45);
@@ -70,15 +70,19 @@ TEST(ConversionsTest, MarksTheSatellitesInUse) {
                                        static_cast<int>(Flags::HAS_EPHEMERIS_DATA) |
                                        static_cast<int>(Flags::USED_IN_FIX));
     EXPECT_EQ(infos[0].signalType->constellation, GnssConstellationType::GPS);
-    EXPECT_EQ(infos[1].signalType->constellation, GnssConstellationType::GALILEO);
+    EXPECT_EQ(infos[1].signalType->constellation, GnssConstellationType::GPS);
+    EXPECT_EQ(infos[1].carrierFrequencyHz, 1176450000);
     EXPECT_EQ(infos[1].svFlag, static_cast<int>(Flags::HAS_CARRIER_FREQUENCY));
 }
 
 TEST(ConversionsTest, KnowsTheSignals) {
-    EXPECT_EQ(ToSignalType(SatelliteSystem::kGps).carrierFrequencyHz, 1575.42e6);
-    EXPECT_EQ(ToSignalType(SatelliteSystem::kGlonass, -4).carrierFrequencyHz, 1599.75e6);
-    EXPECT_EQ(ToSignalType(SatelliteSystem::kBeidou).carrierFrequencyHz, 1561.098e6);
-    EXPECT_EQ(ToSignalType(SatelliteSystem::kBeidou).codeType, "I");
+    EXPECT_EQ(ToSignalType(Signal::kGpsL1Ca).carrierFrequencyHz, 1575.42e6);
+    EXPECT_EQ(ToSignalType(Signal::kGpsL5).carrierFrequencyHz, 1176.45e6);
+    EXPECT_EQ(ToSignalType(Signal::kGpsL5).codeType, "Q");
+    EXPECT_EQ(ToSignalType(Signal::kGlonassG1, -4).carrierFrequencyHz, 1599.75e6);
+    EXPECT_EQ(ToSignalType(Signal::kGlonassG2, -4).carrierFrequencyHz, 1244.25e6);
+    EXPECT_EQ(ToSignalType(Signal::kBeidouB1i).carrierFrequencyHz, 1561.098e6);
+    EXPECT_EQ(ToSignalType(Signal::kBeidouB1i).codeType, "I");
 }
 
 TEST(MeasurementConverterTest, ConvertsTheClock) {
@@ -115,12 +119,12 @@ TEST(MeasurementConverterTest, CountsTheClocksJumps) {
 TEST(MeasurementConverterTest, ConvertsMeasurements) {
     MeasurementReport report;
     report.measurements = {
-            {.satellite = {SatelliteSystem::kGps, 7},
+            {.source = {{SatelliteSystem::kGps, 7}, Signal::kGpsL1Ca},
              .cn0_dbhz = 41,
              .time_state = SignalMeasurement::TimeState::kFull,
              .satellite_time_ns = 1234567,
              .range_rate_mps = -300},
-            {.satellite = {SatelliteSystem::kGlonass, 6},
+            {.source = {{SatelliteSystem::kGlonass, 6}, Signal::kGlonassG1},
              .glonass_channel = -4,
              .time_state = SignalMeasurement::TimeState::kFull},
     };
@@ -143,7 +147,7 @@ TEST(MeasurementConverterTest, FollowsTheCarrierPhase) {
     const auto at = [](uint32_t counter_ms, std::optional<double> cycles, uint8_t slips) {
         MeasurementReport report;
         report.clock.counter_ms = counter_ms;
-        report.measurements = {{.satellite = {SatelliteSystem::kGps, 7},
+        report.measurements = {{.source = {{SatelliteSystem::kGps, 7}, Signal::kGpsL1Ca},
                                 .cn0_dbhz = 40,
                                 .carrier_phase_cycles = cycles,
                                 .cycle_slips = slips}};
@@ -169,6 +173,36 @@ TEST(MeasurementConverterTest, FollowsTheCarrierPhase) {
     converter.ForgetPhases();
     EXPECT_EQ(convert(at(1100, 1600, 4)).accumulatedDeltaRangeState,
               M::ADR_STATE_VALID | M::ADR_STATE_RESET);
+}
+
+TEST(MeasurementConverterTest, KeepsASatellitesSignalsApart) {
+    using M = GnssMeasurement;
+    const Satellite galileo = {SatelliteSystem::kGalileo, 7};
+    MeasurementReport report;
+    report.full_tracking = true;
+    report.clock.counter_ms = 1000;
+    report.measurements = {{.source = {galileo, Signal::kGalileoE1},
+                            .time_state = SignalMeasurement::TimeState::kBitSync,
+                            .carrier_phase_cycles = 1000,
+                            .cycle_slips = 1},
+                           {.source = {galileo, Signal::kGalileoE5a},
+                            .time_state = SignalMeasurement::TimeState::kBitSync,
+                            .carrier_phase_cycles = 1000,
+                            .cycle_slips = 2}};
+    MeasurementConverter converter;
+    converter.Convert(report, kElapsedNs);
+    report.clock.counter_ms = 2000;
+    report.measurements[1].cycle_slips = 3;
+    const GnssData data = converter.Convert(report, kElapsedNs);
+    EXPECT_TRUE(data.isFullTracking);
+    EXPECT_EQ(data.measurements[0].accumulatedDeltaRangeState, M::ADR_STATE_VALID);
+    EXPECT_EQ(data.measurements[0].state,
+              M::STATE_CODE_LOCK | M::STATE_GAL_E1BC_CODE_LOCK | M::STATE_BIT_SYNC);
+    EXPECT_NEAR(data.measurements[1].accumulatedDeltaRangeM, 254.828, 0.001);
+    EXPECT_EQ(data.measurements[1].accumulatedDeltaRangeState,
+              M::ADR_STATE_VALID | M::ADR_STATE_CYCLE_SLIP);
+    EXPECT_EQ(data.measurements[1].state,
+              M::STATE_CODE_LOCK | M::STATE_BIT_SYNC | M::STATE_2ND_CODE_LOCK);
 }
 
 TEST(ConversionsTest, DatesPastLocations) {
