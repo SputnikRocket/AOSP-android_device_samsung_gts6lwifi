@@ -413,9 +413,11 @@ PRODUCT_PACKAGES += \
     gts6lwifi_regulatory.db
 
 # The keyboard cover: the image of the FPGA it is behind, which its driver
-# loads
+# loads, and its input devices' configuration
 PRODUCT_PACKAGES += \
     gts6lwifi_pogo_gts5l.fw
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/input/Vendor_04e8_Product_a035.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/Vendor_04e8_Product_a035.idc
 
 # Wi-Fi, hotspot (hostapd) and Wi-Fi Direct (wpa_supplicant's P2P device).
 # AOSP's Wi-Fi HAL, with this device's vendor library over nl80211
