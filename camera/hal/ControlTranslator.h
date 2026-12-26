@@ -1,0 +1,88 @@
+/*
+ * Copyright (C) 2026 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+#pragma once
+
+#include <libcamera/controls.h>
+
+#include <array>
+#include <cstdint>
+#include <optional>
+
+#include "CameraInfo.h"
+
+namespace gts6lwifi {
+
+/*
+ * Translates the settings of Android's requests to libcamera's controls, and
+ * libcamera's metadata to Android's results, with the state machines that
+ * Android has for exposure, white balance and focus.
+ *
+ * toControls() and toResult() may run on two threads, but each has to see the
+ * requests in their order.
+ */
+class ControlTranslator {
+  public:
+    // `available` has the controls that the camera takes in its configuration
+    ControlTranslator(const CameraInfo& info, const libcamera::ControlInfoMap& available);
+
+    libcamera::ControlList toControls(const CameraMetadata& settings);
+
+    // Adds a frame's values to its settings, which make the result
+    void toResult(const libcamera::ControlList& metadata, CameraMetadata* result);
+    // The analogue gain of the last frame of toResult()
+    float gain() const { return mGain; }
+
+  private:
+    void focusControls(const CameraMetadata& settings, libcamera::ControlList* controls);
+    uint8_t exposureState(const CameraMetadata& settings);
+    uint8_t whiteBalanceState(const CameraMetadata& settings);
+    uint8_t focusState(const CameraMetadata& settings) const;
+
+    // A value is settled once it hasn't changed much for some frames
+    class Settling {
+      public:
+        void update(float value);
+        void restart() { mStableFrames = 0; }
+        bool settled() const;
+
+      private:
+        float mValue = 0;
+        int mStableFrames = 0;
+    };
+
+    const CameraInfo& mInfo;
+    const libcamera::ControlInfoMap& mAvailable;
+
+    // For toControls()
+    std::optional<uint8_t> mFocusMode;
+
+    // For toResult(). libcamera leaves out what it didn't compute for a frame:
+    // these are the last ones.
+    float mGain = 1;
+    std::array<float, 2> mColourGains = {1, 1};  // red and blue
+    int64_t mExposureTimeNs = 0;
+    int64_t mFrameDurationNs = 0;
+    int32_t mAfState = 0;
+    int32_t mAfPauseState = 0;
+    Settling mExposure;
+    Settling mRedGain;
+    Settling mBlueGain;
+    // The frames since a precapture trigger, if its sequence isn't over
+    std::optional<int> mPrecaptureFrames;
+};
+
+}  // namespace gts6lwifi

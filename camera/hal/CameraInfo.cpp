@@ -1,0 +1,550 @@
+/*
+ * Copyright (C) 2026 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+#define LOG_TAG "CameraHal"
+
+#include "CameraInfo.h"
+
+#include <aidl/android/hardware/camera/device/CameraBlob.h>
+#include <aidl/android/hardware/camera/device/StreamConfigurationMode.h>
+#include <aidl/android/hardware/camera/device/StreamRotation.h>
+#include <aidl/android/hardware/camera/device/StreamType.h>
+#include <android-base/logging.h>
+#include <libcamera/control_ids.h>
+#include <libcamera/formats.h>
+#include <libcamera/property_ids.h>
+#include <system/graphics.h>
+
+#include <algorithm>
+#include <span>
+#include <utility>
+
+namespace gts6lwifi {
+
+using ::aidl::android::hardware::camera::device::CameraBlob;
+using ::aidl::android::hardware::camera::device::StreamConfigurationMode;
+using ::aidl::android::hardware::camera::device::StreamRotation;
+using ::aidl::android::hardware::camera::device::StreamType;
+using ::aidl::android::hardware::camera::metadata::RequestAvailableDynamicRangeProfilesMap;
+using ::aidl::android::hardware::camera::metadata::ScalerAvailableStreamUseCases;
+using ::aidl::android::hardware::graphics::common::Dataspace;
+using ::aidl::android::hardware::graphics::common::PixelFormat;
+
+struct CameraInfo::Module {
+    const char* model;
+    uint8_t facing;
+    // Samsung publishes the pixels' size, the aperture, and the focal length
+    // that a 35 mm film camera would have, from which the lens' own follows
+    float pixelMicrometers;
+    float aperture;
+    float focalLength;
+};
+
+const CameraInfo::Module CameraInfo::kModules[] = {
+        {"s5k3m5", ANDROID_LENS_FACING_BACK, 1.0f, 2.0f, 3.15f},    // 26 mm
+        {"s5k4ha", ANDROID_LENS_FACING_FRONT, 1.12f, 2.0f, 2.75f},  // 26 mm
+        {"s5k5e9", ANDROID_LENS_FACING_BACK, 1.12f, 2.2f, 1.0f},    // 12 mm
+};
+
+namespace {
+
+constexpr int64_t kSecondNs = 1'000'000'000;
+// Frames at up to 30 per second in all sensor modes, and down to 15 in the
+// dark
+constexpr int32_t kMaxFps = 30;
+constexpr int32_t kMinFps = 15;
+constexpr int64_t kMinFrameDurationNs = kSecondNs / kMaxFps;
+constexpr int64_t kMaxFrameDurationNs = kSecondNs / kMinFps;
+// Compressing the largest photo, on one of the large cores
+constexpr int64_t kJpegStallNs = kSecondNs / 3;
+constexpr int32_t kMaxProcessedStreams = 3;
+constexpr int32_t kMaxJpegStreams = 1;
+constexpr int32_t kMaxExposureCompensation = 2 * CameraInfo::kExposureStepsPerStop;
+// The closest that the lens focuses, about 10 cm. Its positions aren't
+// calibrated.
+constexpr float kMinFocusDiopters = 10.0f;
+
+// The software ISP's frames leave out some of the sensor's columns
+constexpr int32_t kFrameBorder = 16;
+
+// The sizes of the streams besides a camera's largest ones, as far as its
+// frames have them
+constexpr Size kStreamSizes[] = {
+        {3840, 2160}, {2560, 1440}, {2048, 1536}, {1920, 1440}, {1920, 1080}, {1600, 1200},
+        {1440, 1080}, {1280, 960},  {1280, 720},  {1024, 768},  {960, 720},   {800, 600},
+        {720, 480},   {640, 480},   {640, 360},   {352, 288},   {320, 240},   {176, 144},
+};
+
+template <typename T>
+void set(CameraMetadata* metadata, uint32_t tag, const std::vector<T>& values) {
+    if (metadata->update(tag, values.data(), values.size()) != ::android::OK) {
+        LOG(ERROR) << "Cannot set the metadata 0x" << std::hex << tag;
+    }
+}
+
+void setBytes(CameraMetadata* metadata, uint32_t tag, const std::vector<uint8_t>& values) {
+    set(metadata, tag, values);
+}
+
+void setInts(CameraMetadata* metadata, uint32_t tag, const std::vector<int32_t>& values) {
+    set(metadata, tag, values);
+}
+
+void setLongs(CameraMetadata* metadata, uint32_t tag, const std::vector<int64_t>& values) {
+    set(metadata, tag, values);
+}
+
+void setFloats(CameraMetadata* metadata, uint32_t tag, const std::vector<float>& values) {
+    set(metadata, tag, values);
+}
+
+std::vector<int32_t> tagsOf(const CameraMetadata& metadata) {
+    std::vector<int32_t> tags;
+    const camera_metadata_t* buffer = metadata.getAndLock();
+    for (size_t i = 0; i < get_camera_metadata_entry_count(buffer); i++) {
+        camera_metadata_ro_entry_t entry;
+        if (get_camera_metadata_ro_entry(buffer, i, &entry) == 0) {
+            tags.push_back(static_cast<int32_t>(entry.tag));
+        }
+    }
+    metadata.unlock(buffer);
+    return tags;
+}
+
+// The largest size of an aspect ratio within another, even in both directions
+Size largestSize(Size within, Size ratio) {
+    const int32_t scale = std::min(within.width / ratio.width, within.height / ratio.height) & ~1;
+    return {ratio.width * scale, ratio.height * scale};
+}
+
+bool isWide(Size size) {
+    return size.width * 9 >= size.height * 16;
+}
+
+bool fits(Size size, Size within) {
+    return size.width <= within.width && size.height <= within.height;
+}
+
+// The sizes of libcamera's RGB frames, one for each sensor mode
+std::vector<Size> findFrameSizes(libcamera::Camera& camera) {
+    const auto raw = camera.generateConfiguration({libcamera::StreamRole::Raw});
+    const auto processed = camera.generateConfiguration({libcamera::StreamRole::Viewfinder});
+    if (!raw || raw->empty() || !processed || processed->empty()) return {};
+
+    std::vector<Size> sizes;
+    libcamera::StreamConfiguration& stream = processed->at(0);
+    for (const libcamera::Size& mode : raw->at(0).formats().sizes(raw->at(0).pixelFormat)) {
+        stream.pixelFormat = libcamera::formats::ABGR8888;
+        stream.size = libcamera::Size(mode.width - kFrameBorder, mode.height);
+        const libcamera::Size wanted = stream.size;
+        if (processed->validate() == libcamera::CameraConfiguration::Invalid ||
+            stream.pixelFormat != libcamera::formats::ABGR8888 || stream.size != wanted) {
+            LOG(WARNING) << camera.id() << ": no RGB frames in the mode " << mode;
+            continue;
+        }
+        sizes.push_back({static_cast<int32_t>(stream.size.width),
+                         static_cast<int32_t>(stream.size.height)});
+    }
+    std::sort(sizes.begin(), sizes.end(), [](Size a, Size b) {
+        return std::pair(a.width, a.height) < std::pair(b.width, b.height);
+    });
+    return sizes;
+}
+
+}  // namespace
+
+AidlMetadata toAidl(const CameraMetadata& metadata) {
+    AidlMetadata result;
+    if (metadata.isEmpty()) return result;
+    const camera_metadata_t* buffer = metadata.getAndLock();
+    const auto* bytes = reinterpret_cast<const uint8_t*>(buffer);
+    result.metadata.assign(bytes, bytes + get_camera_metadata_size(buffer));
+    metadata.unlock(buffer);
+    return result;
+}
+
+CameraMetadata fromAidl(const std::vector<uint8_t>& metadata) {
+    if (metadata.empty()) return {};
+    // Copies it if need be: it may not be aligned
+    size_t size = metadata.size();
+    return CameraMetadata(allocate_copy_camera_metadata_checked(
+            reinterpret_cast<const camera_metadata_t*>(metadata.data()), size));
+}
+
+std::unique_ptr<CameraInfo> CameraInfo::create(libcamera::Camera& camera) {
+    const std::string model(
+            camera.properties().get(libcamera::properties::Model).value_or(std::string_view()));
+    const auto module = std::find_if(std::begin(kModules), std::end(kModules),
+                                     [&model](const Module& m) { return model == m.model; });
+    if (module == std::end(kModules)) {
+        LOG(WARNING) << camera.id() << ": unknown sensor " << model;
+        return nullptr;
+    }
+
+    std::vector<Size> frameSizes = findFrameSizes(camera);
+    if (frameSizes.empty()) {
+        LOG(ERROR) << camera.id() << ": no frame sizes";
+        return nullptr;
+    }
+    return std::unique_ptr<CameraInfo>(new CameraInfo(camera, *module, std::move(frameSizes)));
+}
+
+CameraInfo::CameraInfo(const libcamera::Camera& camera, const Module& module,
+                       std::vector<Size> frameSizes)
+    : mId(camera.id()),
+      mModule(module),
+      mFrameSizes(std::move(frameSizes)),
+      mActiveArray(mFrameSizes.back()),
+      mHasAutofocus(camera.controls().count(&libcamera::controls::AfMode) != 0) {
+    mStreamSizes = {largestSize(mActiveArray, {4, 3}), largestSize(mActiveArray, {16, 9})};
+    std::copy_if(std::begin(kStreamSizes), std::end(kStreamSizes), std::back_inserter(mStreamSizes),
+                 [this](Size size) {
+                     return fits(size, mActiveArray) && size != mStreamSizes[0] &&
+                            size != mStreamSizes[1];
+                 });
+
+    addCapabilities(camera);
+    addStreams();
+    addKeys();
+}
+
+bool CameraInfo::isFront() const {
+    return mModule.facing == ANDROID_LENS_FACING_FRONT;
+}
+
+float CameraInfo::aperture() const {
+    return mModule.aperture;
+}
+
+float CameraInfo::focalLength() const {
+    return mModule.focalLength;
+}
+
+void CameraInfo::addCapabilities(const libcamera::Camera& camera) {
+    CameraMetadata* const info = &mCharacteristics;
+
+    setBytes(info, ANDROID_INFO_SUPPORTED_HARDWARE_LEVEL,
+             {ANDROID_INFO_SUPPORTED_HARDWARE_LEVEL_LIMITED});
+    setBytes(info, ANDROID_REQUEST_AVAILABLE_CAPABILITIES,
+             {ANDROID_REQUEST_AVAILABLE_CAPABILITIES_BACKWARD_COMPATIBLE});
+    setInts(info, ANDROID_REQUEST_PARTIAL_RESULT_COUNT, {1});
+    setBytes(info, ANDROID_REQUEST_PIPELINE_MAX_DEPTH, {kPipelineDepth});
+    setInts(info, ANDROID_REQUEST_MAX_NUM_INPUT_STREAMS, {0});
+    // Raw, processed, and processed with a stall
+    setInts(info, ANDROID_REQUEST_MAX_NUM_OUTPUT_STREAMS,
+            {0, kMaxProcessedStreams, kMaxJpegStreams});
+    // libcamera doesn't say which frame is the first with a request's settings
+    setInts(info, ANDROID_SYNC_MAX_LATENCY, {ANDROID_SYNC_MAX_LATENCY_UNKNOWN});
+
+    // Lens
+    setBytes(info, ANDROID_LENS_FACING, {mModule.facing});
+    setFloats(info, ANDROID_LENS_INFO_AVAILABLE_APERTURES, {mModule.aperture});
+    setFloats(info, ANDROID_LENS_INFO_AVAILABLE_FILTER_DENSITIES, {0.0f});
+    setFloats(info, ANDROID_LENS_INFO_AVAILABLE_FOCAL_LENGTHS, {mModule.focalLength});
+    setBytes(info, ANDROID_LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION,
+             {ANDROID_LENS_OPTICAL_STABILIZATION_MODE_OFF});
+    setBytes(info, ANDROID_LENS_INFO_FOCUS_DISTANCE_CALIBRATION,
+             {ANDROID_LENS_INFO_FOCUS_DISTANCE_CALIBRATION_UNCALIBRATED});
+    setFloats(info, ANDROID_LENS_INFO_MINIMUM_FOCUS_DISTANCE,
+              {mHasAutofocus ? kMinFocusDiopters : 0.0f});
+
+    // Sensor
+    const auto array = camera.properties()
+                               .get(libcamera::properties::PixelArrayArea)
+                               .value_or(libcamera::Rectangle());
+    const Size pixels = {std::max(static_cast<int32_t>(array.width), mActiveArray.width),
+                         std::max(static_cast<int32_t>(array.height), mActiveArray.height)};
+    const auto rotation = camera.properties().get(libcamera::properties::Rotation).value_or(0);
+    setInts(info, ANDROID_SENSOR_INFO_PIXEL_ARRAY_SIZE, {pixels.width, pixels.height});
+    setInts(info, ANDROID_SENSOR_INFO_ACTIVE_ARRAY_SIZE,
+            {0, 0, mActiveArray.width, mActiveArray.height});
+    setInts(info, ANDROID_SENSOR_INFO_PRE_CORRECTION_ACTIVE_ARRAY_SIZE,
+            {0, 0, mActiveArray.width, mActiveArray.height});
+    setFloats(info, ANDROID_SENSOR_INFO_PHYSICAL_SIZE,
+              {static_cast<float>(pixels.width) * mModule.pixelMicrometers / 1000,
+               static_cast<float>(pixels.height) * mModule.pixelMicrometers / 1000});
+    setLongs(info, ANDROID_SENSOR_INFO_MAX_FRAME_DURATION, {kMaxFrameDurationNs});
+    setBytes(info, ANDROID_SENSOR_INFO_TIMESTAMP_SOURCE,
+             {ANDROID_SENSOR_INFO_TIMESTAMP_SOURCE_UNKNOWN});
+    // libcamera's rotation is the sensor's, Android's that of its pictures
+    setInts(info, ANDROID_SENSOR_ORIENTATION, {(360 - rotation) % 360});
+    setInts(info, ANDROID_SENSOR_AVAILABLE_TEST_PATTERN_MODES,
+            {ANDROID_SENSOR_TEST_PATTERN_MODE_OFF});
+
+    // Exposure
+    setBytes(info, ANDROID_CONTROL_AVAILABLE_MODES, {ANDROID_CONTROL_MODE_AUTO});
+    setBytes(info, ANDROID_CONTROL_AE_AVAILABLE_MODES, {ANDROID_CONTROL_AE_MODE_ON});
+    setBytes(info, ANDROID_CONTROL_AE_AVAILABLE_ANTIBANDING_MODES,
+             {ANDROID_CONTROL_AE_ANTIBANDING_MODE_OFF, ANDROID_CONTROL_AE_ANTIBANDING_MODE_50HZ,
+              ANDROID_CONTROL_AE_ANTIBANDING_MODE_60HZ, ANDROID_CONTROL_AE_ANTIBANDING_MODE_AUTO});
+    setInts(info, ANDROID_CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES,
+            {kMinFps, kMaxFps, kMaxFps, kMaxFps});
+    setInts(info, ANDROID_CONTROL_AE_COMPENSATION_RANGE,
+            {-kMaxExposureCompensation, kMaxExposureCompensation});
+    set(info, ANDROID_CONTROL_AE_COMPENSATION_STEP,
+        std::vector<camera_metadata_rational_t>{{1, kExposureStepsPerStop}});
+    setBytes(info, ANDROID_CONTROL_AE_LOCK_AVAILABLE, {ANDROID_CONTROL_AE_LOCK_AVAILABLE_TRUE});
+
+    // White balance: libcamera has more modes than Android's names fit
+    setBytes(info, ANDROID_CONTROL_AWB_AVAILABLE_MODES,
+             {ANDROID_CONTROL_AWB_MODE_AUTO, ANDROID_CONTROL_AWB_MODE_INCANDESCENT,
+              ANDROID_CONTROL_AWB_MODE_FLUORESCENT, ANDROID_CONTROL_AWB_MODE_DAYLIGHT,
+              ANDROID_CONTROL_AWB_MODE_CLOUDY_DAYLIGHT});
+    setBytes(info, ANDROID_CONTROL_AWB_LOCK_AVAILABLE, {ANDROID_CONTROL_AWB_LOCK_AVAILABLE_TRUE});
+
+    // Focus
+    std::vector<uint8_t> afModes = {ANDROID_CONTROL_AF_MODE_OFF};
+    if (mHasAutofocus) {
+        afModes.insert(afModes.end(),
+                       {ANDROID_CONTROL_AF_MODE_AUTO, ANDROID_CONTROL_AF_MODE_CONTINUOUS_VIDEO,
+                        ANDROID_CONTROL_AF_MODE_CONTINUOUS_PICTURE});
+    }
+    setBytes(info, ANDROID_CONTROL_AF_AVAILABLE_MODES, afModes);
+    // No regions to measure exposure, white balance or focus in
+    setInts(info, ANDROID_CONTROL_MAX_REGIONS, {0, 0, 0});
+
+    // What the cameras don't have
+    setBytes(info, ANDROID_FLASH_INFO_AVAILABLE, {ANDROID_FLASH_INFO_AVAILABLE_FALSE});
+    setBytes(info, ANDROID_CONTROL_AVAILABLE_EFFECTS, {ANDROID_CONTROL_EFFECT_MODE_OFF});
+    setBytes(info, ANDROID_CONTROL_AVAILABLE_SCENE_MODES, {ANDROID_CONTROL_SCENE_MODE_DISABLED});
+    setBytes(info, ANDROID_CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES,
+             {ANDROID_CONTROL_VIDEO_STABILIZATION_MODE_OFF});
+    setBytes(info, ANDROID_COLOR_CORRECTION_AVAILABLE_ABERRATION_MODES,
+             {ANDROID_COLOR_CORRECTION_ABERRATION_MODE_OFF});
+    setBytes(info, ANDROID_HOT_PIXEL_AVAILABLE_HOT_PIXEL_MODES, {ANDROID_HOT_PIXEL_MODE_OFF});
+    setBytes(info, ANDROID_STATISTICS_INFO_AVAILABLE_FACE_DETECT_MODES,
+             {ANDROID_STATISTICS_FACE_DETECT_MODE_OFF});
+    setInts(info, ANDROID_STATISTICS_INFO_MAX_FACE_COUNT, {0});
+    setBytes(info, ANDROID_STATISTICS_INFO_AVAILABLE_HOT_PIXEL_MAP_MODES,
+             {ANDROID_STATISTICS_HOT_PIXEL_MAP_MODE_OFF});
+    setBytes(info, ANDROID_STATISTICS_INFO_AVAILABLE_LENS_SHADING_MAP_MODES,
+             {ANDROID_STATISTICS_LENS_SHADING_MAP_MODE_OFF});
+
+    // This HAL's GPU pass
+    setBytes(info, ANDROID_NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES,
+             {ANDROID_NOISE_REDUCTION_MODE_OFF, ANDROID_NOISE_REDUCTION_MODE_FAST,
+              ANDROID_NOISE_REDUCTION_MODE_HIGH_QUALITY});
+    setBytes(info, ANDROID_EDGE_AVAILABLE_EDGE_MODES,
+             {ANDROID_EDGE_MODE_OFF, ANDROID_EDGE_MODE_FAST, ANDROID_EDGE_MODE_HIGH_QUALITY});
+    // The camera service makes the zoom ratio of this and the crop region
+    setFloats(info, ANDROID_SCALER_AVAILABLE_MAX_DIGITAL_ZOOM, {kMaxZoom});
+    setBytes(info, ANDROID_SCALER_CROPPING_TYPE, {ANDROID_SCALER_CROPPING_TYPE_CENTER_ONLY});
+}
+
+void CameraInfo::addStreams() {
+    CameraMetadata* const info = &mCharacteristics;
+
+    std::vector<int32_t> configurations;
+    std::vector<int64_t> minDurations;
+    std::vector<int64_t> stallDurations;
+    for (const int32_t format : {HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED,
+                                 HAL_PIXEL_FORMAT_YCBCR_420_888, HAL_PIXEL_FORMAT_BLOB}) {
+        for (const Size size : mStreamSizes) {
+            configurations.insert(configurations.end(),
+                                  {format, size.width, size.height,
+                                   ANDROID_SCALER_AVAILABLE_STREAM_CONFIGURATIONS_OUTPUT});
+            minDurations.insert(minDurations.end(),
+                                {format, size.width, size.height, kMinFrameDurationNs});
+            stallDurations.insert(stallDurations.end(),
+                                  {format, size.width, size.height,
+                                   format == HAL_PIXEL_FORMAT_BLOB ? kJpegStallNs : 0});
+        }
+    }
+    setInts(info, ANDROID_SCALER_AVAILABLE_STREAM_CONFIGURATIONS, configurations);
+    setLongs(info, ANDROID_SCALER_AVAILABLE_MIN_FRAME_DURATIONS, minDurations);
+    setLongs(info, ANDROID_SCALER_AVAILABLE_STALL_DURATIONS, stallDurations);
+
+    // As much as the picture without compression, and Exif's segment
+    const Size largest = mStreamSizes.front();
+    setInts(info, ANDROID_JPEG_MAX_SIZE,
+            {largest.width * largest.height * 3 / 2 + 64 * 1024 +
+             static_cast<int32_t>(sizeof(CameraBlob))});
+    setInts(info, ANDROID_JPEG_AVAILABLE_THUMBNAIL_SIZES,
+            {0, 0, 160, 120, 256, 144, 320, 180, 320, 240});
+}
+
+void CameraInfo::addKeys() {
+    const std::vector<int32_t> requestKeys = tagsOf(defaultSettings(RequestTemplate::PREVIEW));
+    setInts(&mCharacteristics, ANDROID_REQUEST_AVAILABLE_REQUEST_KEYS, requestKeys);
+
+    std::vector<int32_t> resultKeys = requestKeys;
+    resultKeys.insert(resultKeys.end(),
+                      {ANDROID_CONTROL_AE_STATE, ANDROID_CONTROL_AF_STATE,
+                       ANDROID_CONTROL_AWB_STATE, ANDROID_FLASH_STATE, ANDROID_LENS_APERTURE,
+                       ANDROID_LENS_FILTER_DENSITY, ANDROID_LENS_FOCAL_LENGTH, ANDROID_LENS_STATE,
+                       ANDROID_REQUEST_PIPELINE_DEPTH, ANDROID_SENSOR_EXPOSURE_TIME,
+                       ANDROID_SENSOR_FRAME_DURATION, ANDROID_SENSOR_SENSITIVITY,
+                       ANDROID_SENSOR_TIMESTAMP, ANDROID_STATISTICS_SCENE_FLICKER});
+    setInts(&mCharacteristics, ANDROID_REQUEST_AVAILABLE_RESULT_KEYS, resultKeys);
+    // The settings that a session is best started with
+    setInts(&mCharacteristics, ANDROID_REQUEST_AVAILABLE_SESSION_KEYS,
+            {ANDROID_CONTROL_AE_TARGET_FPS_RANGE});
+
+    std::vector<int32_t> keys = tagsOf(mCharacteristics);
+    keys.push_back(ANDROID_REQUEST_AVAILABLE_CHARACTERISTICS_KEYS);
+    setInts(&mCharacteristics, ANDROID_REQUEST_AVAILABLE_CHARACTERISTICS_KEYS, keys);
+}
+
+CameraMetadata CameraInfo::defaultSettings(RequestTemplate type) const {
+    uint8_t intent;
+    bool video = false;
+    bool still = false;
+    switch (type) {
+        case RequestTemplate::PREVIEW:
+            intent = ANDROID_CONTROL_CAPTURE_INTENT_PREVIEW;
+            break;
+        case RequestTemplate::STILL_CAPTURE:
+            intent = ANDROID_CONTROL_CAPTURE_INTENT_STILL_CAPTURE;
+            still = true;
+            break;
+        case RequestTemplate::VIDEO_RECORD:
+            intent = ANDROID_CONTROL_CAPTURE_INTENT_VIDEO_RECORD;
+            video = true;
+            break;
+        case RequestTemplate::VIDEO_SNAPSHOT:
+            intent = ANDROID_CONTROL_CAPTURE_INTENT_VIDEO_SNAPSHOT;
+            video = true;
+            break;
+        default:
+            // The others need reprocessing or manual control
+            return {};
+    }
+
+    CameraMetadata settings;
+    setBytes(&settings, ANDROID_REQUEST_TYPE, {ANDROID_REQUEST_TYPE_CAPTURE});
+    setInts(&settings, ANDROID_REQUEST_ID, {0});
+
+    setBytes(&settings, ANDROID_CONTROL_CAPTURE_INTENT, {intent});
+    setBytes(&settings, ANDROID_CONTROL_MODE, {ANDROID_CONTROL_MODE_AUTO});
+    setBytes(&settings, ANDROID_CONTROL_EFFECT_MODE, {ANDROID_CONTROL_EFFECT_MODE_OFF});
+    setBytes(&settings, ANDROID_CONTROL_SCENE_MODE, {ANDROID_CONTROL_SCENE_MODE_DISABLED});
+    setBytes(&settings, ANDROID_CONTROL_VIDEO_STABILIZATION_MODE,
+             {ANDROID_CONTROL_VIDEO_STABILIZATION_MODE_OFF});
+
+    setBytes(&settings, ANDROID_CONTROL_AE_MODE, {ANDROID_CONTROL_AE_MODE_ON});
+    setBytes(&settings, ANDROID_CONTROL_AE_LOCK, {ANDROID_CONTROL_AE_LOCK_OFF});
+    setBytes(&settings, ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER,
+             {ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER_IDLE});
+    setBytes(&settings, ANDROID_CONTROL_AE_ANTIBANDING_MODE,
+             {ANDROID_CONTROL_AE_ANTIBANDING_MODE_AUTO});
+    setInts(&settings, ANDROID_CONTROL_AE_EXPOSURE_COMPENSATION, {0});
+    setInts(&settings, ANDROID_CONTROL_AE_TARGET_FPS_RANGE, {video ? kMaxFps : kMinFps, kMaxFps});
+
+    setBytes(&settings, ANDROID_CONTROL_AWB_MODE, {ANDROID_CONTROL_AWB_MODE_AUTO});
+    setBytes(&settings, ANDROID_CONTROL_AWB_LOCK, {ANDROID_CONTROL_AWB_LOCK_OFF});
+
+    uint8_t afMode = ANDROID_CONTROL_AF_MODE_OFF;
+    if (mHasAutofocus) {
+        afMode = video ? ANDROID_CONTROL_AF_MODE_CONTINUOUS_VIDEO
+                       : ANDROID_CONTROL_AF_MODE_CONTINUOUS_PICTURE;
+    }
+    setBytes(&settings, ANDROID_CONTROL_AF_MODE, {afMode});
+    setBytes(&settings, ANDROID_CONTROL_AF_TRIGGER, {ANDROID_CONTROL_AF_TRIGGER_IDLE});
+
+    setBytes(&settings, ANDROID_FLASH_MODE, {ANDROID_FLASH_MODE_OFF});
+    setBytes(&settings, ANDROID_LENS_OPTICAL_STABILIZATION_MODE,
+             {ANDROID_LENS_OPTICAL_STABILIZATION_MODE_OFF});
+    setBytes(&settings, ANDROID_COLOR_CORRECTION_ABERRATION_MODE,
+             {ANDROID_COLOR_CORRECTION_ABERRATION_MODE_OFF});
+    setBytes(&settings, ANDROID_HOT_PIXEL_MODE, {ANDROID_HOT_PIXEL_MODE_OFF});
+    setInts(&settings, ANDROID_SENSOR_TEST_PATTERN_MODE, {ANDROID_SENSOR_TEST_PATTERN_MODE_OFF});
+    setBytes(&settings, ANDROID_STATISTICS_FACE_DETECT_MODE,
+             {ANDROID_STATISTICS_FACE_DETECT_MODE_OFF});
+    setBytes(&settings, ANDROID_STATISTICS_HOT_PIXEL_MAP_MODE,
+             {ANDROID_STATISTICS_HOT_PIXEL_MAP_MODE_OFF});
+    setBytes(&settings, ANDROID_STATISTICS_LENS_SHADING_MAP_MODE,
+             {ANDROID_STATISTICS_LENS_SHADING_MAP_MODE_OFF});
+
+    setBytes(&settings, ANDROID_NOISE_REDUCTION_MODE,
+             {static_cast<uint8_t>(still ? ANDROID_NOISE_REDUCTION_MODE_HIGH_QUALITY
+                                         : ANDROID_NOISE_REDUCTION_MODE_FAST)});
+    setBytes(&settings, ANDROID_EDGE_MODE,
+             {static_cast<uint8_t>(still ? ANDROID_EDGE_MODE_HIGH_QUALITY
+                                         : ANDROID_EDGE_MODE_FAST)});
+    setInts(&settings, ANDROID_SCALER_CROP_REGION, {0, 0, mActiveArray.width, mActiveArray.height});
+
+    setBytes(&settings, ANDROID_JPEG_QUALITY, {95});
+    setBytes(&settings, ANDROID_JPEG_THUMBNAIL_QUALITY, {90});
+    setInts(&settings, ANDROID_JPEG_THUMBNAIL_SIZE, {320, 240});
+    setInts(&settings, ANDROID_JPEG_ORIENTATION, {0});
+    return settings;
+}
+
+bool CameraInfo::isSupported(const StreamConfiguration& configuration) const {
+    if (configuration.operationMode != StreamConfigurationMode::NORMAL_MODE) return false;
+    if (configuration.streams.empty()) return false;
+
+    int processed = 0;
+    int jpeg = 0;
+    for (const Stream& stream : configuration.streams) {
+        if (stream.streamType != StreamType::OUTPUT ||
+            stream.rotation != StreamRotation::ROTATION_0 || !stream.physicalCameraId.empty() ||
+            stream.useCase != ScalerAvailableStreamUseCases::
+                                      ANDROID_SCALER_AVAILABLE_STREAM_USE_CASES_DEFAULT ||
+            stream.dynamicRangeProfile !=
+                    RequestAvailableDynamicRangeProfilesMap::
+                            ANDROID_REQUEST_AVAILABLE_DYNAMIC_RANGE_PROFILES_MAP_STANDARD) {
+            return false;
+        }
+        const Size size = {stream.width, stream.height};
+        if (std::find(mStreamSizes.begin(), mStreamSizes.end(), size) == mStreamSizes.end()) {
+            return false;
+        }
+        switch (stream.format) {
+            case PixelFormat::IMPLEMENTATION_DEFINED:
+            case PixelFormat::YCBCR_420_888:
+                processed++;
+                break;
+            case PixelFormat::BLOB:
+                // Not depth, HEIC or Ultra HDR
+                if (stream.dataSpace != Dataspace::JFIF && stream.dataSpace != Dataspace::UNKNOWN &&
+                    static_cast<int32_t>(stream.dataSpace) != HAL_DATASPACE_JFIF) {
+                    return false;
+                }
+                jpeg++;
+                break;
+            default:
+                return false;
+        }
+    }
+    if (processed > kMaxProcessedStreams || jpeg > kMaxJpegStreams) return false;
+
+    const CameraMetadata parameters = fromAidl(configuration.sessionParams.metadata);
+    const camera_metadata_ro_entry fps = parameters.find(ANDROID_CONTROL_AE_TARGET_FPS_RANGE);
+    if (fps.count == 2 && (fps.data.i32[1] != kMaxFps ||
+                           (fps.data.i32[0] != kMinFps && fps.data.i32[0] != kMaxFps))) {
+        return false;
+    }
+    const camera_metadata_ro_entry stabilization =
+            parameters.find(ANDROID_CONTROL_VIDEO_STABILIZATION_MODE);
+    return stabilization.count == 0 ||
+           stabilization.data.u8[0] == ANDROID_CONTROL_VIDEO_STABILIZATION_MODE_OFF;
+}
+
+Size CameraInfo::frameSizeFor(const std::vector<Stream>& streams) const {
+    // The smaller modes cut off the picture's top and bottom, which only wide
+    // streams don't show
+    for (const Size frame : mFrameSizes) {
+        const bool enough = std::all_of(streams.begin(), streams.end(), [&](const Stream& stream) {
+            const Size size = {stream.width, stream.height};
+            return fits(size, frame) && isWide(size);
+        });
+        if (enough) return frame;
+    }
+    return mActiveArray;
+}
+
+}  // namespace gts6lwifi
