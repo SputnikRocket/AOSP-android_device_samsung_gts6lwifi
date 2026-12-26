@@ -282,6 +282,12 @@ TEST(LocProtocolTest, EncodesSessions) {
     EXPECT_EQ(QmiFields(periodic).Get<uint32_t>(0x10), 1u);
     EXPECT_EQ(QmiFields(periodic).Get<uint32_t>(0x11), 2u);
     EXPECT_EQ(QmiFields(periodic).Get<uint32_t>(0x13), 5000u);
+    uint32_t power_mode, time_between_measurements;
+    ASSERT_TRUE(QmiFields(periodic).Get(0x1a, &power_mode, &time_between_measurements));
+    EXPECT_EQ(power_mode, 2u);
+    EXPECT_EQ(time_between_measurements, 0u);
+    const Bytes full_tracking = fields_of({.full_tracking = true});
+    EXPECT_EQ(QmiFields(full_tracking).Get<uint32_t>(0x1a), 1u);
     const Bytes single = fields_of({.single = true});
     EXPECT_EQ(QmiFields(single).Get<uint32_t>(0x10), 2u);
     EXPECT_EQ(QmiFields(single).Get<uint32_t>(0x11), 3u);

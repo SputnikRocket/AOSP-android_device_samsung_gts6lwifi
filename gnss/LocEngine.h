@@ -32,6 +32,11 @@ namespace gts6lwifi::gnss {
 // The engine reports no more often than this
 constexpr int32_t kMinIntervalMs = 1000;
 
+struct MeasurementConfig {
+    uint32_t interval_ms = kMinIntervalMs;
+    bool full_tracking = false;
+};
+
 /*
  * The modem's GNSS engine: keeps it doing what's asked for here, over the
  * modem's restarts too. Everything can be called from any thread, and returns
@@ -77,7 +82,7 @@ class LocEngine {
     void SetSatellitesWanted(bool wanted);
     void SetNmeaWanted(bool wanted);
     // Nothing for no measurements
-    void SetMeasurementInterval(std::optional<uint32_t> interval_ms);
+    void SetMeasurements(std::optional<MeasurementConfig> config);
 
     // The modem gathers positions by itself, beside any session. Nothing to
     // stop.
@@ -133,7 +138,7 @@ class LocEngine {
     bool positions_wanted_ = false;
     bool satellites_wanted_ = false;
     bool nmea_wanted_ = false;
-    std::optional<uint32_t> measurement_interval_ms_;
+    std::optional<MeasurementConfig> measurement_config_;
 
     // What the modem was last told
     std::optional<SessionConfig> session_;

@@ -95,9 +95,9 @@ void LocEngine::SetNmeaWanted(bool wanted) {
     });
 }
 
-void LocEngine::SetMeasurementInterval(std::optional<uint32_t> interval_ms) {
-    client_.Post([this, interval_ms] {
-        measurement_interval_ms_ = interval_ms;
+void LocEngine::SetMeasurements(std::optional<MeasurementConfig> config) {
+    client_.Post([this, config] {
+        measurement_config_ = config;
         Update();
     });
 }
@@ -217,7 +217,10 @@ void LocEngine::OnIndication(uint16_t message, const QmiFields& fields) {
             listener_->OnNmea(DecodeNmea(fields));
             break;
         case kLocMeasurementReport:
-            if (auto report = assembler_.Add(fields)) listener_->OnMeasurements(*report);
+            if (auto report = assembler_.Add(fields)) {
+                report->full_tracking = session_ && session_->full_tracking;
+                listener_->OnMeasurements(*report);
+            }
             break;
         case kLocTimeRequest:
             listener_->OnTimeRequest();
@@ -245,10 +248,11 @@ void LocEngine::OnIndication(uint16_t message, const QmiFields& fields) {
 
 std::optional<SessionConfig> LocEngine::WantedSession() const {
     if (!enabled_) return std::nullopt;
-    if (!measurement_interval_ms_) {
+    if (!measurement_config_) {
         return positions_wanted_ ? std::optional(position_config_) : std::nullopt;
     }
-    SessionConfig config = {.interval_ms = *measurement_interval_ms_};
+    SessionConfig config = {.interval_ms = measurement_config_->interval_ms,
+                            .full_tracking = measurement_config_->full_tracking};
     if (positions_wanted_) {
         config.interval_ms = std::min(config.interval_ms, position_config_.interval_ms);
     }
@@ -266,7 +270,7 @@ uint64_t LocEngine::WantedEvents() const {
     if (positions_wanted_ || satellites_wanted_) events |= kEventPosition;
     if (satellites_wanted_) events |= kEventSatellites;
     if (nmea_wanted_) events |= kEventNmea;
-    if (measurement_interval_ms_) events |= kEventMeasurements;
+    if (measurement_config_) events |= kEventMeasurements;
     return events;
 }
 

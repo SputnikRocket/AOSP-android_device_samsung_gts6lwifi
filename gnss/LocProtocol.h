@@ -23,9 +23,11 @@
  *
  * Their layout is that of Qualcomm's location_service_v02.h, in the copies
  * that AOSP published for the Nexus 5X (device/lge/bullhead) and that Code
- * Aurora published with Android 9 (vendor/qcom/opensource/location). Later
- * modems add fields to these messages, under types of their own, and keep the
- * ones here.
+ * Aurora published with Android 9 (vendor/qcom/opensource/location). What came
+ * after those is from the tables that stock's own libloc_api_v02 encodes and
+ * decodes its messages by (version 2.0x81), and from what it does with them.
+ * Newer versions add fields to the messages, under types of their own, and
+ * keep the older ones.
  *
  * The service answers each request with a response, which only says if it took
  * it. Most requests then get an indication with the same message ID, with how
@@ -124,6 +126,8 @@ struct SessionConfig {
     bool single = false;
     uint32_t interval_ms = 1000;
     uint32_t accuracy_m = 0;
+    // Keeps the receiver on between measurements
+    bool full_tracking = false;
 
     bool operator==(const SessionConfig&) const = default;
 };
@@ -214,6 +218,7 @@ struct ReceiverClock {
 
 struct MeasurementReport {
     ReceiverClock clock;
+    bool full_tracking = false;
     std::vector<SignalMeasurement> measurements;
 };
 

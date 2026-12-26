@@ -219,6 +219,7 @@ GnssData MeasurementConverter::Convert(const MeasurementReport& report, int64_t 
     data.clock = ConvertClock(report.clock, elapsed_ns);
     if (discontinuities_ != last_discontinuities) ForgetPhases();
     data.elapsedRealtime = ToElapsedRealtime(elapsed_ns);
+    data.isFullTracking = report.full_tracking;
 
     data.measurements.reserve(report.measurements.size());
     std::vector<Phase> phases;

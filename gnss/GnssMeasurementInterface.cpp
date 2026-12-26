@@ -37,20 +37,21 @@ ScopedAStatus GnssMeasurementInterface::setCallback(
                                              .intervalMs = kMinIntervalMs});
 }
 
-// Neither full tracking nor correlation vectors can be asked of this engine,
-// as far as its known messages go. The reports say so.
+// This engine has no correlation vectors to give
 ScopedAStatus GnssMeasurementInterface::setCallbackWithOptions(
         const std::shared_ptr<IGnssMeasurementCallback>& callback, const Options& options) {
     if (!callback) return ScopedAStatus::fromServiceSpecificError(IGnss::ERROR_INVALID_ARGUMENT);
     callback_.Set(callback);
     new_callback_ = true;
-    engine_->SetMeasurementInterval(std::max(options.intervalMs, kMinIntervalMs));
+    engine_->SetMeasurements(MeasurementConfig{
+            .interval_ms = static_cast<uint32_t>(std::max(options.intervalMs, kMinIntervalMs)),
+            .full_tracking = options.enableFullTracking});
     return ScopedAStatus::ok();
 }
 
 ScopedAStatus GnssMeasurementInterface::close() {
     callback_.Clear();
-    engine_->SetMeasurementInterval(std::nullopt);
+    engine_->SetMeasurements(std::nullopt);
     return ScopedAStatus::ok();
 }
 
