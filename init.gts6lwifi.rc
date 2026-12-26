@@ -32,11 +32,13 @@ on post-fs
     # the remote processors' loader (which starts the ADSP, CDSP and SLPI;
     # rmtfs starts the modem), the Wi-Fi stack (cfg80211 reads
     # regulatory.db as it loads), Bluetooth's UART driver (hci_qca loads
-    # the controller's firmware on its first setup) and the video codec's
-    # driver (Venus, with its decoder and encoder). Then the camera
-    # subsystem, after Venus: its video nodes would otherwise take
-    # /dev/video0 to 15, and v4l2_codec2 only looks among /dev/video0 to 9.
-    exec u:r:vendor_modprobe:s0 -- /vendor/bin/modprobe -a -d /vendor/lib/modules qcom_q6v5_pas ath10k_snoc hci_uart venus-dec venus-enc qcom-camss
+    # the controller's firmware on its first setup), the keyboard cover's
+    # driver (which has the FPGA between the cover and the tablet
+    # configured) and the video codec's driver (Venus, with its decoder and
+    # encoder). Then the camera subsystem, after Venus: its video nodes
+    # would otherwise take /dev/video0 to 15, and v4l2_codec2 only looks
+    # among /dev/video0 to 9.
+    exec u:r:vendor_modprobe:s0 -- /vendor/bin/modprobe -a -d /vendor/lib/modules qcom_q6v5_pas ath10k_snoc hci_uart samsung-ef-dt860 venus-dec venus-enc qcom-camss
 
 on late-fs
     mount_all /vendor/etc/fstab.${ro.hardware} --late

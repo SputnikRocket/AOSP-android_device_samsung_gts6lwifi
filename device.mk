@@ -412,6 +412,11 @@ PRODUCT_PACKAGES += \
     gts6lwifi_firmware-5.bin \
     gts6lwifi_regulatory.db
 
+# The keyboard cover: the image of the FPGA it is behind, which its driver
+# loads
+PRODUCT_PACKAGES += \
+    gts6lwifi_pogo_gts5l.fw
+
 # Wi-Fi, hotspot (hostapd) and Wi-Fi Direct (wpa_supplicant's P2P device).
 # AOSP's Wi-Fi HAL, with this device's vendor library over nl80211
 # (wifi/hal): Android sets the country code through it, which it must before
