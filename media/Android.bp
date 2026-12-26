@@ -39,6 +39,7 @@ cc_binary {
         "libavservices_minijail",
         "libEGL",
         "libGLESv2",
+        "libGLESv3",
         "libbase",
         "libbinder_ndk",
         "libcutils",
@@ -85,6 +86,7 @@ cc_test {
     shared_libs: [
         "libEGL",
         "libGLESv2",
+        "libGLESv3",
         "libbase",
         "libcutils",
         "libnativewindow",
