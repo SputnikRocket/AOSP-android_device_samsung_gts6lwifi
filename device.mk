@@ -386,10 +386,12 @@ PRODUCT_PACKAGES += \
     gts6lwifi_hexagonrpcd_soc_id \
     gts6lwifi_hexagonrpcd_ssc_core
 
-# The sensors HAL: AOSP's multi-HAL, with this device's sub-HAL for the
-# sensor core (sensors/hal), which hals.conf lists
+# The sensors HAL: AOSP's multi-HAL, with this device's sub-HALs, which
+# hals.conf lists: for the sensor core (sensors/hal), and for the grip
+# sensors, which the kernel drives (sensors/grip)
 PRODUCT_PACKAGES += \
     android.hardware.sensors-service.multihal \
+    sensors.grip.gts6lwifi \
     sensors.ssc.gts6lwifi \
     sensors.ssc.gts6lwifi.hals.conf
 
@@ -424,6 +426,13 @@ endif
 PRODUCT_PACKAGES += \
     gts6lwifi_firmware-5.bin \
     gts6lwifi_regulatory.db
+
+# The keyboard cover: the image of the FPGA it is behind, which its driver
+# loads, and its input devices' configuration
+PRODUCT_PACKAGES += \
+    gts6lwifi_pogo_gts5l.fw
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/input/Vendor_04e8_Product_a035.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/Vendor_04e8_Product_a035.idc
 
 # Wi-Fi, hotspot (hostapd) and Wi-Fi Direct (wpa_supplicant's P2P device).
 # AOSP's Wi-Fi HAL, with this device's vendor library over nl80211

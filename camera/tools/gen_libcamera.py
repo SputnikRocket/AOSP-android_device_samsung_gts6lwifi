@@ -30,6 +30,11 @@ REFPT_CT = [12000, 7500, 6500, 5000, None, 4000, None, 2850, 2300, 1500]
 REFPT_NAME = ['High', 'D75', 'D65', 'D50', 'CW', '4000K', 'TL84', 'A', 'Horizon', 'Low']
 
 
+# The sensors with a focus lens, and the position that stock starts it at (its kernel's
+# cam_actuator_init()). Stock's own autofocus tuning isn't decoded.
+LENS_DEFAULT = {'S5K3M5': 299}
+
+
 def f(u):
     """The IEEE single in a slot's low half."""
     return struct.unpack('<f', struct.pack('<I', u & 0xffffffff))[0]
@@ -184,6 +189,14 @@ def generate(d, sensor, source):
 
     w('  - Adjust:')
     w('  - Agc:')
+
+    # Autofocus: 16 coarse steps over the lens' 10 bits, then finer ones
+    lens_default = LENS_DEFAULT.get(sensor.split()[0])
+    if lens_default is not None:
+        w('  - Af:')
+        w('      defaultPosition: %d' % lens_default)
+        w('      coarseStep: 64')
+        w('      fineStep: 16')
     w('...')
     return '\n'.join(lines) + '\n'
 

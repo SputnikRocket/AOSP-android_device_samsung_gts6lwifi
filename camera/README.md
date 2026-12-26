@@ -68,6 +68,12 @@ flash).
   interpolated from 13 to 17, the greens averaged, and the few corner gains
   above 3.98 (the S5K3M5's red, up to 4.3) clipped.
 
+* **Autofocus**, for the S5K3M5's lens: only the position that stock's kernel
+  starts the lens at, 299 of 1023, which is where it stays in manual mode and
+  returns to if focusing fails. The steps of the scan are ours, 64 and then
+  16. The software ISP has no autofocus of its own: it comes from
+  [a patch](../patches/external/libcamera-upstream/50-softisp-autofocus.patch).
+
 ## What they don't
 
 * **Gamma** (`gamma15_ipe`): stock's curve is a 257-point table in 10 bits,
@@ -77,7 +83,8 @@ flash).
   `tf10`, `asf30`, `ltm13`, ...): the software ISP has none of them.
 * **Exposure** (`Metering`): the software ISP's AGC has its own targets.
 * **Per-module calibration**: stock scales the lens shading with each
-  module's factory calibration from its EEPROM; not read yet.
+  module's factory calibration from its EEPROM; not read yet. Nor is the
+  lens' calibration there, so its positions are not distances.
 
 ## Regenerating them
 

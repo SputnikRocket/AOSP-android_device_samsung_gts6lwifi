@@ -39,6 +39,8 @@ genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0049/
 # when its firmware restarts
 genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0049/wakeup	u:object_r:sysfs_wakeup:s0
 genfscon sysfs   /devices/platform/soc@0/18800000.wifi/wakeup				u:object_r:sysfs_wakeup:s0
+# The keyboard cover's, whose keys wake the tablet
+genfscon sysfs   /devices/platform/soc@0/ac0000.geniqup/a80000.i2c/i2c-7/7-002a/wakeup	u:object_r:sysfs_wakeup:s0
 # The touchscreen's, which wakes the tablet on a double tap, and whether it
 # may, which the power HAL sets
 genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c80000.i2c/i2c-3/3-0049/wakeup	u:object_r:sysfs_wakeup:s0
@@ -65,3 +67,6 @@ genfscon sysfs   /class/backlight							u:object_r:sysfs_gts6lwifi_backlight:s0
 # The kernel's swappiness and console log level, which init sets
 genfscon proc    /sys/vm/swappiness						u:object_r:proc_gts6lwifi_swappiness:s0
 genfscon proc    /sys/kernel/printk						u:object_r:proc_gts6lwifi_printk:s0
+# The grip sensors, on their two I2C buses (i2c-grip and i2c-grip-wifi), which
+# the sensors HAL reads and sets
+genfscon sysfs   /devices/platform/i2c-grip						u:object_r:sysfs_gts6lwifi_grip:s0
