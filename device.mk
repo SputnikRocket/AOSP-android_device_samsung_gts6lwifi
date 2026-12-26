@@ -241,10 +241,12 @@ PRODUCT_PACKAGES += \
     android.hardware.vibrator-service.gts6lwifi
 
 # Location: the modem's GNSS engine, through its QMI service (gnss/).
+# gps_debug.conf tells the framework where to download predicted orbits.
 PRODUCT_PACKAGES += \
     android.hardware.gnss-service.gts6lwifi
 
 PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/gnss/gps_debug.conf:$(TARGET_COPY_OUT_VENDOR)/etc/gps_debug.conf \
     frameworks/native/data/etc/android.hardware.location.gps.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.location.gps.xml
 
 # USB-C: AOSP's USB HAL, which follows the kernel's Type-C port (the
