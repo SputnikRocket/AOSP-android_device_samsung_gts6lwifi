@@ -138,10 +138,11 @@ void compare(AHardwareBuffer* buffer, Size size, const std::vector<uint8_t>& rgb
         }
     }
     EXPECT_EQ(AHardwareBuffer_unlock(buffer, nullptr), 0);
-    // Half a step for the rounding, and a bit for the texture filter's
+    // Half a step for the rounding. The texture filter, whose weights have
+    // eight bits, adds the most between the noise's pixels.
     EXPECT_LE(luma, 0.6);
-    EXPECT_LE(blue, 1.0);
-    EXPECT_LE(red, 1.0);
+    EXPECT_LE(blue, 1.25);
+    EXPECT_LE(red, 1.25);
 }
 
 class GpuConverterTest : public testing::TestWithParam<Size> {};
