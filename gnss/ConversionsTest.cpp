@@ -63,7 +63,9 @@ TEST(ConversionsTest, MarksTheSatellitesInUse) {
             {gps}, kElapsedNs);
     ASSERT_EQ(infos.size(), 2u);
     EXPECT_EQ(infos[0].svid, 5);
-    EXPECT_EQ(infos[0].cN0Dbhz, 40);
+    EXPECT_EQ(infos[0].cN0Dbhz, 45);
+    EXPECT_EQ(infos[0].basebandCN0DbHz, 40);
+    EXPECT_EQ(infos[1].cN0Dbhz, 0);
     EXPECT_EQ(infos[0].svFlag, static_cast<int>(Flags::HAS_CARRIER_FREQUENCY) |
                                        static_cast<int>(Flags::HAS_EPHEMERIS_DATA) |
                                        static_cast<int>(Flags::USED_IN_FIX));

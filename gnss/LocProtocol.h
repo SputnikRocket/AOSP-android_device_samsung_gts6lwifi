@@ -172,7 +172,7 @@ struct SatelliteInfo {
     bool has_almanac = false;
     float elevation_deg = 0;
     float azimuth_deg = 0;
-    float cn0_dbhz = 0;
+    float cn0_dbhz = 0;  // in the baseband, after the losses on the way there
 };
 
 // What was measured of a satellite's signal
@@ -186,7 +186,7 @@ struct SignalMeasurement {
 
     Satellite satellite;
     std::optional<int> glonass_channel;
-    float cn0_dbhz = 0;
+    float cn0_dbhz = 0;  // in the baseband
     TimeState time_state = TimeState::kNone;
     // When the satellite sent the signal, as far as time_state goes
     int64_t satellite_time_ns = 0;

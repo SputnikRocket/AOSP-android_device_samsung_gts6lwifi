@@ -42,7 +42,15 @@ constexpr double kGlonassChannelHz = 562.5e3;
 constexpr double kBeidouB1Hz = 1561.098e6;
 constexpr double kNavicL5Hz = 1176.45e6;
 
+// What stock adds to the engine's figure, on this model, for the strength at
+// the antenna
+constexpr float kAntennaLossDb = 5;
+
 constexpr double kLightSpeedMps = 299792458;
+
+float ToAntennaCn0(float baseband_dbhz) {
+    return baseband_dbhz > 0 ? baseband_dbhz + kAntennaLossDb : 0;
+}
 
 int32_t ToMeasurementState(SatelliteSystem system, SignalMeasurement::TimeState state) {
     const bool glonass = system == SatelliteSystem::kGlonass;
@@ -79,7 +87,7 @@ GnssMeasurement ToMeasurement(const SignalMeasurement& m) {
     measurement.state = ToMeasurementState(m.satellite.system, m.time_state);
     measurement.receivedSvTimeInNs = m.satellite_time_ns;
     measurement.receivedSvTimeUncertaintyInNs = m.satellite_time_uncertainty_ns;
-    measurement.antennaCN0DbHz = m.cn0_dbhz;
+    measurement.antennaCN0DbHz = ToAntennaCn0(m.cn0_dbhz);
     measurement.basebandCN0DbHz = m.cn0_dbhz;
     measurement.pseudorangeRateMps = m.range_rate_mps;
     measurement.pseudorangeRateUncertaintyMps = m.range_rate_uncertainty_mps;
@@ -187,7 +195,7 @@ std::vector<IGnssCallback::GnssSvInfo> ToSvInfos(const std::vector<SatelliteInfo
         IGnssCallback::GnssSvInfo& info = infos.emplace_back();
         info.svid = satellite.satellite.id;
         info.constellation = ToConstellation(satellite.satellite.system);
-        info.cN0Dbhz = satellite.cn0_dbhz;
+        info.cN0Dbhz = ToAntennaCn0(satellite.cn0_dbhz);
         info.basebandCN0DbHz = satellite.cn0_dbhz;
         info.elevationDegrees = satellite.elevation_deg;
         info.azimuthDegrees = satellite.azimuth_deg;
