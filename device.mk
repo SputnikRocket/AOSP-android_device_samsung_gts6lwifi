@@ -350,12 +350,14 @@ PRODUCT_VENDOR_PROPERTIES += \
 
 # Cameras: upstream libcamera, with its software ISP for the camera
 # subsystem's raw frames and stock's ISP tuning (camera/), built once its
-# checkout is set up (camera/libcamera/README.md). No camera HAL yet: `cam`
-# (userdebug) captures from the shell. libcamera logs to logcat with
-# LIBCAMERA_LOG_FILE=syslog.
+# checkout is set up (camera/libcamera/README.md), and the camera HAL over it
+# (camera/hal). There is no flash. `cam` (userdebug) captures from the shell.
+# libcamera logs to logcat with LIBCAMERA_LOG_FILE=syslog.
 ifneq ($(wildcard external/libcamera-upstream/Android.bp),)
 PRODUCT_SOONG_NAMESPACES += external/libcamera-upstream
+$(call soong_config_set_bool,gts6lwifi,libcamera,true)
 PRODUCT_PACKAGES += \
+    android.hardware.camera.provider-service.gts6lwifi \
     libcamera \
     ipa_softisp \
     libcamera_softisp_uncalibrated.yaml \
@@ -363,6 +365,10 @@ PRODUCT_PACKAGES += \
     gts6lwifi_libcamera_tuning_s5k4ha \
     gts6lwifi_libcamera_tuning_s5k5e9
 PRODUCT_PACKAGES_DEBUG += cam
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/camera/media_profiles_V1_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_profiles_V1_0.xml \
+    frameworks/native/data/etc/android.hardware.camera.autofocus.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.autofocus.xml \
+    frameworks/native/data/etc/android.hardware.camera.front.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.front.xml
 endif
 
 #

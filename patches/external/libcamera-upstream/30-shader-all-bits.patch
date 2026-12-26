@@ -1,0 +1,263 @@
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 20:15:40 +0000
+Subject: [PATCH] shaders: bayer_1x_packed: Use all bits of the pixels
+
+The shader left out the least significant bits of the packed formats'
+pixels, which shows as banding in the shadows once the gains and the gamma
+curve have stretched them. Read them too, from the last byte of each group
+of pixels. Lines of three pixels have theirs in two bytes at most, so this
+takes 15 texture reads per pixel instead of 9.
+
+Mirror the neighbours of the pixels at the edges while at it. Clamping their
+coordinates mixed the Bayer pattern's colours there.
+---
+ src/libcamera/shaders/bayer_1x_packed.frag | 158 ++++++++-------------
+ src/libcamera/software_isp/debayer_egl.cpp |   2 +
+ src/libcamera/software_isp/debayer_egl.h   |   1 +
+ 3 files changed, 66 insertions(+), 95 deletions(-)
+
+diff --git a/src/libcamera/shaders/bayer_1x_packed.frag b/src/libcamera/shaders/bayer_1x_packed.frag
+index e613340..6b0940a 100644
+--- a/src/libcamera/shaders/bayer_1x_packed.frag
++++ b/src/libcamera/shaders/bayer_1x_packed.frag
+@@ -24,46 +24,27 @@ precision highp float;
+ #endif
+ 
+ /*
+- * These constants are used to select the bytes containing the HS part of
+- * the pixel value:
+- * BPP - bytes per pixel,
+- * THRESHOLD_L = fract(BPP) * 0.5 + 0.02
+- * THRESHOLD_H = 1.0 - fract(BPP) * 1.5 + 0.02
+- * Let X is the x coordinate in the texture measured in bytes (so that the
+- * range is from 0 to (stride_-1)) aligned on the nearest pixel.
+- * E.g. for RAW10P:
+- * -------------+-------------------+-------------------+--
+- *  pixel No    |  0   1    2   3   |  4   5    6   7   | ...
+- * -------------+-------------------+-------------------+--
+- *  byte offset | 0   1   2   3   4 | 5   6   7   8   9 | ...
+- * -------------+-------------------+-------------------+--
+- *      X       | 0.0 1.25 2.5 3.75 | 5.0 6.25 7.5 8.75 | ...
+- * -------------+-------------------+-------------------+--
+- * If fract(X) < THRESHOLD_L then the previous byte contains the LS
+- * bits of the pixel values and needs to be skipped.
+- * If fract(X) > THRESHOLD_H then the next byte contains the LS bits
+- * of the pixel values and needs to be skipped.
++ * Pixels are packed in groups, of GROUP bytes with the 8 most significant bits
++ * of a pixel each, followed by one byte with the least significant bits of all
++ * the group's pixels, the first pixel's lowest.
+  */
+ #if defined(RAW10P)
+-#define BPP		1.25
+-#define THRESHOLD_L	0.14
+-#define THRESHOLD_H	0.64
++#define GROUP		4.0
+ #elif defined(RAW12P)
+-#define BPP		1.5
+-#define THRESHOLD_L	0.27
+-#define THRESHOLD_H	0.27
++#define GROUP		2.0
+ #else
+ #error Invalid raw format
+ #endif
+ 
+-
+ varying vec2 textureOut;
+ 
+-/* the texture size in pixels */
++/* the image size in pixels */
+ uniform vec2 tex_size;
+-uniform vec2 tex_step;
+ uniform vec2 tex_bayer_first_red;
+ 
++/* the texture's size in texels, which hold a byte each */
++uniform vec2 texture_size;
++
+ uniform sampler2D tex_y;
+ uniform vec3 awb;
+ uniform mat3 ccm;
+@@ -84,69 +65,62 @@ float apply_contrast(float value)
+ 		return 1.0 - 0.5 * pow((1.0 - value) / 0.5, contrastExp);
+ }
+ 
+-void main(void)
++/* Read the byte at the given position in the image. */
++float fetch_byte(float x, float y)
+ {
+-	vec3 rgb;
++	vec2 texel = vec2(x, y);
+ 
+-	/*
+-	 * center_bytes holds the coordinates of the MS byte of the pixel
+-	 * being sampled on the [0, stride-1/height-1] range.
+-	 * center_pixel holds the coordinates of the pixel being sampled
+-	 * on the [0, width/height-1] range.
+-	 */
+-	vec2 center_bytes;
+-	vec2 center_pixel;
+-
+-	/*
+-	 * x- and y-positions of the adjacent pixels on the [0, 1] range.
+-	 */
+-	vec2 xcoords;
+-	vec2 ycoords;
+-
+-	/*
+-	 * The coordinates passed to the shader in textureOut may point
+-	 * to a place in between the pixels if the texture format doesn't
+-	 * match the image format. In particular, MIPI packed raw Bayer
+-	 * formats don't have a matching texture format.
+-	 * In this case align the coordinates to the left nearest pixel
+-	 * by hand.
+-	 */
+-	center_pixel = floor(textureOut * tex_size);
+-	center_bytes.y = center_pixel.y;
++	return floor(texture2D(tex_y, (texel + 0.5) / texture_size).r * 255.0 + 0.5);
++}
+ 
+-	/*
+-	 * Add a small number (a few mantissa's LSBs) to avoid float
+-	 * representation issues. Maybe paranoic.
+-	 */
+-	center_bytes.x = BPP * center_pixel.x + 0.02;
++/*
++ * Read three pixels of a line, of which the outer two are neighbours of the
++ * middle one, and scale them to the [0, 1] range.
++ */
++vec3 fetch_pixels(vec3 x, float y)
++{
++	vec3 group = floor(x / GROUP);
++	vec3 index = x - group * GROUP;
++	vec3 msb = vec3(fetch_byte(x.x + group.x, y),
++			fetch_byte(x.y + group.y, y),
++			fetch_byte(x.z + group.z, y));
++
++	/* The three pixels are in two groups at most. */
++	float lsb0 = fetch_byte(group.x * (GROUP + 1.0) + GROUP, y);
++	float lsb2 = group.z == group.x ?
++		     lsb0 : fetch_byte(group.z * (GROUP + 1.0) + GROUP, y);
++	vec3 lsb = vec3(lsb0, group.y == group.x ? lsb0 : lsb2, lsb2);
+ 
+-	float fract_x = fract(center_bytes.x);
++#if defined(RAW10P)
++	/* Divide by 1, 4, 16 and 64 for the pixels 0 to 3 of a group. */
++	vec3 shift = 1.0 + 3.0 * step(1.0, index) + 12.0 * step(2.0, index) +
++		     48.0 * step(3.0, index);
++	lsb = mod(floor(lsb / shift), 4.0);
+ 
+-	/*
+-	 * The below floor() call ensures that center_bytes.x points
+-	 * at one of the bytes representing the 8 higher bits of
+-	 * the pixel value, not at the byte containing the LS bits
+-	 * of the group of the pixels.
+-	 */
+-	center_bytes.x = floor(center_bytes.x);
+-	center_bytes *= tex_step;
++	return (msb * 4.0 + lsb) / 1023.0;
++#else
++	/* Divide by 1 and 16 for the pixels 0 and 1 of a group. */
++	vec3 shift = 1.0 + 15.0 * step(1.0, index);
++	lsb = mod(floor(lsb / shift), 16.0);
+ 
+-	xcoords = center_bytes.x + vec2(-tex_step.x, tex_step.x);
+-	ycoords = center_bytes.y + vec2(-tex_step.y, tex_step.y);
++	return (msb * 16.0 + lsb) / 4095.0;
++#endif
++}
+ 
+-	/*
+-	 * If xcoords[0] points at the byte containing the LS bits
+-	 * of the previous group of the pixels, move xcoords[0] one
+-	 * byte back.
+-	 */
+-	xcoords[0] += (fract_x < THRESHOLD_L) ? -tex_step.x : 0.0;
++void main(void)
++{
++	vec3 rgb;
+ 
+ 	/*
+-	 * If xcoords[1] points at the byte containing the LS bits
+-	 * of the current group of the pixels, move xcoords[1] one
+-	 * byte forward.
++	 * The coordinates of the pixel being sampled and of its neighbours, on
++	 * the [0, width/height-1] range. The neighbours of pixels at an edge
++	 * are mirrored, which keeps the colours of the Bayer pattern.
+ 	 */
+-	xcoords[1] += (fract_x > THRESHOLD_H) ? tex_step.x : 0.0;
++	vec2 center_pixel = floor(textureOut * tex_size);
++	vec2 last_pixel = tex_size - 1.0;
++	vec2 prev_pixel = abs(center_pixel - 1.0);
++	vec2 next_pixel = last_pixel - abs(last_pixel - center_pixel - 1.0);
++	vec3 xcoords = vec3(prev_pixel.x, center_pixel.x, next_pixel.x);
+ 
+ 	vec2 alternate = mod(center_pixel.xy + tex_bayer_first_red, 2.0);
+ 	bool even_col = alternate.x < 1.0;
+@@ -168,8 +142,8 @@ void main(void)
+ 	 *   | -1 | D0 | A0 | D1 |
+ 	 *   +----+----+----+----+
+ 	 *
+-	 * In the below equations (0,-1).r means "r component of the texel
+-	 * shifted by -tex_step.y from the center_bytes one" etc.
++	 * In the below equations (0,-1).r means "the value of the pixel
++	 * one line above the central one" etc.
+ 	 *
+ 	 * In the even row / even column (EE) case the colour values are:
+ 	 *   R = C = (0,0).r,
+@@ -203,19 +177,13 @@ void main(void)
+ 	 *   patterns.z = (A0 + A1 + B0 + B1) / 4.0
+ 	 *   patterns.w = (D0 + D1 + D2 + D3) / 4.0
+ 	 */
+-	#define fetch(x, y) texture2D(tex_y, vec2(x, y)).r
++	vec3 prev = fetch_pixels(xcoords, prev_pixel.y);	/* D0, A0, D1 */
++	vec3 line = fetch_pixels(xcoords, center_pixel.y);	/* B0, C, B1 */
++	vec3 next = fetch_pixels(xcoords, next_pixel.y);	/* D2, A1, D3 */
+ 
+-	float C = texture2D(tex_y, center_bytes).r;
+-	vec4 patterns = vec4(
+-		fetch(center_bytes.x, ycoords[0]),	/* A0: (0,-1) */
+-		fetch(xcoords[0], center_bytes.y),	/* B0: (-1,0) */
+-		fetch(xcoords[0], ycoords[0]),		/* D0: (-1,-1) */
+-		fetch(xcoords[1], ycoords[0]));		/* D1: (1,-1) */
+-	vec4 temp = vec4(
+-		fetch(center_bytes.x, ycoords[1]),	/* A1: (0,1) */
+-		fetch(xcoords[1], center_bytes.y),	/* B1: (1,0) */
+-		fetch(xcoords[1], ycoords[1]),		/* D3: (1,1) */
+-		fetch(xcoords[0], ycoords[1]));		/* D2: (-1,1) */
++	float C = line.y;
++	vec4 patterns = vec4(prev.y, line.x, prev.x, prev.z);
++	vec4 temp = vec4(next.y, line.z, next.z, next.x);
+ 	patterns = (patterns + temp) * 0.5;
+ 		/* .x = (A0 + A1) / 2.0, .y = (B0 + B1) / 2.0 */
+ 		/* .z = (D0 + D3) / 2.0, .w = (D1 + D2) / 2.0 */
+diff --git a/src/libcamera/software_isp/debayer_egl.cpp b/src/libcamera/software_isp/debayer_egl.cpp
+index 33933b1..8804e21 100644
+--- a/src/libcamera/software_isp/debayer_egl.cpp
++++ b/src/libcamera/software_isp/debayer_egl.cpp
+@@ -114,6 +114,7 @@ int DebayerEGL::getShaderVariableLocations(void)
+ 	textureUniformStrideFactor_ = glGetUniformLocation(programId_, "stride_factor");
+ 	textureUniformBayerFirstRed_ = glGetUniformLocation(programId_, "tex_bayer_first_red");
+ 	textureUniformProjMatrix_ = glGetUniformLocation(programId_, "proj_matrix");
++	textureUniformTextureSize_ = glGetUniformLocation(programId_, "texture_size");
+ 
+ 	textureUniformLsc_ = glGetUniformLocation(programId_, "lsc_tex");
+ 
+@@ -454,6 +455,7 @@ void DebayerEGL::setShaderVariableValues(eGLImage &eglImageIn, const DebayerPara
+ 	glUniform2fv(textureUniformSize_, 1, imgSize);
+ 	glUniform2fv(textureUniformStep_, 1, Step);
+ 	glUniform1f(textureUniformStrideFactor_, Stride);
++	glUniform2f(textureUniformTextureSize_, eglImageIn.width_, eglImageIn.height_);
+ 	glUniformMatrix4fv(textureUniformProjMatrix_, 1, GL_FALSE, projMatrix);
+ 
+ 	LOG(Debayer, Debug) << "vertexIn " << attributeVertex_ << " textureIn " << attributeTexture_
+diff --git a/src/libcamera/software_isp/debayer_egl.h b/src/libcamera/software_isp/debayer_egl.h
+index cbbc6a4..5f6b406 100644
+--- a/src/libcamera/software_isp/debayer_egl.h
++++ b/src/libcamera/software_isp/debayer_egl.h
+@@ -98,6 +98,7 @@ private:
+ 	GLint textureUniformStrideFactor_;
+ 	GLint textureUniformBayerFirstRed_;
+ 	GLint textureUniformProjMatrix_;
++	GLint textureUniformTextureSize_;
+ 
+ 	GLint textureUniformBayerDataIn_;
+ 

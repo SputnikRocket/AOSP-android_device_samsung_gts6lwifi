@@ -1,0 +1,38 @@
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 20:11:40 +0000
+Subject: [PATCH] libcamera: egl: Use the default display on Android
+
+Android's EGL loader only knows the Android platform, and returns no display
+for Mesa's surfaceless one, so that the software ISP fell back to the CPU.
+---
+ src/libcamera/egl.cpp | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/src/libcamera/egl.cpp b/src/libcamera/egl.cpp
+index ff9e54a..4549128 100644
+--- a/src/libcamera/egl.cpp
++++ b/src/libcamera/egl.cpp
+@@ -307,7 +307,8 @@ void eGL::createTexture2D(eGLImage &eglImage, const void *data, GLint filter)
+ /**
+  * \brief Try to create an EGL display for surfaceless rendering
+  *
+- * Tries to create an EGL display for surfaceless rendering.
++ * Tries to create an EGL display for surfaceless rendering. Android's EGL
++ * loader has a single platform, whose contexts need no surface either.
+  *
+  * \return A EGL display handle if successful, otherwise \a EGL_NO_DISPLAY
+  */
+@@ -315,9 +316,13 @@ EGLDisplay eGL::probeDisplay()
+ {
+ 	EGLDisplay display;
+ 
++#if defined(__ANDROID__)
++	display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
++#else
+ 	display = eglGetPlatformDisplay(EGL_PLATFORM_SURFACELESS_MESA,
+ 					EGL_DEFAULT_DISPLAY,
+ 					nullptr);
++#endif
+ 
+ 	if (display == EGL_NO_DISPLAY) {
+ 		LOG(eGL, Info) << "Unable to get EGL display";

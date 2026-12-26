@@ -1,0 +1,15 @@
+# The camera HAL (camera/hal) allocates the pictures that it compresses photos
+# from
+hal_client_domain(hal_camera_default, hal_graphics_allocator)
+
+# libcamera finds the camera subsystem's devices among the kernel's, the
+# sensors by their nodes in the device tree
+allow hal_camera_default sysfs:dir r_dir_perms;
+allow hal_camera_default sysfs_gts6lwifi_camera:dir r_dir_perms;
+allow hal_camera_default sysfs_gts6lwifi_camera:lnk_file r_file_perms;
+allow hal_camera_default sysfs_gts6lwifi_camera:file r_file_perms;
+# It would rather have contiguous memory for its frames, but needs none
+dontaudit hal_camera_default dmabuf_heap_device:chr_file r_file_perms;
+
+# The mains' frequency, for flicker (persist.vendor.gts6lwifi.mains_hz)
+get_prop(hal_camera_default, vendor_gts6lwifi_camera_prop)

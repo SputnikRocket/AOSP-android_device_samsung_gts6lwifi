@@ -1,0 +1,180 @@
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 20:15:45 +0000
+Subject: [PATCH] software_isp: debayer_egl: Import buffers of any stride
+
+GPUs need images' strides to be aligned, and importing a raw frame with
+another one fails. DebayerEGL then copies each frame to a texture, which at
+4208x3120 is some 500 MB each second. Capture devices like Qualcomm's CAMSS
+have a fixed stride that applications can't align.
+
+The shader for the packed formats computes the positions of the bytes that it
+reads anyway. Describe such buffers to EGL with lines of 4096 bytes instead,
+and find the image's bytes there.
+---
+ src/libcamera/shaders/bayer_1x_packed.frag | 13 +++++--
+ src/libcamera/software_isp/debayer_egl.cpp | 40 +++++++++++++++++++---
+ src/libcamera/software_isp/debayer_egl.h   |  5 +++
+ 3 files changed, 50 insertions(+), 8 deletions(-)
+
+diff --git a/src/libcamera/shaders/bayer_1x_packed.frag b/src/libcamera/shaders/bayer_1x_packed.frag
+index 6b0940a..8903118 100644
+--- a/src/libcamera/shaders/bayer_1x_packed.frag
++++ b/src/libcamera/shaders/bayer_1x_packed.frag
+@@ -42,7 +42,8 @@ varying vec2 textureOut;
+ uniform vec2 tex_size;
+ uniform vec2 tex_bayer_first_red;
+ 
+-/* the texture's size in texels, which hold a byte each */
++/* the image's stride in bytes, and the texture's size in texels */
++uniform float image_stride;
+ uniform vec2 texture_size;
+ 
+ uniform sampler2D tex_y;
+@@ -65,10 +66,16 @@ float apply_contrast(float value)
+ 		return 1.0 - 0.5 * pow((1.0 - value) / 0.5, contrastExp);
+ }
+ 
+-/* Read the byte at the given position in the image. */
++/*
++ * Read the byte at the given position in the image. The texture's lines hold
++ * the same bytes, but not always as many of them as the image's lines. All
++ * the numbers here are integers below 2^24, which highp floats hold exactly.
++ */
+ float fetch_byte(float x, float y)
+ {
+-	vec2 texel = vec2(x, y);
++	float offset = x + y * (image_stride - texture_size.x);
++	float line = floor(offset / texture_size.x);
++	vec2 texel = vec2(offset - line * texture_size.x, y + line);
+ 
+ 	return floor(texture2D(tex_y, (texel + 0.5) / texture_size).r * 255.0 + 0.5);
+ }
+diff --git a/src/libcamera/software_isp/debayer_egl.cpp b/src/libcamera/software_isp/debayer_egl.cpp
+index 8804e21..f242e0f 100644
+--- a/src/libcamera/software_isp/debayer_egl.cpp
++++ b/src/libcamera/software_isp/debayer_egl.cpp
+@@ -29,6 +29,16 @@
+ 
+ namespace libcamera {
+ 
++namespace {
++
++/* Generic GPU memory access alignment */
++constexpr unsigned int kStrideAlignment = 256;
++
++/* The smallest page size, to which the sizes of all dma-bufs are aligned */
++constexpr unsigned int kPageSize = 4096;
++
++} /* namespace */
++
+ /**
+  * \class DebayerEGL
+  * \brief Class for debayering using an EGL Shader
+@@ -114,6 +124,7 @@ int DebayerEGL::getShaderVariableLocations(void)
+ 	textureUniformStrideFactor_ = glGetUniformLocation(programId_, "stride_factor");
+ 	textureUniformBayerFirstRed_ = glGetUniformLocation(programId_, "tex_bayer_first_red");
+ 	textureUniformProjMatrix_ = glGetUniformLocation(programId_, "proj_matrix");
++	textureUniformImageStride_ = glGetUniformLocation(programId_, "image_stride");
+ 	textureUniformTextureSize_ = glGetUniformLocation(programId_, "texture_size");
+ 
+ 	textureUniformLsc_ = glGetUniformLocation(programId_, "lsc_tex");
+@@ -202,6 +213,9 @@ int DebayerEGL::initBayerShaders(PixelFormat inputFormat, PixelFormat outputForm
+ 		return -EINVAL;
+ 	};
+ 
++	inputTextureSize_ = { inputConfig_.stride / bytesPerPixel_, height_ };
++	inputTextureStride_ = inputConfig_.stride;
++
+ 	/* Shader selection */
+ 	switch (inputFormat) {
+ 	case libcamera::formats::SBGGR8:
+@@ -264,6 +278,21 @@ int DebayerEGL::initBayerShaders(PixelFormat inputFormat, PixelFormat outputForm
+ 		return -ENODEV;
+ 	}
+ 
++	/*
++	 * GPUs can't import images with any stride, and not all the capture
++	 * devices can align theirs. The shader for the packed formats finds the
++	 * image's bytes in a texture with lines of another length, so describe
++	 * the buffer to EGL with a stride that all GPUs support. The last line
++	 * ends within the buffer's last page.
++	 */
++	if (fragmentShaderData.data() == bayer_1x_packed_frag.data() &&
++	    inputConfig_.stride % kStrideAlignment) {
++		unsigned int size = inputConfig_.stride * height_;
++
++		inputTextureSize_ = { kPageSize, (size + kPageSize - 1) / kPageSize };
++		inputTextureStride_ = kPageSize;
++	}
++
+ 	egl_.dumpShaderSource(vertexShaderId_);
+ 	egl_.dumpShaderSource(fragmentShaderId_);
+ 
+@@ -374,15 +403,15 @@ std::vector<PixelFormat> DebayerEGL::formats(PixelFormat inputFormat)
+ std::tuple<unsigned int, unsigned int>
+ DebayerEGL::strideAndFrameSize(const PixelFormat &outputFormat, const Size &size)
+ {
+-	/* Align stride to 256 bytes as a generic GPU memory access alignment */
+ 	const PixelFormatInfo &info = PixelFormatInfo::info(outputFormat);
+-	return std::make_tuple(info.stride(size.width, 0, 256), info.frameSize(size, 256));
++	return std::make_tuple(info.stride(size.width, 0, kStrideAlignment),
++			       info.frameSize(size, kStrideAlignment));
+ }
+ 
+ uint32_t DebayerEGL::preferredInputStride(const PixelFormat &inputFormat, const Size &size)
+ {
+ 	const PixelFormatInfo &info = PixelFormatInfo::info(inputFormat);
+-	return info.stride(size.width, 0, 256);
++	return info.stride(size.width, 0, kStrideAlignment);
+ }
+ 
+ void DebayerEGL::setShaderVariableValues(eGLImage &eglImageIn, const DebayerParams &params)
+@@ -390,7 +419,7 @@ void DebayerEGL::setShaderVariableValues(eGLImage &eglImageIn, const DebayerPara
+ 	/*
+ 	 * Raw Bayer 8-bit, and packed raw Bayer 10-bit/12-bit formats
+ 	 * are stored in a GL_LUMINANCE texture. The texture width is
+-	 * equal to the stride.
++	 * equal to the stride, unless GPUs may not support the stride.
+ 	 */
+ 	GLfloat firstRed[] = { firstRed_x_, firstRed_y_ };
+ 	GLfloat imgSize[] = { (GLfloat)width_,
+@@ -455,6 +484,7 @@ void DebayerEGL::setShaderVariableValues(eGLImage &eglImageIn, const DebayerPara
+ 	glUniform2fv(textureUniformSize_, 1, imgSize);
+ 	glUniform2fv(textureUniformStep_, 1, Step);
+ 	glUniform1f(textureUniformStrideFactor_, Stride);
++	glUniform1f(textureUniformImageStride_, inputConfig_.stride);
+ 	glUniform2f(textureUniformTextureSize_, eglImageIn.width_, eglImageIn.height_);
+ 	glUniformMatrix4fv(textureUniformProjMatrix_, 1, GL_FALSE, projMatrix);
+ 
+@@ -531,7 +561,7 @@ eGLImage *DebayerEGL::getCachedInputFrameBuffer(FrameBuffer *input, std::optiona
+ 			LOG(Debayer, Debug) << "Input cache " << inputBufferCount_ << " exceeded evicted entry";
+ 		}
+ 
+-		eglImageInCache_.emplace_back(fd, std::make_unique<eGLImage>(glFormat_, inputConfig_.stride / bytesPerPixel_, height_, inputConfig_.stride, GL_TEXTURE0, 0));
++		eglImageInCache_.emplace_back(fd, std::make_unique<eGLImage>(glFormat_, inputTextureSize_.width, inputTextureSize_.height, inputTextureStride_, GL_TEXTURE0, 0));
+ 		eglImageIn = eglImageInCache_.back().second.get();
+ 
+ 		if (egl_.createInputDMABufTexture2D(*eglImageIn, input->planes()[0].fd.get()) == 0)
+diff --git a/src/libcamera/software_isp/debayer_egl.h b/src/libcamera/software_isp/debayer_egl.h
+index 5f6b406..5fa03b5 100644
+--- a/src/libcamera/software_isp/debayer_egl.h
++++ b/src/libcamera/software_isp/debayer_egl.h
+@@ -98,6 +98,7 @@ private:
+ 	GLint textureUniformStrideFactor_;
+ 	GLint textureUniformBayerFirstRed_;
+ 	GLint textureUniformProjMatrix_;
++	GLint textureUniformImageStride_;
+ 	GLint textureUniformTextureSize_;
+ 
+ 	GLint textureUniformBayerDataIn_;
+@@ -129,6 +130,10 @@ private:
+ 	GLint glFormat_;
+ 	unsigned int bytesPerPixel_;
+ 	uint32_t shaderStridePixels_;
++
++	/* Size in texels and stride in bytes of the input texture */
++	Size inputTextureSize_;
++	uint32_t inputTextureStride_;
+ };
+ 
+ } /* namespace libcamera */

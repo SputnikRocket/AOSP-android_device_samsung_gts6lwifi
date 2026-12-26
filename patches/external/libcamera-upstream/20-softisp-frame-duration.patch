@@ -1,0 +1,77 @@
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 20:12:16 +0000
+Subject: [PATCH] ipa: softisp: Control the frame duration
+
+The Agc algorithm computes the vertical blanking for each frame from the
+FrameDurationLimits control and the exposure time, but the software ISP
+didn't pass it to the sensor: the frame rate was always the sensor mode's
+default, and the exposure at most one such frame. Pass it, ahead of the
+exposure, whose limit in the sensor's driver depends on it, and let the
+algorithm use exposures as long as the sensor's longest frame.
+---
+ src/ipa/libipa/agc.cpp                   |  6 +++++-
+ src/ipa/softisp/softisp.cpp              |  4 ++++
+ src/libcamera/pipeline/simple/simple.cpp | 10 ++++++++++
+ 3 files changed, 19 insertions(+), 1 deletion(-)
+
+diff --git a/src/ipa/libipa/agc.cpp b/src/ipa/libipa/agc.cpp
+index 182dd73..a2ae79b 100644
+--- a/src/ipa/libipa/agc.cpp
++++ b/src/ipa/libipa/agc.cpp
+@@ -414,8 +414,12 @@ int AgcAlgorithm::configure(agc::Session &session, agc::ActiveState &state,
+ 	 * to know the limits for exposure time and analogue gain. As it depends
+ 	 * on the sensor, update it with the controls.
+ 	 *
+-	 * \todo take VBLANK into account for maximum exposure time
++	 * The limit of V4L2_CID_EXPOSURE is for the current frame length.
++	 * Longer exposures lengthen the frame, up to the sensor's longest.
+ 	 */
++	maxExposure += v4l2VBlank.max().get<int32_t>() - v4l2VBlank.def().get<int32_t>();
++	maxExposure = std::min<int32_t>(maxExposure, frameHeights[1]);
++
+ 	session.minExposureTime = minExposure * session.lineDuration;
+ 	session.maxExposureTime = maxExposure * session.lineDuration;
+ 	session.minAnalogueGain = minGain;
+diff --git a/src/ipa/softisp/softisp.cpp b/src/ipa/softisp/softisp.cpp
+index 00249a3..df24fd0 100644
+--- a/src/ipa/softisp/softisp.cpp
++++ b/src/ipa/softisp/softisp.cpp
+@@ -256,6 +256,10 @@ void IPASoftIsp::processStats(const uint32_t frame,
+ 	ControlList ctrls(context_.sensorControls);
+ 	agc::prepareControls(ctrls, context_.camHelper.get(),
+ 			     frameContext.agc.exposure, frameContext.agc.gain);
++	/* The Agc algorithm sets the frame length, if there is one. */
++	if (frameContext.agc.vblank)
++		ctrls.set(V4L2_CID_VBLANK,
++			  static_cast<int32_t>(frameContext.agc.vblank));
+ 	setSensorControls.emit(ctrls);
+ }
+ 
+diff --git a/src/libcamera/pipeline/simple/simple.cpp b/src/libcamera/pipeline/simple/simple.cpp
+index 35e0664..08c6499 100644
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -572,6 +572,7 @@ SimpleCameraData::SimpleCameraData(SimplePipelineHandler *pipe,
+ 	std::unordered_map<uint32_t, DelayedControls::ControlParams> params = {
+ 		{ V4L2_CID_ANALOGUE_GAIN, { delays.gainDelay, false } },
+ 		{ V4L2_CID_EXPOSURE, { delays.exposureDelay, false } },
++		{ V4L2_CID_VBLANK, { delays.vblankDelay, true } },
+ 	};
+ 	delayedCtrls_ = std::make_unique<DelayedControls>(sensor_->device(), params);
+ 
+@@ -1059,6 +1060,15 @@ void SimpleCameraData::setSensorControls(const ControlList &sensorControls)
+ 	 */
+ 	if (!frameStartEmitter_) {
+ 		ControlList ctrls(sensorControls);
++
++		/* The frame length first: it limits the exposure. */
++		if (ctrls.contains(V4L2_CID_VBLANK)) {
++			ControlList vblank(ctrls.infoMap() ? *ctrls.infoMap()
++							   : sensor_->controls());
++			vblank.set(V4L2_CID_VBLANK, ctrls.get(V4L2_CID_VBLANK));
++			sensor_->setControls(&vblank);
++		}
++
+ 		sensor_->setControls(&ctrls);
+ 	}
+ }
