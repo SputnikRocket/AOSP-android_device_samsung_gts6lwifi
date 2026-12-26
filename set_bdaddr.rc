@@ -1,0 +1,26 @@
+#
+# Copyright (C) 2026 The Android Open Source Project
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#      http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+
+# In place of db845c's service (bdaddr.rc, which init reads before this file),
+# which runs as root. bluetooth is the group of the factory's address on
+# stock's efs partition, system the one of /proc/cmdline.
+service set_bdaddr /vendor/bin/set_bdaddr.sh
+    class core
+    user bluetooth
+    group bluetooth system
+    capabilities NET_ADMIN
+    oneshot
+    override

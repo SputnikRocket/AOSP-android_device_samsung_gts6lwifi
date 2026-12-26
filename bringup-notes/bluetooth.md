@@ -69,3 +69,24 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-25 `d38f028` **boot: Leave out what Android 17 has as its default**
   With the launch level at 37, more is Android's default, and nothing here has
   to ask for it: device features, properties, and build variables.
+
+- 2026-12-26 `879486d` **storage: Mount stock's efs partition read-only**
+  Samsung's factory left the tablet's Bluetooth address on efs, which stock
+  mounts at /mnt/vendor/efs, not on sec_efs (stock's /efs), which is mounted
+  already. Mount it as sec_efs is: read-only, without replaying its journal,
+  never written, and nofail, as nothing needs it to boot. It has a label of
+  its own, so that the services that read sec_efs can't read it.
+
+- 2026-12-26 `d78a1dc` **bluetooth: Don't run set_bdaddr.sh as root**
+  db845c's service runs it as root. All it needs is NET_ADMIN, for the
+  kernel's Bluetooth management interface, and the group system, for
+  /proc/cmdline. Run it as bluetooth instead, whose group also owns the
+  factory's Bluetooth address on stock's efs partition: root without
+  DAC_OVERRIDE couldn't read that.
+
+- 2026-12-26 `b276f5c` **bluetooth: Use the factory's Bluetooth address**
+  The controller got a random static address, derived from the serial number.
+  Give it the one Samsung's factory assigned to the tablet, from
+  bluetooth/bt_addr on stock's efs partition, which stock and LineageOS use
+  (ro.bt.bdaddr_path). If it is missing, malformed, or all zeros or ones, fall
+  back to the address from the serial number.

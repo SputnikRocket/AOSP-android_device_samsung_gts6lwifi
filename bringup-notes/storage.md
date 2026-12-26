@@ -166,3 +166,10 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   A microSD card adopted before has to be formatted again: adopted storage is
   encrypted with dm-default-key now, not dm-crypt. /data's encryption is the
   same.
+
+- 2026-12-26 `879486d` **storage: Mount stock's efs partition read-only**
+  Samsung's factory left the tablet's Bluetooth address on efs, which stock
+  mounts at /mnt/vendor/efs, not on sec_efs (stock's /efs), which is mounted
+  already. Mount it as sec_efs is: read-only, without replaying its journal,
+  never written, and nofail, as nothing needs it to boot. It has a label of
+  its own, so that the services that read sec_efs can't read it.

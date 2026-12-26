@@ -58,6 +58,7 @@ the [logical partitions](#the-super-partition) are.
 | `apnhlos` | The stock firmware partition, mounted read-only at `/vendor/firmware_mnt`, as on stock |
 | `persist` | Mounted read-only at `/mnt/vendor/persist`, without replaying its journal: the sensors' registry. Never written |
 | `sec_efs` | Samsung's `/efs`, mounted the same way at `/mnt/vendor/sec_efs`: the speakers' calibration. Never written |
+| `efs` | Stock's `/mnt/vendor/efs`, mounted the same way at the same place: the factory's Bluetooth address. Never written |
 | `modem`, `modemst1`, `modemst2`, `fsg`, `fsc` | The modem's firmware and file system, read only (rmtfs `-r`): never written |
 | `vbmeta` | Must be one with verification disabled. Only read when a [dynamic system update](#trying-a-gsi-first-dsu) starts |
 
@@ -281,8 +282,10 @@ with the files from the new run.
 * hexagonrpcd serves the SLPI's sensor domain its files from boot, and is
   restarted whenever the SLPI restarts.
 * At boot, `set_bdaddr.sh` gives the Bluetooth controller, which has no
-  address of its own, a random static address derived from the serial
-  number: the same at every boot.
+  address of its own, the one Samsung's factory assigned to the tablet
+  (`bluetooth/bt_addr` on `efs`), as stock does. Without a usable one there,
+  it falls back to a random static address derived from the serial number,
+  which starts with `C0` and is the same at every boot.
 * **`on boot`** sets stock's swappiness, 130: unused apps' memory goes to
   zram sooner, rather than what would have to be read back from storage.
 * **Once boot completes**, the cpusets narrow (the Kryo 485's cores 0-3
@@ -537,11 +540,10 @@ mounted while a debuggable build starts (`setprop
 persist.dbg.keep_debugfs_mounted 1`, then a restart, keeps it).
 
 * **Services.** Each runs in a domain of its own, as a user other than root,
-  with only the capabilities it needs. The exceptions run as root: rmtfs and
-  `set_bdaddr.sh` with `NET_ADMIN`, tqftpserv with none, and the power HAL,
-  which schedules other processes' threads, with `SYS_NICE`; wpa_supplicant
-  starts as root, and becomes `wifi`. The video codecs' service has a seccomp
-  filter as well.
+  with only the capabilities it needs. The exceptions run as root: rmtfs with
+  `NET_ADMIN`, tqftpserv with none, and the power HAL, which schedules other
+  processes' threads, with `SYS_NICE`; wpa_supplicant starts as root, and
+  becomes `wifi`. The video codecs' service has a seccomp filter as well.
 * **SELinux** is permissive on `userdebug` and `eng` builds
   (`androidboot.selinux=permissive`): it logs what it would deny. The policy
   compiles with all of AOSP's neverallow rules, and is meant to be enforced. To

@@ -17,6 +17,7 @@
 import /vendor/etc/init/hw/init.${ro.hardware}.usb.rc
 
 on early-fs
+    mkdir /mnt/vendor/efs 0755 root root
     mkdir /mnt/vendor/sec_efs 0755 root root
     mkdir /mnt/vendor/persist 0755 root root
 
