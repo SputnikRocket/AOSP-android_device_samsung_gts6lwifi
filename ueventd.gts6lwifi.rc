@@ -39,3 +39,10 @@ subsystem usbmisc
 # its float voltage, for the battery's age (health/BatteryAge.h)
 /sys/class/power_supply/sm5705-charger    charge_behaviour           0664   system   system
 /sys/class/power_supply/sm5705-charger    constant_charge_voltage    0664   system   system
+
+# The grip sensors, for the sensors HAL (sensors/grip): their events, which
+# it turns on and off, and their calibration
+/dev/iio:device*          0660   system     system
+/sys/bus/iio/devices/iio:device*    events/in_proximity0_thresh_either_en    0664   system   system
+/sys/bus/iio/devices/iio:device*    events/in_proximity1_thresh_either_en    0664   system   system
+/sys/bus/iio/devices/iio:device*    in_proximity_calibrate                   0664   system   system

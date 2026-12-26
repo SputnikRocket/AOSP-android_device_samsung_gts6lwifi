@@ -68,3 +68,6 @@ type sysfs_gts6lwifi_charger_control, sysfs_type, fs_type;
 # The panel's colour mode and sunlight boost, which init sets for the
 # user's settings (init.gts6lwifi.rc)
 type sysfs_gts6lwifi_panel_control, sysfs_type, fs_type;
+
+# The grip sensors, which the sensors HAL reads and sets (sensors/grip)
+type sysfs_gts6lwifi_grip, sysfs_type, fs_type;
