@@ -9,6 +9,7 @@ each. Commits that only edit the documentation are left out.
 | --- | --- |
 | [Display](display.md) | 45 |
 | [Touchscreen](touchscreen.md) | 3 |
+| [S Pen](s-pen.md) | 0 |
 | [GPU](gpu.md) | 15 |
 | [Video codecs](video-codecs.md) | 22 |
 | [Cameras](cameras.md) | 7 |
