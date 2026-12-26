@@ -1,0 +1,274 @@
+/*
+ * Copyright (C) 2026 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+#include "Conversions.h"
+
+#include <algorithm>
+#include <cmath>
+#include <string>
+
+namespace gts6lwifi::gnss {
+
+using aidl::android::hardware::gnss::ElapsedRealtime;
+using aidl::android::hardware::gnss::GnssClock;
+using aidl::android::hardware::gnss::GnssConstellationType;
+using aidl::android::hardware::gnss::GnssData;
+using aidl::android::hardware::gnss::GnssLocation;
+using aidl::android::hardware::gnss::GnssMeasurement;
+using aidl::android::hardware::gnss::GnssSignalType;
+using aidl::android::hardware::gnss::IGnss;
+using aidl::android::hardware::gnss::IGnssCallback;
+
+namespace {
+
+constexpr double kL1Hz = 1575.42e6;
+constexpr double kGlonassG1Hz = 1602e6;
+constexpr double kGlonassChannelHz = 562.5e3;
+constexpr double kBeidouB1Hz = 1561.098e6;
+constexpr double kNavicL5Hz = 1176.45e6;
+
+constexpr double kLightSpeedMps = 299792458;
+
+int32_t ToMeasurementState(SatelliteSystem system, SignalMeasurement::TimeState state) {
+    const bool glonass = system == SatelliteSystem::kGlonass;
+    const bool galileo = system == SatelliteSystem::kGalileo;
+    int32_t bits = GnssMeasurement::STATE_UNKNOWN;
+    switch (state) {
+        case SignalMeasurement::TimeState::kFull:
+            if (glonass) {
+                bits |= GnssMeasurement::STATE_GLO_TOD_DECODED |
+                        GnssMeasurement::STATE_GLO_STRING_SYNC;
+            } else {
+                bits |= GnssMeasurement::STATE_TOW_DECODED | GnssMeasurement::STATE_SUBFRAME_SYNC;
+            }
+            if (galileo) bits |= GnssMeasurement::STATE_GAL_E1B_PAGE_SYNC;
+            [[fallthrough]];
+        case SignalMeasurement::TimeState::kBitSync:
+            bits |= GnssMeasurement::STATE_BIT_SYNC;
+            [[fallthrough]];
+        case SignalMeasurement::TimeState::kCodeLock:
+            bits |= GnssMeasurement::STATE_CODE_LOCK;
+            if (galileo) bits |= GnssMeasurement::STATE_GAL_E1BC_CODE_LOCK;
+            [[fallthrough]];
+        case SignalMeasurement::TimeState::kNone:
+            break;
+    }
+    return bits;
+}
+
+GnssMeasurement ToMeasurement(const SignalMeasurement& m) {
+    GnssMeasurement measurement;
+    measurement.svid = m.satellite.id;
+    measurement.signalType = ToSignalType(m.satellite.system, m.glonass_channel.value_or(0));
+    measurement.flags = GnssMeasurement::HAS_CARRIER_FREQUENCY;
+    measurement.state = ToMeasurementState(m.satellite.system, m.time_state);
+    measurement.receivedSvTimeInNs = m.satellite_time_ns;
+    measurement.receivedSvTimeUncertaintyInNs = m.satellite_time_uncertainty_ns;
+    measurement.antennaCN0DbHz = m.cn0_dbhz;
+    measurement.basebandCN0DbHz = m.cn0_dbhz;
+    measurement.pseudorangeRateMps = m.range_rate_mps;
+    measurement.pseudorangeRateUncertaintyMps = m.range_rate_uncertainty_mps;
+    return measurement;
+}
+
+}  // namespace
+
+ElapsedRealtime ToElapsedRealtime(int64_t elapsed_ns) {
+    return {.flags = ElapsedRealtime::HAS_TIMESTAMP_NS, .timestampNs = elapsed_ns};
+}
+
+GnssConstellationType ToConstellation(SatelliteSystem system) {
+    switch (system) {
+        case SatelliteSystem::kGps:
+            return GnssConstellationType::GPS;
+        case SatelliteSystem::kGalileo:
+            return GnssConstellationType::GALILEO;
+        case SatelliteSystem::kSbas:
+            return GnssConstellationType::SBAS;
+        case SatelliteSystem::kCompass:
+        case SatelliteSystem::kBeidou:
+            return GnssConstellationType::BEIDOU;
+        case SatelliteSystem::kGlonass:
+            return GnssConstellationType::GLONASS;
+        case SatelliteSystem::kQzss:
+            return GnssConstellationType::QZSS;
+        case SatelliteSystem::kNavic:
+            return GnssConstellationType::IRNSS;
+        case SatelliteSystem::kUnknown:
+            break;
+    }
+    return GnssConstellationType::UNKNOWN;
+}
+
+GnssSignalType ToSignalType(SatelliteSystem system, int glonass_channel) {
+    double frequency_hz = kL1Hz;
+    std::string code = GnssSignalType::CODE_TYPE_C;
+    switch (system) {
+        case SatelliteSystem::kGlonass:
+            frequency_hz = kGlonassG1Hz + glonass_channel * kGlonassChannelHz;
+            break;
+        case SatelliteSystem::kCompass:
+        case SatelliteSystem::kBeidou:
+            frequency_hz = kBeidouB1Hz;
+            code = GnssSignalType::CODE_TYPE_I;
+            break;
+        case SatelliteSystem::kNavic:
+            frequency_hz = kNavicL5Hz;
+            code = GnssSignalType::CODE_TYPE_A;
+            break;
+        default:
+            break;
+    }
+    return {.constellation = ToConstellation(system),
+            .carrierFrequencyHz = frequency_hz,
+            .codeType = code};
+}
+
+GnssLocation ToLocation(const PositionReport& report, int64_t elapsed_ns, int64_t now_ms) {
+    GnssLocation location;
+    const auto set = [&location](const std::optional<float>& value, double* field, int flag) {
+        if (!value) return;
+        *field = *value;
+        location.gnssLocationFlags |= flag;
+    };
+    if (report.latitude && report.longitude) {
+        location.latitudeDegrees = *report.latitude;
+        location.longitudeDegrees = *report.longitude;
+        location.gnssLocationFlags |= GnssLocation::HAS_LAT_LONG;
+    }
+    set(report.altitude_m, &location.altitudeMeters, GnssLocation::HAS_ALTITUDE);
+    set(report.speed_mps, &location.speedMetersPerSec, GnssLocation::HAS_SPEED);
+    set(report.heading_deg, &location.bearingDegrees, GnssLocation::HAS_BEARING);
+    set(report.horizontal_uncertainty_m, &location.horizontalAccuracyMeters,
+        GnssLocation::HAS_HORIZONTAL_ACCURACY);
+    set(report.vertical_uncertainty_m, &location.verticalAccuracyMeters,
+        GnssLocation::HAS_VERTICAL_ACCURACY);
+    set(report.speed_uncertainty_mps, &location.speedAccuracyMetersPerSecond,
+        GnssLocation::HAS_SPEED_ACCURACY);
+    set(report.heading_uncertainty_deg, &location.bearingAccuracyDegrees,
+        GnssLocation::HAS_BEARING_ACCURACY);
+    location.timestampMillis = report.utc_ms.value_or(now_ms);
+    location.elapsedRealtime = ToElapsedRealtime(elapsed_ns);
+    return location;
+}
+
+std::vector<IGnssCallback::GnssSvInfo> ToSvInfos(const std::vector<SatelliteInfo>& satellites,
+                                                 const std::vector<Satellite>& used,
+                                                 int64_t elapsed_ns) {
+    using Flags = IGnssCallback::GnssSvFlags;
+    std::vector<IGnssCallback::GnssSvInfo> infos;
+    infos.reserve(satellites.size());
+    for (const SatelliteInfo& satellite : satellites) {
+        IGnssCallback::GnssSvInfo& info = infos.emplace_back();
+        info.svid = satellite.satellite.id;
+        info.constellation = ToConstellation(satellite.satellite.system);
+        info.cN0Dbhz = satellite.cn0_dbhz;
+        info.basebandCN0DbHz = satellite.cn0_dbhz;
+        info.elevationDegrees = satellite.elevation_deg;
+        info.azimuthDegrees = satellite.azimuth_deg;
+        info.signalType = ToSignalType(satellite.satellite.system);
+        info.carrierFrequencyHz = std::llround(info.signalType->carrierFrequencyHz);
+        info.elapsedRealtime = ToElapsedRealtime(elapsed_ns);
+
+        info.svFlag = static_cast<int>(Flags::HAS_CARRIER_FREQUENCY);
+        if (satellite.has_ephemeris) info.svFlag |= static_cast<int>(Flags::HAS_EPHEMERIS_DATA);
+        if (satellite.has_almanac) info.svFlag |= static_cast<int>(Flags::HAS_ALMANAC_DATA);
+        if (std::ranges::find(used, satellite.satellite) != used.end()) {
+            info.svFlag |= static_cast<int>(Flags::USED_IN_FIX);
+        }
+    }
+    return infos;
+}
+
+GnssData MeasurementConverter::Convert(const MeasurementReport& report, int64_t elapsed_ns) {
+    GnssData data;
+    data.measurements.reserve(report.measurements.size());
+    for (const SignalMeasurement& measurement : report.measurements) {
+        data.measurements.push_back(ToMeasurement(measurement));
+    }
+    data.clock = ConvertClock(report.clock, elapsed_ns);
+    data.elapsedRealtime = ToElapsedRealtime(elapsed_ns);
+    return data;
+}
+
+GnssClock MeasurementConverter::ConvertClock(const ReceiverClock& clock, int64_t elapsed_ns) {
+    GnssClock result;
+    result.referenceSignalTypeForIsb = ToSignalType(SatelliteSystem::kGps);
+
+    if (clock.counter_ms) {
+        result.timeNs = *clock.counter_ms * 1000000LL;
+        // The counter restarts with the receiver
+        if (last_counter_ms_ && *clock.counter_ms <= *last_counter_ms_) discontinuities_++;
+    } else {
+        // Not the receiver's clock: good for this epoch, but not to compare
+        // it with others
+        result.timeNs = elapsed_ns;
+        discontinuities_++;
+    }
+    last_counter_ms_ = clock.counter_ms;
+    result.hwClockDiscontinuityCount = discontinuities_;
+
+    if (clock.gps_time_ms) {
+        // GPS time = timeNs - (fullBiasNs + biasNs)
+        const double bias_ns = clock.bias_ms * 1e6;
+        const double whole_bias_ns = std::floor(bias_ns);
+        result.fullBiasNs = result.timeNs - *clock.gps_time_ms * 1000000LL +
+                            static_cast<int64_t>(whole_bias_ns);
+        result.biasNs = bias_ns - whole_bias_ns;
+        result.biasUncertaintyNs = clock.bias_uncertainty_ms * 1e6;
+        result.gnssClockFlags |=
+                GnssClock::HAS_FULL_BIAS | GnssClock::HAS_BIAS | GnssClock::HAS_BIAS_UNCERTAINTY;
+    }
+    if (clock.leap_seconds) {
+        result.leapSecond = *clock.leap_seconds;
+        result.gnssClockFlags |= GnssClock::HAS_LEAP_SECOND;
+    }
+    if (clock.drift_mps) {
+        constexpr double kNspsPerMps = 1e9 / kLightSpeedMps;
+        result.driftNsps = *clock.drift_mps * kNspsPerMps;
+        result.driftUncertaintyNsps = clock.drift_uncertainty_mps * kNspsPerMps;
+        result.gnssClockFlags |= GnssClock::HAS_DRIFT | GnssClock::HAS_DRIFT_UNCERTAINTY;
+    }
+    return result;
+}
+
+uint32_t ToAssistanceData(IGnss::GnssAidingData data) {
+    using Data = IGnss::GnssAidingData;
+    static constexpr struct {
+        Data from;
+        AssistanceData to;
+    } kData[] = {
+            {Data::EPHEMERIS, kAssistEphemeris},
+            {Data::ALMANAC, kAssistAlmanac},
+            {Data::POSITION, kAssistPosition},
+            {Data::TIME, kAssistTime},
+            {Data::IONO, kAssistIonosphere},
+            {Data::UTC, kAssistUtc},
+            {Data::HEALTH, kAssistHealth},
+            {Data::SVDIR, kAssistSatelliteDirections},
+            {Data::SVSTEER, kAssistSatelliteSteering},
+            {Data::SADATA, kAssistSensitivity},
+            {Data::RTI, kAssistIntegrity},
+            {Data::CELLDB_INFO, kAssistCells},
+    };
+    uint32_t result = 0;
+    for (const auto& entry : kData) {
+        if (static_cast<int>(data) & static_cast<int>(entry.from)) result |= entry.to;
+    }
+    return result;
+}
+
+}  // namespace gts6lwifi::gnss

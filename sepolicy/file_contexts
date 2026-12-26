@@ -28,6 +28,9 @@
 # The vibrator HAL (vibrator/)
 /vendor/bin/hw/android\.hardware\.vibrator-service\.gts6lwifi		u:object_r:hal_vibrator_default_exec:s0
 
+# The GNSS HAL (gnss/)
+/vendor/bin/hw/android\.hardware\.gnss-service\.gts6lwifi		u:object_r:hal_gnss_default_exec:s0
+
 # The health HAL, and the charge cycles it counts (health/)
 /vendor/bin/hw/android\.hardware\.health-service\.gts6lwifi		u:object_r:hal_health_default_exec:s0
 /data/vendor/health(/.*)?							u:object_r:gts6lwifi_health_data_file:s0

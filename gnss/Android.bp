@@ -18,17 +18,54 @@ package {
     default_applicable_licenses: ["device_samsung_gts6lwifi_license"],
 }
 
-cc_test {
-    name: "gts6lwifi_gnss_test",
-    host_supported: true,
-    srcs: [
-        "LocProtocol.cpp",
-        "LocProtocolTest.cpp",
-        "QmiMessage.cpp",
+// The GNSS HAL, over the location service of the modem's firmware: see
+// LocProtocol.h and LocClient.h
+cc_defaults {
+    name: "gts6lwifi_gnss_defaults",
+    shared_libs: [
+        "android.hardware.gnss-V7-ndk",
+        "libbase",
+        "libbinder_ndk",
+        "liblog",
     ],
     cflags: [
         "-Wall",
         "-Wextra",
         "-Werror",
+        "-Wthread-safety",
+    ],
+}
+
+cc_binary {
+    name: "android.hardware.gnss-service.gts6lwifi",
+    defaults: ["gts6lwifi_gnss_defaults"],
+    relative_install_path: "hw",
+    vendor: true,
+    init_rc: ["android.hardware.gnss-service.gts6lwifi.rc"],
+    vintf_fragments: ["android.hardware.gnss-service.gts6lwifi.xml"],
+    srcs: [
+        "Conversions.cpp",
+        "Gnss.cpp",
+        "GnssDebug.cpp",
+        "GnssMeasurementInterface.cpp",
+        "GnssPsds.cpp",
+        "LocClient.cpp",
+        "LocEngine.cpp",
+        "LocProtocol.cpp",
+        "QmiMessage.cpp",
+        "service.cpp",
+    ],
+}
+
+cc_test {
+    name: "gts6lwifi_gnss_test",
+    defaults: ["gts6lwifi_gnss_defaults"],
+    host_supported: true,
+    srcs: [
+        "Conversions.cpp",
+        "ConversionsTest.cpp",
+        "LocProtocol.cpp",
+        "LocProtocolTest.cpp",
+        "QmiMessage.cpp",
     ],
 }
