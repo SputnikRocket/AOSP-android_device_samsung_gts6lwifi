@@ -38,7 +38,8 @@ and the kernel tree has its own.
 | Vibrator | This device's HAL, over the kernel's regulator-haptic: effects as pulses the coin motor can play | [vibrator](bringup-notes/vibrator.md) |
 | Keys and cover | Work; the cover puts the tablet to sleep and wakes it | [keys and cover](bringup-notes/keys-and-cover.md) |
 | KeyMint, Gatekeeper | Software implementations: the mainline kernel has no Qualcomm TEE (qseecom) driver (see [Security](#security)) | |
-| S Pen, fingerprint, GNSS | Not yet | |
+| S Pen (Wacom W9021) | To be tested: position, pressure, tilt, hovering and the side button, through the kernel's input driver, without a HAL. Not there: the pen's Bluetooth button and gestures | [S Pen](bringup-notes/s-pen.md) |
+| Fingerprint, GNSS | Not yet | |
 
 ## Partitions
 
@@ -731,7 +732,7 @@ depended on, and the AIDL HALs that replace them here.
   audio output (touch sounds, notifications, games) was silent: fixed, to be
   tested.
 * **Bluetooth** can't wake the tablet from suspend.
-* No cameras, S Pen, fingerprint sensor or GNSS yet.
+* No cameras, fingerprint sensor or GNSS yet, and the S Pen is to be tested.
 
 ## Diagnostic builds
 
