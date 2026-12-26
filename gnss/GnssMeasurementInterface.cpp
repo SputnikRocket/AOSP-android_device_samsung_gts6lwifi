@@ -43,6 +43,7 @@ ScopedAStatus GnssMeasurementInterface::setCallbackWithOptions(
         const std::shared_ptr<IGnssMeasurementCallback>& callback, const Options& options) {
     if (!callback) return ScopedAStatus::fromServiceSpecificError(IGnss::ERROR_INVALID_ARGUMENT);
     callback_.Set(callback);
+    new_callback_ = true;
     engine_->SetMeasurementInterval(std::max(options.intervalMs, kMinIntervalMs));
     return ScopedAStatus::ok();
 }
@@ -54,6 +55,7 @@ ScopedAStatus GnssMeasurementInterface::close() {
 }
 
 void GnssMeasurementInterface::Report(const MeasurementReport& report, int64_t elapsed_ns) {
+    if (new_callback_.exchange(false)) converter_.ForgetPhases();
     // Even if no one hears, for the clock's discontinuities
     const auto data = converter_.Convert(report, elapsed_ns);
     if (auto callback = callback_.Get()) callback->gnssMeasurementCb(data);

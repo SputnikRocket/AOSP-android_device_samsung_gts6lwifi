@@ -169,6 +169,8 @@ struct TestMeasurement {
     uint64_t valid_status = 0x3f;
     uint64_t status = 0x3f;
     uint16_t cn0 = 385;
+    uint16_t valid = 0xffff;
+    uint8_t loss_of_lock = 0;
 };
 
 QmiFieldsWriter MeasurementPart(uint8_t part, uint8_t parts, SatelliteSystem system,
@@ -176,10 +178,9 @@ QmiFieldsWriter MeasurementPart(uint8_t part, uint8_t parts, SatelliteSystem sys
     QmiWriter list;
     list.Write(static_cast<uint8_t>(measurements.size()));
     for (const TestMeasurement& m : measurements) {
-        list.Write(m.id, m.glonass_channel, 3u, uint16_t{0xffff}, uint8_t{1}, uint8_t{1},
-                   m.valid_status, m.status, m.cn0, uint16_t{0}, 0, 345678045u, 0.25f, 0.0001f,
-                   -512.5f, 0.1f, uint8_t{0}, 0.0f, uint8_t{0}, 0.0f, 0.0f, 0.0f, 0.0, uint8_t{0},
-                   0.0f, 0.0f);
+        list.Write(m.id, m.glonass_channel, 3u, m.valid, uint8_t{1}, uint8_t{1}, m.valid_status,
+                   m.status, m.cn0, uint16_t{0}, 0, 345678045u, 0.25f, 0.0001f, -512.5f, 0.1f,
+                   uint8_t{0}, 0.0f, m.loss_of_lock, 0.0f, 0.0f, 0.0f, 1e6, uint8_t{9}, 0.0f, 0.0f);
     }
     return QmiFieldsWriter().Put(0x01, part).Put(0x02, parts).Put(0x03, system).Put(0x1b, list);
 }
@@ -229,6 +230,26 @@ TEST(MeasurementAssemblerTest, PutsAnEpochTogether) {
     EXPECT_EQ(m[4].satellite, (Satellite{SatelliteSystem::kGlonass, 6}));
     EXPECT_EQ(m[4].glonass_channel, -4);
     EXPECT_EQ(m[5].satellite, (Satellite{SatelliteSystem::kGlonass, 101}));
+}
+
+TEST(MeasurementAssemblerTest, TakesTheCarrierPhaseWhileItsTracked) {
+    const auto part = MeasurementPart(1, 1, SatelliteSystem::kGps,
+                                      {{},
+                                       {.valid = 0xffff & ~0x10},
+                                       {.loss_of_lock = 1},
+                                       {.valid = 0xffff & ~0x80, .loss_of_lock = 1},
+                                       {.valid = 0xffff & ~0x40}});
+    const auto report = MeasurementAssembler().Add(QmiFields(part.data()));
+    ASSERT_TRUE(report);
+    const auto& m = report->measurements;
+    ASSERT_EQ(m.size(), 5u);
+    EXPECT_EQ(m[0].carrier_phase_cycles, 1e6);
+    EXPECT_EQ(m[0].cycle_slips, 9);
+    EXPECT_EQ(m[1].carrier_phase_cycles, std::nullopt);
+    EXPECT_EQ(m[2].carrier_phase_cycles, std::nullopt);
+    // Without the flag, whether it's lost isn't known
+    EXPECT_EQ(m[3].carrier_phase_cycles, 1e6);
+    EXPECT_EQ(m[4].cycle_slips, std::nullopt);
 }
 
 TEST(MeasurementAssemblerTest, DropsEpochsWithLostParts) {

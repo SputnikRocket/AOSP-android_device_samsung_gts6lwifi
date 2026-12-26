@@ -18,7 +18,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <string>
+#include <utility>
 
 namespace gts6lwifi::gnss {
 
@@ -195,13 +197,44 @@ std::vector<IGnssCallback::GnssSvInfo> ToSvInfos(const std::vector<SatelliteInfo
 
 GnssData MeasurementConverter::Convert(const MeasurementReport& report, int64_t elapsed_ns) {
     GnssData data;
-    data.measurements.reserve(report.measurements.size());
-    for (const SignalMeasurement& measurement : report.measurements) {
-        data.measurements.push_back(ToMeasurement(measurement));
-    }
+    const int32_t last_discontinuities = discontinuities_;
     data.clock = ConvertClock(report.clock, elapsed_ns);
+    if (discontinuities_ != last_discontinuities) ForgetPhases();
     data.elapsedRealtime = ToElapsedRealtime(elapsed_ns);
+
+    data.measurements.reserve(report.measurements.size());
+    std::vector<Phase> phases;
+    for (const SignalMeasurement& measurement : report.measurements) {
+        ConvertPhase(measurement, &data.measurements.emplace_back(ToMeasurement(measurement)));
+        if (measurement.carrier_phase_cycles) {
+            phases.push_back({measurement.satellite, measurement.cycle_slips});
+        }
+    }
+    phases_ = std::move(phases);
     return data;
+}
+
+void MeasurementConverter::ConvertPhase(const SignalMeasurement& from, GnssMeasurement* to) const {
+    if (!from.carrier_phase_cycles) return;
+
+    // Taken to grow with the distance, like the pseudorange: the service's
+    // header doesn't say
+    const double wavelength_m = kLightSpeedMps / to->signalType.carrierFrequencyHz;
+    to->accumulatedDeltaRangeM = *from.carrier_phase_cycles * wavelength_m;
+    // There's no uncertainty in the report. This is the thermal noise of a
+    // phase-locked loop of the usual bandwidth, at the signal's strength.
+    constexpr double kLoopBandwidthHz = 15;
+    const double cn0_hz = std::pow(10, from.cn0_dbhz / 10);
+    to->accumulatedDeltaRangeUncertaintyM =
+            wavelength_m / (2 * std::numbers::pi) * std::sqrt(kLoopBandwidthHz / cn0_hz);
+
+    to->accumulatedDeltaRangeState = GnssMeasurement::ADR_STATE_VALID;
+    const auto last = std::ranges::find(phases_, from.satellite, &Phase::satellite);
+    if (last == phases_.end()) {
+        to->accumulatedDeltaRangeState |= GnssMeasurement::ADR_STATE_RESET;
+    } else if (last->cycle_slips != from.cycle_slips) {
+        to->accumulatedDeltaRangeState |= GnssMeasurement::ADR_STATE_CYCLE_SLIP;
+    }
 }
 
 GnssClock MeasurementConverter::ConvertClock(const ReceiverClock& clock, int64_t elapsed_ns) {

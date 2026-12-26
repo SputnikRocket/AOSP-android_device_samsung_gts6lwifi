@@ -16,6 +16,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <memory>
 
 #include <aidl/android/hardware/gnss/BnGnssMeasurementInterface.h>
@@ -46,6 +47,7 @@ class GnssMeasurementInterface : public aidl::android::hardware::gnss::BnGnssMea
   private:
     LocEngine* const engine_;
     CallbackHolder<aidl::android::hardware::gnss::IGnssMeasurementCallback> callback_;
+    std::atomic<bool> new_callback_ = false;
     MeasurementConverter converter_;
 };
 

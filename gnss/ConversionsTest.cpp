@@ -136,6 +136,39 @@ TEST(MeasurementConverterTest, ConvertsMeasurements) {
                                                   GnssMeasurement::STATE_GLO_TOD_DECODED);
 }
 
+TEST(MeasurementConverterTest, FollowsTheCarrierPhase) {
+    using M = GnssMeasurement;
+    const auto at = [](uint32_t counter_ms, std::optional<double> cycles, uint8_t slips) {
+        MeasurementReport report;
+        report.clock.counter_ms = counter_ms;
+        report.measurements = {{.satellite = {SatelliteSystem::kGps, 7},
+                                .cn0_dbhz = 40,
+                                .carrier_phase_cycles = cycles,
+                                .cycle_slips = slips}};
+        return report;
+    };
+    MeasurementConverter converter;
+    const auto convert = [&converter](const MeasurementReport& report) {
+        return converter.Convert(report, kElapsedNs).measurements.at(0);
+    };
+    const M first = convert(at(1000, 1000, 3));
+    EXPECT_EQ(first.accumulatedDeltaRangeState, M::ADR_STATE_VALID | M::ADR_STATE_RESET);
+    EXPECT_NEAR(first.accumulatedDeltaRangeM, 190.294, 0.001);
+    EXPECT_NEAR(first.accumulatedDeltaRangeUncertaintyM, 0.0012, 0.0001);
+    EXPECT_EQ(convert(at(2000, 1100, 3)).accumulatedDeltaRangeState, M::ADR_STATE_VALID);
+    EXPECT_EQ(convert(at(3000, 1200, 4)).accumulatedDeltaRangeState,
+              M::ADR_STATE_VALID | M::ADR_STATE_CYCLE_SLIP);
+    EXPECT_EQ(convert(at(4000, std::nullopt, 4)).accumulatedDeltaRangeState, M::ADR_STATE_UNKNOWN);
+    EXPECT_EQ(convert(at(5000, 1400, 4)).accumulatedDeltaRangeState,
+              M::ADR_STATE_VALID | M::ADR_STATE_RESET);
+    // The receiver restarted
+    EXPECT_EQ(convert(at(100, 1500, 4)).accumulatedDeltaRangeState,
+              M::ADR_STATE_VALID | M::ADR_STATE_RESET);
+    converter.ForgetPhases();
+    EXPECT_EQ(convert(at(1100, 1600, 4)).accumulatedDeltaRangeState,
+              M::ADR_STATE_VALID | M::ADR_STATE_RESET);
+}
+
 TEST(ConversionsTest, MapsAidingData) {
     using Data = IGnss::GnssAidingData;
     EXPECT_EQ(ToAssistanceData(Data::EPHEMERIS), uint32_t{kAssistEphemeris});

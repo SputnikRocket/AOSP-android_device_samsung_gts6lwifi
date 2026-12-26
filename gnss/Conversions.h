@@ -49,18 +49,30 @@ std::vector<aidl::android::hardware::gnss::IGnssCallback::GnssSvInfo> ToSvInfos(
         const std::vector<SatelliteInfo>& satellites, const std::vector<Satellite>& used,
         int64_t elapsed_ns);
 
-// Android's measurements want to know when the receiver's clock jumped
+// Android's measurements want to know when the receiver's clock jumped, and
+// when a carrier's phase did
 class MeasurementConverter {
   public:
     aidl::android::hardware::gnss::GnssData Convert(const MeasurementReport& report,
                                                     int64_t elapsed_ns);
 
+    // There may have been epochs that weren't reported
+    void ForgetPhases() { phases_.clear(); }
+
   private:
+    struct Phase {
+        Satellite satellite;
+        std::optional<uint8_t> cycle_slips;
+    };
+
+    void ConvertPhase(const SignalMeasurement& from,
+                      aidl::android::hardware::gnss::GnssMeasurement* to) const;
     aidl::android::hardware::gnss::GnssClock ConvertClock(const ReceiverClock& clock,
                                                           int64_t elapsed_ns);
 
     std::optional<uint32_t> last_counter_ms_;
     int32_t discontinuities_ = 0;
+    std::vector<Phase> phases_;  // the last epoch's
 };
 
 // To AssistanceData, but for ALL

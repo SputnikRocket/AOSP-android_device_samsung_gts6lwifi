@@ -91,6 +91,13 @@ enum MeasurementStatus : uint64_t {
     kStatusDontUse = 0xffc0000000000000,
 };
 
+// Which of a measurement's other fields are valid
+enum MeasurementValid : uint16_t {
+    kValidCarrierPhase = 0x10,
+    kValidCycleSlips = 0x40,
+    kValidLossOfLock = 0x80,
+};
+
 constexpr uint16_t kWeekUnknown = 65535;
 constexpr int64_t kMsPerWeek = 7 * 24 * 3600 * 1000LL;
 constexpr int64_t kMsPerBit = 20;
@@ -213,6 +220,11 @@ std::optional<SignalMeasurement> ReadMeasurement(SatelliteSystem system, QmiRead
     }
     m.range_rate_mps = doppler;
     m.range_rate_uncertainty_mps = doppler_uncertainty;
+    const bool lost = (valid_mask & kValidLossOfLock) && loss_of_lock != 0;
+    if ((valid_mask & kValidCarrierPhase) && !lost && std::isfinite(carrier_phase)) {
+        m.carrier_phase_cycles = carrier_phase;
+        if (valid_mask & kValidCycleSlips) m.cycle_slips = cycle_slip;
+    }
     return m;
 }
 

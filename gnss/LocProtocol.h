@@ -21,9 +21,11 @@
  * runs its GNSS engine. Only the ones the HAL uses, and only their fields
  * that it uses.
  *
- * Their layout is that of the copy of Qualcomm's location_service_v02.h that
- * AOSP published for the Nexus 5X (device/lge/bullhead). Later modems add
- * fields to these messages, under types of their own, and keep the ones here.
+ * Their layout is that of Qualcomm's location_service_v02.h, in the copies
+ * that AOSP published for the Nexus 5X (device/lge/bullhead) and that Code
+ * Aurora published with Android 9 (vendor/qcom/opensource/location). Later
+ * modems add fields to these messages, under types of their own, and keep the
+ * ones here.
  *
  * The service answers each request with a response, which only says if it took
  * it. Most requests then get an indication with the same message ID, with how
@@ -117,9 +119,8 @@ enum class SatelliteSystem : uint32_t {
     kCompass = 4,  // BeiDou's old name
     kGlonass = 5,
     kBeidou = 6,
-    // Not in the Nexus 5X's header: from Qualcomm's later location HALs
     kQzss = 7,
-    kNavic = 8,
+    kNavic = 8,  // not in those headers: from Qualcomm's later location HALs
 };
 
 // A satellite, with its ID as Android counts it: the service's own ones
@@ -175,6 +176,10 @@ struct SignalMeasurement {
     int64_t satellite_time_uncertainty_ns = 0;
     float range_rate_mps = 0;
     float range_rate_uncertainty_mps = 0;
+    // While the carrier is tracked
+    std::optional<double> carrier_phase_cycles;
+    // Counts the times that the phase lost whole cycles
+    std::optional<uint8_t> cycle_slips;
 };
 
 // The receiver's clock when the measurements were made
