@@ -696,11 +696,11 @@ depended on, and the AIDL HALs that replace them here.
 
 ## Known issues
 
-* **Wi-Fi**: the WLAN firmware crashes when the station leaves one
-  particular access point (Wi-Fi 6, a DFS channel, a hidden SSID, management
-  frame protection required); ath10k restarts it and Wi-Fi comes back, but
-  once the restart didn't complete, and Wi-Fi had to be turned off and on.
-  The kernel's README has the details.
+* **Wi-Fi**: the WLAN firmware crashed when the station left one particular
+  access point (Wi-Fi 6, a DFS channel, a hidden SSID, management frame
+  protection required); ath10k restarted it and Wi-Fi came back, but once
+  the restart didn't complete, and Wi-Fi had to be turned off and on. The
+  kernel has fixes for both, to be tested. Its README has the details.
 * **5 GHz hotspot**: Android needs a country for it, which a tablet without
   telephony only has from the access points around: right after the
   station stops, it may have none. The Wi-Fi HAL's library tells Android
