@@ -19,6 +19,7 @@ each. Commits that only edit the documentation are left out.
 | [Wi-Fi](wifi.md) | 20 |
 | [Bluetooth](bluetooth.md) | 13 |
 | [Remote processors](remote-processors.md) | 10 |
+| [Location](location.md) | 3 |
 | [Sensors](sensors.md) | 24 |
 | [Vibrator](vibrator.md) | 12 |
 | [Keys and cover](keys-and-cover.md) | 8 |
