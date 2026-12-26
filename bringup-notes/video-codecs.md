@@ -138,3 +138,14 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   SurfaceFlinger's buffers are imported once each, and told apart by their
   dma-buf's inode number. The conversion has a test, which compares each value
   with the formula.
+
+- 2026-12-26 `d8a9b7c` **media: Link the GPU converter with libGLESv3**
+  The test's build, too.
+
+- 2026-12-26 `2e2494c` **media: Allow for the texture filter's precision in the test**
+  No real picture has such pixels next to each other, and four single reads
+  instead of a filtered one would cost the GPU time.
+
+- 2026-12-26 `7cdc112` **sepolicy: Let the video codecs' service look up EGL's driver**
+  The conversion works without: persist.graphics.egl only says so when another
+  driver than ro.hardware.egl's is chosen.
