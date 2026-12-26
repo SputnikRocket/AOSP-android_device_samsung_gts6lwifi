@@ -11,6 +11,29 @@ own display, apps open full screen, and can go into windows, too. With a
 display as a desktop, or a keyboard and a touchpad, Android opens them in
 windows there.
 
+HDR10 and HLG, and wide-gamut content in Display P3. The panel takes no HDR
+signal: its link has 8 bits per colour, and stock's HDR modes of the panel's
+colour engine leave the gamut as the panel has it, as its Vivid does. Stock
+tone-maps before that, in Qualcomm's display processor, whose lookup tables the
+mainline driver doesn't set up. Here SurfaceFlinger does, on the GPU, with
+dithering. The composer (patched) tells Android the panel's luminance range,
+stock's, and switches the panel between the stock calibration's sRGB and its
+native gamut, which is Display P3 to within a few percent. White is the same in
+both. What this costs, or leaves open:
+
+- The GPU draws the screen while HDR is on it, and also when wide-gamut and
+  sRGB content are on it together.
+- The panel switches its colour mode with a command of its own, not with a
+  frame: the colours can be off for a frame then.
+- HDR10+ plays as HDR10, without its dynamic metadata.
+- With the sunlight boost on, and the brightness at its maximum, the interface
+  gets darker (from 500 to 360 nits) while HDR is on the screen: the panel's
+  driver does the boost, and Android doesn't know of it.
+
+To test: `dumpsys SurfaceFlinger` lists the HDR types and colour modes, and
+`/sys/bus/mipi-dsi/devices/ae94000.dsi.0/screen_mode` reads `auto` while HDR or
+wide-gamut content is on the screen, `srgb` otherwise (with Natural or Boosted).
+
 The tablet draws up to 60 frames per second, Android's default, also in Battery
 Saver, where Android's limit is 60, too. When it is critically hot, from 45
 degrees at the skin on, the display's configuration limits it to 30.
@@ -238,3 +261,15 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-25 `b0420e9` **graphics: Draw the interface with Vulkan**
   The display controller can flip and turn a picture by 180 degrees, but not
   by 90, and the panel is a landscape one.
+
+- 2026-12-26 `ae82c12` **graphics: Patch the composer for a panel with HDR and wide colour**
+  drm_hwcomposer only reports HDR and colour modes for displays with an EDID,
+  behind a display controller with a colour pipeline.
+
+- 2026-12-26 `e336faa` **display: HDR10 and HLG, and wide colour**
+  Android showed wide-gamut content in sRGB, and told apps that the display
+  can't show HDR. The composer now switches the panel's colour mode, which
+  init did.
+
+- 2026-12-26 `728f14c` **display: Show HDR content brighter than SDR**
+  Up to four times, and at most 500 nits; not in Battery Saver, or when warm.
