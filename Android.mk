@@ -31,7 +31,7 @@ $(error external/mesa3d has a vulkan.freedreno too. Update .repo/local_manifests
 endif
 endif
 
-# The patches to AOSP and Mesa (patches/): one file of each patched project,
+# The patches to AOSP and Mesa (patches/): one file that each patch changes,
 # and what is in it then
 define gts6lwifi-check-patch
 $(if $(filter-out 0,$(shell grep -c "$(strip $(2))" $(1) 2>/dev/null)),,\
@@ -39,6 +39,7 @@ $(if $(filter-out 0,$(shell grep -c "$(strip $(2))" $(1) 2>/dev/null)),,\
 endef
 $(call gts6lwifi-check-patch,packages/modules/Connectivity/bpf/progs/netd.c,stats. 7_3. INF. 26Q4)
 $(call gts6lwifi-check-patch,external/drm_hwcomposer/compositor/CompositionPlanner.h,LayersUseDifferentColorGamuts)
+$(call gts6lwifi-check-patch,external/drm_hwcomposer/utils/properties.cpp,panel_color_mode_path)
 $(call gts6lwifi-check-patch,external/minigbm/msm.c,MSM_BO_CACHED_COHERENT)
 $(call gts6lwifi-check-patch,frameworks/native/opengl/libs/hooks.h,GL_EXTENSIONS 512)
 $(call gts6lwifi-check-patch,vendor/mesa3d/src/freedreno/vulkan/tu_knl_drm.cc,64 \* 1024)
