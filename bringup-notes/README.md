@@ -20,7 +20,7 @@ each. Commits that only edit the documentation are left out.
 | [Remote processors](remote-processors.md) | 10 |
 | [Sensors](sensors.md) | 23 |
 | [Vibrator](vibrator.md) | 12 |
-| [Keys and cover](keys-and-cover.md) | 6 |
+| [Keys and cover](keys-and-cover.md) | 8 |
 | [Storage](storage.md) | 19 |
 | [Power and thermal](power-and-thermal.md) | 27 |
 | [Boot and diagnostics](boot-and-diagnostics.md) | 23 |
