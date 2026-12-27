@@ -42,8 +42,8 @@
 
 #include <errno.h>
 #include <inttypes.h>
-#include <poll.h>
 #include <stddef.h>
+#include <sys/epoll.h>
 #include <sys/eventfd.h>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -100,6 +100,9 @@ constexpr int64_t kFlushTimeoutMs = 1000;
 // not a gesture
 constexpr int64_t kGestureSettleNs = 1000000000;
 
+// How many of its sockets the loop handles at once
+constexpr int kMaxPollEvents = 16;
+
 // Direct report: Android's rate levels' rates, the lowest rate each takes,
 // and the flags
 constexpr float kDirectRates[] = {0, 50, 200, 800};
@@ -131,6 +134,7 @@ struct Mapping {
     const char* calibration;  // the data type of its calibration, if any
     uint32_t mode;
     bool wakeup;
+    const char* permission = "";  // that a vendor sensor's apps need, if any
 };
 
 namespace {
@@ -196,59 +200,68 @@ const Mapping kStandard[] = {
 // The device orientation (device_orient) stays a vendor sensor: Android's
 // type for it would replace the accelerometer for rotating the screen, and
 // its values' meaning isn't known.
-const char* const kVendor[] = {
+//
+// Android asks apps for the permissions of the types it knows. Those that
+// tell the same of the user, under a type of their own, name it here.
+constexpr char kActivityPermission[] = "android.permission.ACTIVITY_RECOGNITION";
+constexpr char kHeartRatePermission[] = "android.permission.health.READ_HEART_RATE";
+struct VendorSensor {
+    const char* data_type;
+    const char* permission = "";
+};
+const VendorSensor kVendor[] = {
         // Qualcomm's
-        "accel_cal",
-        "sensor_temperature",
-        "rgb",
-        "ultra_violet",
-        "hall",
-        "sar",
-        "ppg",
-        "heart_rate",
-        "thermopile",
-        "amd",
-        "rmd",
-        "device_orient",
-        "facing",
-        "basic_gestures",
-        "multishake",
-        "bring_to_ear",
-        "fmv",
-        "dpc",
-        "cmc",
-        "distance_bound",
-        "offbody_detect",
-        "pedometer_wrist",
-        "psmd",
-        "motion_detect",
+        {"accel_cal"},
+        {"sensor_temperature"},
+        {"rgb"},
+        {"ultra_violet"},
+        {"hall"},
+        {"sar"},
+        {"ppg", kHeartRatePermission},
+        {"heart_rate", kHeartRatePermission},
+        {"thermopile"},
+        {"amd"},
+        {"rmd"},
+        {"device_orient"},
+        {"facing"},
+        {"basic_gestures"},
+        {"multishake"},
+        {"bring_to_ear"},
+        {"fmv"},
+        {"dpc"},
+        {"cmc"},
+        {"distance_bound"},
+        {"offbody_detect"},
+        {"pedometer_wrist", kActivityPermission},
+        {"psmd"},
+        {"motion_detect"},
         // Stock's
-        "auto_rotation",
-        "light_cct",
-        "flicker",
-        "device_position",
-        "putdown",
-        "flat",
-        "movement",
-        "free_fall",
-        "call_gesture",
-        "pocket_mode",
-        "led_cover_event",
-        "wireless_charging_detection",
-        "sar_backoff_motion",
-        "step_count_alert",
-        "any_motion_detector",
-        "interrupt_gyro",
-        "activity_tracker",
-        "change_location_trigger",
+        {"auto_rotation"},
+        {"light_cct"},
+        {"flicker"},
+        {"device_position"},
+        {"putdown"},
+        {"flat"},
+        {"movement"},
+        {"free_fall"},
+        {"call_gesture"},
+        {"pocket_mode"},
+        {"led_cover_event"},
+        {"wireless_charging_detection"},
+        {"sar_backoff_motion"},
+        {"step_count_alert", kActivityPermission},
+        {"any_motion_detector"},
+        {"interrupt_gyro"},
+        {"activity_tracker", kActivityPermission},
+        {"change_location_trigger"},
 };
 
 std::vector<Mapping> AllMappings() {
     std::vector<Mapping> mappings(std::begin(kStandard), std::end(kStandard));
     int32_t type = static_cast<int32_t>(SensorType::DEVICE_PRIVATE_BASE);
-    for (const char* data_type : kVendor)
-        mappings.push_back({data_type, static_cast<SensorType>(type++), nullptr, Kind::kRaw,
-                            nullptr, kModeOfStream, false});
+    for (const VendorSensor& v : kVendor)
+        mappings.push_back({v.data_type, static_cast<SensorType>(type++), nullptr, Kind::kRaw,
+                            nullptr, kModeOfStream, false, v.permission});
     return mappings;
 }
 
@@ -283,6 +296,10 @@ bool IsOnChange(const Sensor& sensor) {
 
 bool IsOneShot(const Sensor& sensor) {
     return (sensor.info.flags & kModeMask) == kOneShot;
+}
+
+bool IsWakeUp(const Sensor& sensor) {
+    return (sensor.info.flags & kWakeUp) != 0;
 }
 
 SensorStatus ToStatus(int status) {
@@ -335,7 +352,17 @@ std::string Hex(std::string_view bytes, size_t max) {
 SensorsSubHal::SensorsSubHal() {
     Discover();
     if (sensors_.empty()) return;
-    wake_fd_ = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+    wake_.reset(eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK));
+    epoll_.reset(epoll_create1(EPOLL_CLOEXEC));
+    // Streams are polled as they open (PollStreamLocked)
+    epoll_event wake_event = {.events = EPOLLIN, .data = {.ptr = &wake_}};
+    epoll_event watcher_event = {.events = EPOLLIN, .data = {.ptr = &watcher_}};
+    if (epoll_ctl(epoll_.get(), EPOLL_CTL_ADD, wake_.get(), &wake_event) != 0 ||
+        epoll_ctl(epoll_.get(), EPOLL_CTL_ADD, watcher_.fd(), &watcher_event) != 0) {
+        ALOGE("Can't poll the sensor core: %s", strerror(errno));
+        sensors_.clear();
+        return;
+    }
     thread_ = std::thread(&SensorsSubHal::Loop, this);
 }
 
@@ -348,7 +375,6 @@ SensorsSubHal::~SensorsSubHal() {
         Wake();
         thread_.join();
     }
-    if (wake_fd_ >= 0) close(wake_fd_);
 }
 
 void SensorsSubHal::Discover() {
@@ -357,6 +383,9 @@ void SensorsSubHal::Discover() {
         return;
     }
     service_up_ = true;
+    sleep_state_shared_ = SleepStateShared();
+    if (!sleep_state_shared_)
+        ALOGW("The SLPI isn't told when the tablet sleeps: all sensors' events wake it");
 
     const std::vector<std::string> types = DataTypes();
     int64_t deadline = MonotonicMs() + kSensorsTimeoutMs;
@@ -510,7 +539,7 @@ void SensorsSubHal::BuildSensors(const std::vector<SscSensorInfo>& found) {
                 mode == kContinuous && info->fifo_size > 0
                         ? static_cast<uint32_t>(std::min<int64_t>(info->fifo_size, INT32_MAX))
                         : 0;
-        si.requiredPermission = "";
+        si.requiredPermission = m.permission;
         si.flags = mode | (wakeup ? kWakeUp : 0);
         // Direct report, at the rate levels its rates reach
         if (mode == kContinuous && m.kind != Kind::kRaw) {
@@ -541,11 +570,24 @@ Sensor* SensorsSubHal::FindSensor(int32_t handle) {
     return sensors_[handle - 1].get();
 }
 
+// Has the loop poll a stream's client (EPOLL_CTL_ADD), or changes how it
+// does (EPOLL_CTL_MOD); it stops as the client closes. The tablet can't
+// suspend from the arrival of a wake-up sensor's event (EPOLLWAKEUP) until
+// the loop polls again, by when Post() has handed it on with a wakelock.
+bool SensorsSubHal::PollStreamLocked(Stream* stream, int op) {
+    epoll_event event = {.events = EPOLLIN, .data = {.ptr = stream}};
+    if (stream->wakeup) event.events |= EPOLLWAKEUP;
+    if (epoll_ctl(epoll_.get(), op, stream->client->fd(), &event) == 0) return true;
+    ALOGE("%s: can't poll its client: %s", stream->info.data_type.c_str(), strerror(errno));
+    return false;
+}
+
 // Starts, changes or stops a stream for what its Android sensors need: the
 // highest rate they ask for (their direct reports' too), and the shortest
 // batch period (none for a direct report)
 void SensorsSubHal::UpdateStreamLocked(Stream* stream) {
     bool wanted = false;
+    bool wakeup = false;
     float rate = 0;
     uint32_t batch_us = UINT32_MAX;
     for (const auto& sensor : sensors_) {
@@ -557,6 +599,7 @@ void SensorsSubHal::UpdateStreamLocked(Stream* stream) {
         if (sensor->enabled) {
             rate = std::max(rate, sensor->rate);
             batch_us = std::min(batch_us, BatchPeriodUs(*sensor));
+            wakeup |= IsWakeUp(*sensor);
         }
         if (direct_rate > 0) {
             rate = std::max(rate, direct_rate);
@@ -582,18 +625,23 @@ void SensorsSubHal::UpdateStreamLocked(Stream* stream) {
         rate = 0;
         batch_us = 0;
     }
-    if (stream->active && rate == stream->rate && batch_us == stream->batch_us) return;
+    if (stream->active && rate == stream->rate && batch_us == stream->batch_us &&
+        wakeup == stream->wakeup)
+        return;
     // While its sensors are looked up again, the sensor core refuses
     // requests: Rediscover() streams what is wanted once they are back
     if (rediscover_) return;
 
+    int op = wakeup == stream->wakeup ? 0 : EPOLL_CTL_MOD;
+    stream->wakeup = wakeup;
     if (!stream->client) {
         stream->client = std::make_unique<SscClient>(service_);
-        if (!stream->client->Open()) {
-            stream->client.reset();
-            return;
-        }
-        Wake();  // for the loop to poll it
+        op = EPOLL_CTL_ADD;
+    }
+    if ((op == EPOLL_CTL_ADD && !stream->client->Open()) || (op && !PollStreamLocked(stream, op))) {
+        stream->client.reset();
+        stream->active = false;
+        return;
     }
     std::string request;
     uint32_t msg_id = kMsgOnChangeRequest;
@@ -607,7 +655,11 @@ void SensorsSubHal::UpdateStreamLocked(Stream* stream) {
         for (const auto& sensor : sensors_)
             if (sensor->stream == stream) sensor->steps_base = sensor->steps;
     }
-    if (!stream->client->Send(stream->info.suid, msg_id, request, batch_us)) return;
+    // Only wake-up sensors' events wake the tablet: others' wait in the
+    // sensor core until something else does
+    SscDelivery delivery =
+            wakeup || !sleep_state_shared_ ? SscDelivery::kWakeup : SscDelivery::kNoWakeup;
+    if (!stream->client->Send(stream->info.suid, msg_id, request, batch_us, delivery)) return;
     std::string how = rate > 0 ? android::base::StringPrintf(" at %g Hz", rate) : " its changes";
     if (batch_us > 0) StringAppendF(&how, ", batched up to %u ms", batch_us / 1000);
     ALOGI("%s: streaming%s", stream->info.data_type.c_str(), how.c_str());
@@ -665,7 +717,7 @@ Return<Result> SensorsSubHal::batch(int32_t sensorHandle, int64_t samplingPeriod
 Return<Result> SensorsSubHal::flush(int32_t sensorHandle) {
     std::lock_guard<std::mutex> lock(mutex_);
     Sensor* sensor = FindSensor(sensorHandle);
-    if (!sensor || IsOneShot(*sensor)) return Result::BAD_VALUE;
+    if (!sensor || !sensor->enabled || IsOneShot(*sensor)) return Result::BAD_VALUE;
 
     Stream* stream = sensor->stream;
     int64_t deadline_ms = 0;
@@ -833,6 +885,7 @@ Return<void> SensorsSubHal::debug(const hidl_handle& fd, const hidl_vec<hidl_str
                                       : " its changes";
             if (stream->batch_us > 0)
                 StringAppendF(&how, ", batched up to %u ms", stream->batch_us / 1000);
+            if (stream->wakeup || !sleep_state_shared_) how += ", waking the tablet";
             dprintf(out, "    streaming%s\n", how.c_str());
         }
         if (stream->bias_status >= 0)
@@ -859,7 +912,7 @@ Return<void> SensorsSubHal::debug(const hidl_handle& fd, const hidl_vec<hidl_str
 
 void SensorsSubHal::Wake() {
     uint64_t one = 1;
-    if (wake_fd_ >= 0) (void)!write(wake_fd_, &one, sizeof(one));
+    if (wake_.ok()) (void)!write(wake_.get(), &one, sizeof(one));
 }
 
 // The sensor core refused a stream's request: after the SLPI restarted, it
@@ -918,38 +971,74 @@ void SensorsSubHal::Rediscover() {
     for (auto& stream : streams_) UpdateStreamLocked(stream.get());
 }
 
+// The sensor core's service came or went
+void SensorsSubHal::HandleServiceLocked() {
+    SscService service;
+    SscServiceWatcher::Change change = watcher_.Read(&service);
+    if (change == SscServiceWatcher::Change::kNone) return;
+
+    // Either way, its clients are gone
+    for (auto& stream : streams_) {
+        stream->client.reset();
+        stream->active = false;
+    }
+    service_up_ = change == SscServiceWatcher::Change::kUp;
+    // It's back, but its sensors only once it has its registry again: look
+    // them up, then stream again what was streaming (Rediscover). Asked at
+    // once, they are refused.
+    rediscover_ = service_up_;
+    if (!service_up_) return;
+
+    service_ = service;
+    rediscover_until_ = MonotonicMs() + kRediscoveryTimeoutMs;
+    for (auto& stream : streams_) {
+        stream->refusals = 0;
+        // It refuses any request while it starts, which says nothing of
+        // batch periods
+        stream->no_batching = false;
+    }
+}
+
+// Reads what a stream's client has. The client may have closed since it was
+// polled.
+void SensorsSubHal::ReceiveLocked(Stream* stream, Events* out) {
+    if (!stream->client) return;
+    bool refused = false;
+    auto on_event = [&](const Suid& suid, const SscEvent& event) {
+        if (suid != stream->info.suid) return;
+        stream->refusals = 0;
+        HandleEventLocked(stream, event, out);
+    };
+    if (!stream->client->Receive(on_event, &refused)) {
+        // Opened again when next needed
+        stream->client.reset();
+        stream->active = false;
+    } else if (refused) {
+        HandleRefusalLocked(stream);
+    }
+}
+
 void SensorsSubHal::Loop() {
     // Kept from one wakeup to the next, for their buffers
-    std::vector<pollfd> fds;
-    std::vector<Stream*> polled;
+    std::array<epoll_event, kMaxPollEvents> ready;
     Events events;
     for (;;) {
         Rediscover();
 
-        fds = {{wake_fd_, POLLIN, 0}, {watcher_.fd(), POLLIN, 0}};
-        polled.clear();
         int timeout_ms = -1;
         {
             std::lock_guard<std::mutex> lock(mutex_);
             if (stopping_) return;
             timeout_ms = FlushTimeoutLocked();
             if (rediscover_ && (timeout_ms < 0 || timeout_ms > 1000)) timeout_ms = 1000;
-            for (auto& stream : streams_) {
-                if (!stream->client) continue;
-                fds.push_back({stream->client->fd(), POLLIN, 0});
-                polled.push_back(stream.get());
-            }
         }
-        if (poll(fds.data(), fds.size(), timeout_ms) < 0) {
+        int count = epoll_wait(epoll_.get(), ready.data(), ready.size(), timeout_ms);
+        if (count < 0) {
             if (errno != EINTR) {
-                ALOGE("poll: %s", strerror(errno));
+                ALOGE("epoll_wait: %s", strerror(errno));
                 sleep(1);
             }
             continue;
-        }
-        if (fds[0].revents) {
-            uint64_t count;
-            (void)!read(wake_fd_, &count, sizeof(count));
         }
 
         events.normal.clear();
@@ -957,56 +1046,15 @@ void SensorsSubHal::Loop() {
         {
             std::lock_guard<std::mutex> lock(mutex_);
             if (stopping_) return;
-            if (fds[1].revents) {
-                SscService service;
-                switch (watcher_.Read(&service)) {
-                    case SscServiceWatcher::Change::kDown:
-                        // The SLPI restarted: its clients are gone
-                        ALOGW("Sensor core service gone (the SLPI stopped)");
-                        service_up_ = false;
-                        rediscover_ = false;
-                        for (auto& stream : streams_) {
-                            stream->client.reset();
-                            stream->active = false;
-                        }
-                        polled.clear();
-                        break;
-                    case SscServiceWatcher::Change::kUp:
-                        // It's back, but its sensors only once it has
-                        // its registry again: look them up, then stream
-                        // again what was streaming (Rediscover). Asked
-                        // at once, they are refused.
-                        service_ = service;
-                        service_up_ = true;
-                        for (auto& stream : streams_) {
-                            stream->client.reset();
-                            stream->active = false;
-                            stream->refusals = 0;
-                        }
-                        polled.clear();
-                        rediscover_ = true;
-                        rediscover_until_ = MonotonicMs() + kRediscoveryTimeoutMs;
-                        break;
-                    default:
-                        break;
-                }
-            }
-            for (size_t i = 0; i < polled.size(); i++) {
-                Stream* stream = polled[i];
-                if (!fds[i + 2].revents || !stream->client) continue;
-                bool refused = false;
-                if (!stream->client->Receive(
-                            [&](const Suid& suid, const SscEvent& event) {
-                                if (suid != stream->info.suid) return;
-                                stream->refusals = 0;
-                                HandleEventLocked(stream, event, &events);
-                            },
-                            &refused)) {
-                    // Opened again when next needed
-                    stream->client.reset();
-                    stream->active = false;
-                } else if (refused) {
-                    HandleRefusalLocked(stream);
+            for (int i = 0; i < count; i++) {
+                void* source = ready[i].data.ptr;
+                if (source == &wake_) {
+                    uint64_t wakes;
+                    (void)!read(wake_.get(), &wakes, sizeof(wakes));
+                } else if (source == &watcher_) {
+                    HandleServiceLocked();
+                } else {
+                    ReceiveLocked(static_cast<Stream*>(source), &events);
                 }
             }
             for (auto& stream : streams_) CompleteFlushesLocked(stream.get(), false, &events);
@@ -1033,7 +1081,7 @@ void SensorsSubHal::CompleteFlushesLocked(Stream* stream, bool flushed, Events* 
         event.u.meta.what = MetaDataEventType::META_DATA_FLUSH_COMPLETE;
         // After the sensor's events, on the same path
         const Sensor* sensor = FindSensor(flush.handle);
-        (sensor && (sensor->info.flags & kWakeUp) ? out->wakeup : out->normal).push_back(event);
+        (sensor && IsWakeUp(*sensor) ? out->wakeup : out->normal).push_back(event);
     }
     stream->flushes.erase(stream->flushes.begin(), stream->flushes.begin() + done);
 }
@@ -1200,7 +1248,7 @@ void SensorsSubHal::MakeEventLocked(Sensor* sensor, const SscEvent& event, const
         sensor->last = current;
     }
     sensor->events++;
-    if (sensor->info.flags & kWakeUp)
+    if (IsWakeUp(*sensor))
         out->wakeup.push_back(e);
     else
         out->normal.push_back(e);
