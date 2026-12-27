@@ -108,8 +108,8 @@ BOARD_KERNEL_CMDLINE += sec_log=0x200000@0xC1600000
 # bootloader") after a warm reset: PSCI SYSTEM_RESET2, not mainline's cold
 # SYSTEM_RESET
 BOARD_KERNEL_CMDLINE += reboot=warm
-# From GKI's own command line, which the kernel ignores for this one (it has
-# CONFIG_CMDLINE_FROM_BOOTLOADER): no pressure accounting for each cgroup, as
+# From GKI's own command line, of which the kernel only keeps
+# arm64.no32bit_el0: no pressure accounting for each cgroup, as
 # Android only reads the whole system's, and no memory for the stack traces of
 # debugging options that are off
 BOARD_KERNEL_CMDLINE += cgroup_disable=pressure stack_depot_disable=on
