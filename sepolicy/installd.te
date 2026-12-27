@@ -1,3 +1,8 @@
 # installd asks every mounted filesystem for its quotas since /data has them:
 # not the read-only firmware, persist and EFS partitions, which have none
-dontaudit installd { gts6lwifi_apnhlos_file gts6lwifi_persist_file gts6lwifi_efs_file }:filesystem quotaget;
+dontaudit installd {
+  gts6lwifi_apnhlos_file
+  gts6lwifi_persist_file
+  gts6lwifi_efs_file
+  gts6lwifi_vendor_efs_file
+}:filesystem quotaget;
