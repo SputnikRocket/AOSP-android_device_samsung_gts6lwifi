@@ -1,0 +1,73 @@
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 06:40:00 +0000
+Subject: [PATCH] libcamera: debayer_egl: Complete frames that failed
+
+When the GPU couldn't process a frame, DebayerEGL marked the output buffer
+as failed, but gave neither buffer back, nor any statistics. The request
+never completed, and capture stopped once all input buffers were lost.
+
+Give the buffers back, and let the IPA module produce the frame's metadata
+without statistics.
+---
+ include/libcamera/internal/software_isp/swstats_cpu.h |  1 +
+ src/libcamera/software_isp/debayer_egl.cpp            |  7 ++++++-
+ src/libcamera/software_isp/swstats_cpu.cpp            | 14 ++++++++++++++
+ 3 files changed, 21 insertions(+), 1 deletion(-)
+
+diff --git a/include/libcamera/internal/software_isp/swstats_cpu.h b/include/libcamera/internal/software_isp/swstats_cpu.h
+index 5518709..57a29b3 100644
+--- a/include/libcamera/internal/software_isp/swstats_cpu.h
++++ b/include/libcamera/internal/software_isp/swstats_cpu.h
+@@ -56,6 +56,7 @@ public:
+ 	void setWindow(const Rectangle &window);
+ 	void startFrame(uint32_t frame);
+ 	void finishFrame(uint32_t frame, uint32_t bufferId);
++	void skipFrame(uint32_t frame, uint32_t bufferId);
+ 	void processFrame(uint32_t frame, uint32_t bufferId, MappedFrameBuffer &input);
+ 
+ 	void processLine0(uint32_t frame, unsigned int y, const uint8_t *src[], unsigned int statsBufferIndex = 0)
+diff --git a/src/libcamera/software_isp/debayer_egl.cpp b/src/libcamera/software_isp/debayer_egl.cpp
+index f242e0f..5eb3abc 100644
+--- a/src/libcamera/software_isp/debayer_egl.cpp
++++ b/src/libcamera/software_isp/debayer_egl.cpp
+@@ -704,9 +704,14 @@ void DebayerEGL::process(uint32_t frame, FrameBuffer *input, FrameBuffer *output
+ 	return;
+ 
+ error:
++	inDmaSyncer.reset();
+ 	bench_.finishFrame();
+ 	metadata.status = FrameMetadata::FrameError;
+-	return;
++
++	/* The request has to complete, and the input to be used again. */
++	stats_->skipFrame(frame, 0);
++	outputBufferReady.emit(output);
++	inputBufferReady.emit(input);
+ }
+ 
+ int DebayerEGL::start()
+diff --git a/src/libcamera/software_isp/swstats_cpu.cpp b/src/libcamera/software_isp/swstats_cpu.cpp
+index 7463381..a46fec7 100644
+--- a/src/libcamera/software_isp/swstats_cpu.cpp
++++ b/src/libcamera/software_isp/swstats_cpu.cpp
+@@ -440,6 +440,20 @@ void SwStatsCpu::finishFrame(uint32_t frame, uint32_t bufferId)
+ 	statsReady.emit(frame, bufferId);
+ }
+ 
++/**
++ * \brief Finish a frame without statistics
++ * \param[in] frame The frame number
++ * \param[in] bufferId ID of the statistics buffer
++ *
++ * For frames that couldn't be processed: the IPA module still has to produce
++ * their metadata, for their requests to complete.
++ */
++void SwStatsCpu::skipFrame(uint32_t frame, uint32_t bufferId)
++{
++	sharedStats_->valid = false;
++	statsReady.emit(frame, bufferId);
++}
++
+ /**
+  * \brief Setup SwStatsCpu object for standard Bayer orders
+  * \param[in] order The Bayer order
