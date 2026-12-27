@@ -1,0 +1,2 @@
+# The Bluetooth HAL blocks Bluetooth through rfkill while it's off
+allow hal_bluetooth_default gts6lwifi_rfkill_device:chr_file rw_file_perms;

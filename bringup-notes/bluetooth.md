@@ -101,3 +101,8 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-27 `af8044f` **sepolicy: Label the Bluetooth UART's wakeup source**
   The kernel lets the controller wake the tablet, to be tested; system_suspend
   reads its wakeup source.
+
+- 2026-12-27 `7d5677f` **bluetooth: Let the Bluetooth HAL use rfkill**
+  AOSP's HAL blocks Bluetooth through /dev/rfkill while it's off, which only
+  root could open ("unable to open /dev/rfkill: Permission denied"). Bluetooth
+  worked without. To be tested.

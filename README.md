@@ -21,7 +21,7 @@ and the kernel tree has its own.
 | --- | --- | --- |
 | Storage (UFS, microSD, USB) | Works. MicroSD cards and USB sticks can be FAT or exFAT (exFAT and USB sticks: to be tested). `/data` is encrypted by the UFS controller's inline crypto engine (ICE), as on stock; the microSD card, adoptable, is encrypted in software as it has none (AES-256-XTS and AES-256-CTS, v2 policies). `/data` needs the features Android formats it with (project quotas, extended attributes, case folding, compression): see [Installing](#installing) | [storage](bringup-notes/storage.md) |
 | USB (adb, MTP) and USB-C | Device and host (OTG, USB DACs), USB 3, fast charging (see Battery), DisplayPort out with the plug both ways, and the display's speakers, through a USB HAL (`usb/`) over the kernel's Type-C port. The HAL also turns USB data off when Android asks for it (a device policy, or Advanced Protection), and tells of moisture in the connector (both untested). USB headphones and DACs play through AOSP's USB audio module. USB tethering is over NCM, as the kernel has no RNDIS. A display on USB-C mirrors the tablet, or is a desktop of its own (Settings, Connected devices, External display). Role swaps need a USB PD partner: with a PC, "USB controlled by" can't switch, as on stock | [USB-C and DisplayPort](bringup-notes/usb-c-and-displayport.md) |
-| Display (AMSA05RB06) | Works, through drm_hwcomposer, which also sets the brightness. Up to 60 frames per second, or 30 when the tablet is critically hot (45 degrees at the skin). Apps open full screen, and can go into windows from the handle at their top or from Recents. Brightness is stock's: Samsung's 256 levels, stock's nits, default, thermal limits and automatic brightness curve, and the high brightness mode in bright light, up to 500 nits, or at full brightness with Settings, Display, Sunlight boost. Colour modes (Settings, Display, Colors): Natural and Boosted (sRGB) and Saturated (the panel's native gamut, stock's Vivid). Wide-gamut content shows in Display P3, and HDR (HDR10 and HLG) tone-mapped to the panel's range, up to 500 nits and up to four times as bright as the interface; HDR10+ plays as HDR10. Not tested on the tablet yet | [display](bringup-notes/display.md) |
+| Display (AMSA05RB06) | Works, through drm_hwcomposer, which also sets the brightness. Up to 60 frames per second, or 30 when the tablet is critically hot (45 degrees at the skin). Apps open full screen, and can go into windows from the handle at their top or from Recents. Brightness is stock's: Samsung's 256 levels, stock's nits, default, thermal limits and automatic brightness curve, and the high brightness mode in bright light, up to 500 nits, or at full brightness with Settings, Display, Sunlight boost. Colour modes (Settings, Display, Colors): Natural and Boosted (sRGB) and Saturated (the panel's native gamut, stock's Vivid). Wide-gamut content shows in Display P3, and HDR (HDR10 and HLG) tone-mapped to the panel's range, up to 500 nits and up to four times as bright as the interface; HDR10+ plays as HDR10 | [display](bringup-notes/display.md) |
 | GPU (Adreno 640) | Works: upstream Mesa's main branch, built with the tree. The interface is drawn with Vulkan, so that the display controller can compose apps in portrait, too; the home screen there still takes the GPU, as its wallpaper has to be rotated | [GPU](bringup-notes/gpu.md) |
 | Touchscreen | Works, double tap to wake included, and stock's game mode (faster reports) while a game is in front. After most boots it sensed nothing until the screen had been off and on: the kernel now sends the panel's setting for it again once the panel is on, and it has worked after each boot since | [touchscreen](bringup-notes/touchscreen.md) |
 | Wi-Fi (WCN3998) | Station (Passpoint included), hotspot (2.4 and 5 GHz, WPA3) and Wi-Fi Direct, through wpa_supplicant and hostapd over nl80211, with AOSP's Wi-Fi HAL and this device's library for it, which also keeps the tablet connected while it sleeps (wake on WLAN: for its own traffic, a disconnection or a magic packet). See [Known issues](#known-issues) | [Wi-Fi](bringup-notes/wifi.md) |
@@ -33,7 +33,7 @@ and the kernel tree has its own.
 | Sensors | Accelerometer, gyroscope, magnetometer, light, and the sensor core's virtual sensors, through this device's sensors sub-HAL and hexagonrpcd, with batching in the sensor core, direct channels for apps, and the lift gesture as Android's Lift to wake (off until turned on in Settings). The two grip sensors, as vendor sensors, through a sub-HAL of their own (to be tested) | [sensors](bringup-notes/sensors.md) |
 | Battery | Level, temperature, health (the measured capacity's share of the design's), charge left and charge cycles, through AOSP's health HAL with a cycle counter; stock's charge currents, temperature limits and ageing compensation (a lower full voltage as the cycles add up). Fast charging as stock: Samsung AFC and Quick Charge 2.0 at 9 V, and a USB Type-C or Power Delivery charger's current, up to 15 W, less when the tablet or the charger is hot. Settings, Battery, Protect battery charges to 85%, as stock's battery protection | [battery and charging](bringup-notes/battery-and-charging.md) |
 | Suspend, Doze | Works: the tablet suspends with the screen off, and wakes on the power key, a double tap, or the charger's checks. Doze holds apps' background work to maintenance windows, as on stock | [power and thermal](bringup-notes/power-and-thermal.md) |
-| Temperatures, performance | Google's Pixel thermal HAL and power HAL (libperfmgr), configured for this tablet: stock's touch, app launch, storage and game loading boosts, sustained performance mode, and slower CPU and GPU from 38 degrees at the skin. | [power and thermal](bringup-notes/power-and-thermal.md) |
+| Temperatures, performance | Google's Pixel thermal HAL and power HAL (libperfmgr), configured for this tablet: stock's touch, app launch, storage and game loading boosts, sustained and fixed performance modes, and slower CPU and GPU from 38 degrees at the skin. | [power and thermal](bringup-notes/power-and-thermal.md) |
 | Interface | AOSP's for a tablet: Settings in two panes, Wallpaper & style (colours, the lock screen's clock and shortcuts), blurred backgrounds, Night Light and Extra dim, up to four users and a guest, widgets on the lock screen, a notification lights the screen for some seconds, and desktop windows, which Developer options can make the default ("Enable desktop mode for primary display": the taskbar stays on the home screen, and apps open in windows). No always-on display: it would keep the tablet from suspending | [display](bringup-notes/display.md) |
 | Vibrator | This device's HAL, over the kernel's regulator-haptic: effects as pulses the coin motor can play | [vibrator](bringup-notes/vibrator.md) |
 | Keys and cover | Work; the cover puts the tablet to sleep and wakes it. The keyboard cover (EF-DT860), with its touchpad, is written, to be tested | [keys and cover](bringup-notes/keys-and-cover.md) |
@@ -260,8 +260,12 @@ with the files from the new run.
   then sets up the logical partitions from the table in the stock `system`
   partition (`androidboot.super_partition`), and mounts `system` and
   `vendor`.
-* **`on fs`** mounts the rest of the fstab, the firmware partition
-  (`apnhlos`) included. `/vendor/firmware/qcom/sm8150/samsung/gts6lwifi`
+* **`on fs`** first makes `persist`, `sec_efs` and `efs`, with the factory's
+  data, read-only in the kernel, and mounts them
+  ([`init.gts6lwifi.rc`](init.gts6lwifi.rc)). They aren't in the fstab, as
+  init writes to an ext4 partition that is, read-only or not, if it wasn't
+  cleanly unmounted. Then it mounts the rest of the fstab, the firmware
+  partition (`apnhlos`) included. `/vendor/firmware/qcom/sm8150/samsung/gts6lwifi`
   is a link to its `image/` directory.
 * **`on post-fs`** loads the kernel modules, the drivers that load firmware
   from `/vendor/firmware` (`firmware_class.path`) when they probe; built
@@ -749,7 +753,11 @@ depended on, and the AIDL HALs that replace them here.
   access point (Wi-Fi 6, a DFS channel, a hidden SSID, management frame
   protection required); ath10k restarted it and Wi-Fi came back, but once
   the restart didn't complete, and Wi-Fi had to be turned off and on. The
-  kernel has fixes for both, to be tested. Its README has the details.
+  kernel has fixes for both, to be tested. In one of three sleep tests,
+  Wi-Fi was gone until a restart of the tablet: fixed in the kernel, to be
+  tested. Its README has the details.
+* **Bluetooth**: turning it on often took a second try, which could hang for
+  a minute, and Bluetooth crashed: fixed in the kernel, to be tested.
 * **5 GHz hotspot**: Android needs a country for it, which a tablet without
   telephony only has from the access points around: right after the
   station stops, it may have none. The Wi-Fi HAL's library tells Android
@@ -769,11 +777,10 @@ depended on, and the AIDL HALs that replace them here.
   set up or take down the display's taskbar and status bar at
   the wrong time (AOSP's own, not patched here).
 * **Untested on the tablet** so far: fast charging, the charge limit, the
-  ageing compensation, heat throttling of the charging, wake on WLAN,
-  a Bluetooth keyboard or mouse waking the tablet, a random MAC address
-  for each Wi-Fi network,
-  sensor batching and direct channels, Lift to wake, the grip sensors, HDR
-  and wide colour, the speakers of a display on USB-C, music decoded by the
+  ageing compensation, heat throttling of the charging,
+  a Bluetooth keyboard or mouse waking the tablet,
+  sensor batching and direct channels, Lift to wake, the grip sensors,
+  wide-gamut content, HDR with the sunlight boost on, the speakers of a display on USB-C, music decoded by the
   ADSP for them, and USB headphones. The fast audio output (touch sounds,
   notifications, games) was silent: fixed, to be tested.
 * No fingerprint sensor yet, and the S Pen, the cameras and location are to be
