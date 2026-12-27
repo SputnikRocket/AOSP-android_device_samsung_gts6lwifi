@@ -47,6 +47,9 @@ on late-fs
 on post-fs-data
     # rmtfs and tqftpserv serve the modem (which also runs the WLAN firmware)
     mkdir /data/vendor/tmp
+    # The factory's Wi-Fi address, which the WLAN driver takes as the WLAN
+    # firmware starts: before the modem does. The driver checks it.
+    copy /mnt/vendor/efs/wifi/.mac.info /sys/module/ath10k_core/parameters/mac_address
     start tqftpserv
     start rmtfs
 
