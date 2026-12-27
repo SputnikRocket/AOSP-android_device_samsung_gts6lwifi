@@ -260,3 +260,7 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   holds back the least important background jobs. The limits at 38 degrees
   worked on the tablet with a sensor of their own; not run on the tablet with
   the skin's yet.
+
+- 2026-12-27 `2126fde` **power: Add the fixed performance mode**
+  The power HAL's test failed for want of it on the tablet (build 161). Not
+  run again yet.
