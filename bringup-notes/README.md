@@ -12,7 +12,7 @@ each. Commits that only edit the documentation are left out.
 | [S Pen](s-pen.md) | 0 |
 | [GPU](gpu.md) | 16 |
 | [Video codecs](video-codecs.md) | 29 |
-| [Cameras](cameras.md) | 23 |
+| [Cameras](cameras.md) | 24 |
 | [Audio](audio.md) | 60 |
 | [USB-C and DisplayPort](usb-c-and-displayport.md) | 14 |
 | [Battery and charging](battery-and-charging.md) | 27 |
@@ -23,7 +23,7 @@ each. Commits that only edit the documentation are left out.
 | [Sensors](sensors.md) | 41 |
 | [Vibrator](vibrator.md) | 12 |
 | [Keys and cover](keys-and-cover.md) | 8 |
-| [Storage](storage.md) | 25 |
+| [Storage](storage.md) | 26 |
 | [Power and thermal](power-and-thermal.md) | 38 |
 | [Boot and diagnostics](boot-and-diagnostics.md) | 25 |
 | [Build and CI](build-and-ci.md) | 33 |

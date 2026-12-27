@@ -226,6 +226,7 @@ ScopedAStatus CameraSession::close() {
 
     mCamera->requestCompleted.disconnect(this);
     mCamera->release();
+    mReleased.set_value();
     return ScopedAStatus::ok();
 }
 

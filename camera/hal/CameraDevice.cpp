@@ -99,9 +99,13 @@ ScopedAStatus CameraDevice::open(const std::shared_ptr<ICameraDeviceCallback>& c
         LOG(ERROR) << mInfo->id() << ": already open";
         return errorStatus(Status::CAMERA_IN_USE);
     }
+    // The last session may still be stopping the camera, on another thread: a
+    // client that died or dropped its session doesn't wait for that
+    if (mReleased.valid()) mReleased.wait();
 
     auto created = CameraSession::create(*mInfo, mManager.get(), callback);
     if (!created) return errorStatus(Status::INTERNAL_ERROR);
+    mReleased = created->released();
     mSession = created;
     *session = std::move(created);
     return ScopedAStatus::ok();

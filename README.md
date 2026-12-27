@@ -754,10 +754,8 @@ depended on, and the AIDL HALs that replace them here.
   protection required); ath10k restarted it and Wi-Fi came back, but once
   the restart didn't complete, and Wi-Fi had to be turned off and on. The
   kernel has fixes for both, to be tested. In one of three sleep tests,
-  Wi-Fi was gone until a restart of the tablet: fixed in the kernel, to be
+  Wi-Fi was gone until it was turned off and on: fixed in the kernel, to be
   tested. Its README has the details.
-* **Bluetooth**: turning it on often took a second try, which could hang for
-  a minute, and Bluetooth crashed: fixed in the kernel, to be tested.
 * **5 GHz hotspot**: Android needs a country for it, which a tablet without
   telephony only has from the access points around: right after the
   station stops, it may have none. The Wi-Fi HAL's library tells Android
