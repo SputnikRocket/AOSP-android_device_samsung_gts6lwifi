@@ -135,6 +135,7 @@ struct Mapping {
     uint32_t mode;
     bool wakeup;
     const char* permission = "";  // that a vendor sensor's apps need, if any
+    float algorithm_rate = 0;     // one of stock's algorithms: the rate it runs at
 };
 
 namespace {
@@ -165,12 +166,17 @@ const Mapping kStandard[] = {
         {"gravity", SensorType::GRAVITY, "Gravity", Kind::kVec3, nullptr, kContinuous, false},
         {"linear_acceleration", SensorType::LINEAR_ACCELERATION, "Linear acceleration", Kind::kVec3,
          nullptr, kContinuous, false},
+        {"gravity", SensorType::LINEAR_ACCELERATION, "Linear acceleration", Kind::kVec3Second,
+         nullptr, kContinuous, false},
         {"rotv", SensorType::ROTATION_VECTOR, "Rotation vector", Kind::kRotation, nullptr,
          kContinuous, false},
         {"game_rv", SensorType::GAME_ROTATION_VECTOR, "Game rotation vector", Kind::kRotation,
          nullptr, kContinuous, false},
         {"geomag_rv", SensorType::GEOMAGNETIC_ROTATION_VECTOR, "Geomagnetic rotation vector",
          Kind::kRotation, nullptr, kContinuous, false},
+        // Android rotates the screen by it, instead of by the accelerometer
+        {"auto_rotation", SensorType::DEVICE_ORIENTATION, "Device orientation", Kind::kOrientation,
+         nullptr, kOnChange, false, "", 10},
         {"sig_motion", SensorType::SIGNIFICANT_MOTION, "Significant motion", Kind::kTrigger,
          nullptr, kOneShot, true},
         {"smd", SensorType::SIGNIFICANT_MOTION, "Significant motion", Kind::kTrigger, nullptr,
@@ -183,6 +189,8 @@ const Mapping kStandard[] = {
          kOnChange, false},
         {"step_counter", SensorType::STEP_COUNTER, "Step counter", Kind::kStepCounter, nullptr,
          kOnChange, false},
+        {"tilt_ss", SensorType::TILT_DETECTOR, "Tilt detector", Kind::kTrigger, nullptr, kSpecial,
+         true},
         {"tilt", SensorType::TILT_DETECTOR, "Tilt detector", Kind::kTrigger, nullptr, kSpecial,
          true},
         // Stock's lift gesture, or Qualcomm's
@@ -197,9 +205,9 @@ const Mapping kStandard[] = {
 // from SENSOR_TYPE_DEVICE_PRIVATE_BASE in this order. Data types the sensor
 // core doesn't have are left out.
 //
-// The device orientation (device_orient) stays a vendor sensor: Android's
-// type for it would replace the accelerometer for rotating the screen, and
-// its values' meaning isn't known.
+// Qualcomm's device orientation (device_orient) stays a vendor sensor:
+// stock uses Samsung's (auto_rotation, in kStandard), and the meaning of
+// Qualcomm's values isn't known.
 //
 // Android asks apps for the permissions of the types it knows. Those that
 // tell the same of the user, under a type of their own, name it here.
@@ -208,6 +216,7 @@ constexpr char kHeartRatePermission[] = "android.permission.health.READ_HEART_RA
 struct VendorSensor {
     const char* data_type;
     const char* permission = "";
+    float algorithm_rate = 0;  // as stock's HAL asks for it
 };
 const VendorSensor kVendor[] = {
         // Qualcomm's
@@ -236,32 +245,32 @@ const VendorSensor kVendor[] = {
         {"psmd"},
         {"motion_detect"},
         // Stock's
-        {"auto_rotation"},
         {"light_cct"},
         {"flicker"},
-        {"device_position"},
-        {"putdown"},
-        {"flat"},
-        {"movement"},
-        {"free_fall"},
+        {"device_position", "", 50},
+        {"putdown", "", 50},
+        {"flat", "", 50},
+        {"movement", "", 50},
+        {"free_fall", "", 50},
         {"call_gesture"},
         {"pocket_mode"},
         {"led_cover_event"},
-        {"wireless_charging_detection"},
+        {"wireless_charging_detection", "", 20},
         {"sar_backoff_motion"},
-        {"step_count_alert", kActivityPermission},
-        {"any_motion_detector"},
+        {"step_count_alert", kActivityPermission, 5},
+        {"any_motion_detector", "", 20},
         {"interrupt_gyro"},
-        {"activity_tracker", kActivityPermission},
-        {"change_location_trigger"},
+        {"activity_tracker", kActivityPermission, 100},
+        {"change_location_trigger", "", 16},
 };
 
 std::vector<Mapping> AllMappings() {
     std::vector<Mapping> mappings(std::begin(kStandard), std::end(kStandard));
     int32_t type = static_cast<int32_t>(SensorType::DEVICE_PRIVATE_BASE);
     for (const VendorSensor& v : kVendor)
-        mappings.push_back({v.data_type, static_cast<SensorType>(type++), nullptr, Kind::kRaw,
-                            nullptr, kModeOfStream, false, v.permission});
+        mappings.push_back({v.data_type, static_cast<SensorType>(type++), nullptr,
+                            v.algorithm_rate > 0 ? Kind::kBytes : Kind::kRaw, nullptr,
+                            kModeOfStream, false, v.permission, v.algorithm_rate});
     return mappings;
 }
 
@@ -337,6 +346,15 @@ bool IsConfigEvent(const SscEvent& event) {
     while (reader.Next(&field))
         if (field.number == 1) return field.type == WireType::kFixed32;
     return false;
+}
+
+// The values of an event of stock's algorithms, a byte each
+std::string_view FirstBytes(const SscEvent& event) {
+    ProtoReader reader(event.payload);
+    ProtoField field;
+    while (reader.Next(&field))
+        if (field.type == WireType::kLength) return field.bytes;
+    return {};
 }
 
 std::string Hex(std::string_view bytes, size_t max) {
@@ -440,6 +458,7 @@ void SensorsSubHal::BuildSensors(const std::vector<SscSensorInfo>& found) {
         sensor->mapping = &m;
         sensor->stream = stream_for(info);
         sensor->calibration = stream_for(cal);
+        sensor->stream->algorithm_rate = m.algorithm_rate;
 
         uint32_t mode = m.mode;
         bool wakeup = m.wakeup;
@@ -471,13 +490,17 @@ void SensorsSubHal::BuildSensors(const std::vector<SscSensorInfo>& found) {
                 max_range = std::max({max_range, std::fabs(min), std::fabs(max)});
         if (max_range <= 0) {
             switch (m.kind) {
-                case Kind::kVec3:  // gravity and linear acceleration: the accelerometer's
+                case Kind::kVec3:
+                case Kind::kVec3Second:  // gravity and linear acceleration: the accelerometer's
                     max_range = 4 * 9.80665f;
                     if (accel && accel->has_selected_range)
                         max_range = std::fabs(accel->selected_range.second);
                     break;
                 case Kind::kProximity:
                     max_range = 5;
+                    break;
+                case Kind::kOrientation:
+                    max_range = 3;
                     break;
                 case Kind::kStepCounter:
                     max_range = 1e9f;
@@ -492,7 +515,7 @@ void SensorsSubHal::BuildSensors(const std::vector<SscSensorInfo>& found) {
         if (resolution <= 0) {
             resolution = m.kind == Kind::kRotation ? 1e-6f
                          : m.kind == Kind::kTrigger || m.kind == Kind::kStepCounter ||
-                                         m.kind == Kind::kProximity
+                                         m.kind == Kind::kProximity || m.kind == Kind::kOrientation
                                  ? 1.0f
                                  : 0.01f;
         }
@@ -508,7 +531,8 @@ void SensorsSubHal::BuildSensors(const std::vector<SscSensorInfo>& found) {
         si.vendor = info->vendor.empty() ? "Qualcomm" : info->vendor;
         si.version = static_cast<int32_t>(std::clamp<int64_t>(info->version, 1, INT32_MAX));
         si.type = m.type;
-        si.typeAsString = m.kind == Kind::kRaw ? std::string("com.qti.sensor.") + m.data_type : "";
+        bool vendor = m.kind == Kind::kRaw || m.kind == Kind::kBytes;
+        si.typeAsString = vendor ? std::string("com.qti.sensor.") + m.data_type : "";
         si.maxRange = max_range;
         si.resolution = resolution;
         float current_ua = info->active_current_ua + (cal ? cal->active_current_ua : 0);
@@ -542,7 +566,7 @@ void SensorsSubHal::BuildSensors(const std::vector<SscSensorInfo>& found) {
         si.requiredPermission = m.permission;
         si.flags = mode | (wakeup ? kWakeUp : 0);
         // Direct report, at the rate levels its rates reach
-        if (mode == kContinuous && m.kind != Kind::kRaw) {
+        if (mode == kContinuous && !vendor) {
             for (int level = 3; level > 0; level--) {
                 if (sensor->max_rate >= kDirectMinRates[level]) {
                     sensor->direct_level_max = level;
@@ -568,6 +592,12 @@ void SensorsSubHal::BuildSensors(const std::vector<SscSensorInfo>& found) {
 Sensor* SensorsSubHal::FindSensor(int32_t handle) {
     if (handle < 1 || handle > static_cast<int32_t>(sensors_.size())) return nullptr;
     return sensors_[handle - 1].get();
+}
+
+// Only wake-up sensors' events wake the tablet: others' wait in the sensor
+// core until something else does
+SscDelivery SensorsSubHal::Delivery(const Stream& stream) const {
+    return stream.wakeup || !sleep_state_shared_ ? SscDelivery::kWakeup : SscDelivery::kNoWakeup;
 }
 
 // Has the loop poll a stream's client (EPOLL_CTL_ADD), or changes how it
@@ -617,7 +647,10 @@ void SensorsSubHal::UpdateStreamLocked(Stream* stream) {
         stream->active = false;
         return;
     }
-    if (stream->info.stream_type == kStreamContinuous) {
+    if (stream->algorithm_rate > 0) {
+        rate = stream->algorithm_rate;
+        batch_us = 0;
+    } else if (stream->info.stream_type == kStreamContinuous) {
         // A calibration runs at its slowest
         const auto& rates = stream->info.rates;
         if (rate <= 0) rate = rates.empty() ? 1.0f : *std::min_element(rates.begin(), rates.end());
@@ -645,7 +678,10 @@ void SensorsSubHal::UpdateStreamLocked(Stream* stream) {
     }
     std::string request;
     uint32_t msg_id = kMsgOnChangeRequest;
-    if (stream->info.stream_type == kStreamContinuous) {
+    if (stream->algorithm_rate > 0) {
+        request = ProtoWriter().Float(1, rate).data();
+        msg_id = kMsgAlgorithmRequest;
+    } else if (stream->info.stream_type == kStreamContinuous) {
         request = ProtoWriter().Float(1, rate).data();
         msg_id = kMsgStreamRequest;
     }
@@ -655,11 +691,8 @@ void SensorsSubHal::UpdateStreamLocked(Stream* stream) {
         for (const auto& sensor : sensors_)
             if (sensor->stream == stream) sensor->steps_base = sensor->steps;
     }
-    // Only wake-up sensors' events wake the tablet: others' wait in the
-    // sensor core until something else does
-    SscDelivery delivery =
-            wakeup || !sleep_state_shared_ ? SscDelivery::kWakeup : SscDelivery::kNoWakeup;
-    if (!stream->client->Send(stream->info.suid, msg_id, request, batch_us, delivery)) return;
+    if (!stream->client->Send(stream->info.suid, msg_id, request, batch_us, Delivery(*stream)))
+        return;
     std::string how = rate > 0 ? android::base::StringPrintf(" at %g Hz", rate) : " its changes";
     if (batch_us > 0) StringAppendF(&how, ", batched up to %u ms", batch_us / 1000);
     ALOGI("%s: streaming%s", stream->info.data_type.c_str(), how.c_str());
@@ -722,7 +755,7 @@ Return<Result> SensorsSubHal::flush(int32_t sensorHandle) {
     Stream* stream = sensor->stream;
     int64_t deadline_ms = 0;
     if (stream->active && stream->batch_us > 0 && stream->client &&
-        stream->client->Send(stream->info.suid, kMsgFlushRequest))
+        stream->client->Send(stream->info.suid, kMsgFlushRequest, {}, 0, Delivery(*stream)))
         deadline_ms = MonotonicMs() + kFlushTimeoutMs;
     stream->flushes.push_back({sensorHandle, deadline_ms});
     Wake();
@@ -1160,6 +1193,12 @@ void ToAndroidFrame(float* q) {
     q[3] = k * (w + z);
 }
 
+// The quarter turns from the core's natural orientation (y up), to Android's:
+// 1 is x up, which is Android's natural one
+int ToAndroidOrientation(int turns) {
+    return (turns + 3) % 4;
+}
+
 }  // namespace
 
 void SensorsSubHal::MakeEventLocked(Sensor* sensor, const SscEvent& event, const SscSample& sample,
@@ -1186,6 +1225,13 @@ void SensorsSubHal::MakeEventLocked(Sensor* sensor, const SscEvent& event, const
             e.u.vec3.x = value(0);
             e.u.vec3.y = value(1);
             e.u.vec3.z = value(2);
+            ToAndroidFrame(&e.u.vec3.x, &e.u.vec3.y);
+            e.u.vec3.status = ToStatus(status);
+            break;
+        case Kind::kVec3Second:
+            e.u.vec3.x = value(3);
+            e.u.vec3.y = value(4);
+            e.u.vec3.z = value(5);
             ToAndroidFrame(&e.u.vec3.x, &e.u.vec3.y);
             e.u.vec3.status = ToStatus(status);
             break;
@@ -1220,6 +1266,15 @@ void SensorsSubHal::MakeEventLocked(Sensor* sensor, const SscEvent& event, const
             if (sensor->info.type != SensorType::GAME_ROTATION_VECTOR)
                 e.u.data[4] = values.size() > 4 ? values[4] : -1.0f;
             break;
+        case Kind::kOrientation: {
+            // The quarter turns, { 0 to 3, 0 }. Others are 255, for a tablet
+            // that lies flat, which keeps its orientation, and what the
+            // algorithm says of itself, with a second value.
+            float turns = value(0);
+            if (values.empty() || value(1) != 0 || turns < 0 || turns > 3) return;
+            e.u.scalar = static_cast<float>(ToAndroidOrientation(static_cast<int>(turns)));
+            break;
+        }
         case Kind::kTrigger:
             e.u.scalar = 1.0f;
             break;
@@ -1228,6 +1283,12 @@ void SensorsSubHal::MakeEventLocked(Sensor* sensor, const SscEvent& event, const
             sensor->steps = sensor->steps_base + static_cast<uint64_t>(std::max(0.0f, value(0)));
             e.u.stepCount = sensor->steps;
             break;
+        case Kind::kBytes: {
+            std::string_view bytes = FirstBytes(event);
+            for (size_t i = 0; i < bytes.size() && i < 16; i++)
+                e.u.data[i] = static_cast<uint8_t>(bytes[i]);
+            break;
+        }
         case Kind::kRaw:
             for (size_t i = 0; i < values.size() && i < 16; i++) e.u.data[i] = values[i];
             break;
