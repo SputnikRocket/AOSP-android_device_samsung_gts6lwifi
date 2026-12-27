@@ -19,9 +19,9 @@
  * Booster engine applies it, in the same order: for each speaker, its
  * equalizer, a high-pass filter, a slow boost of quiet passages, the bands'
  * dynamics, the high-pass filter again, a full-band compressor, a peak
- * limiter, and the gain of the volume step. The analysis of the engine gave
- * the structure, the curves, the detectors and the timing; the filters,
- * the FFT and the band splitting are written here, to match.
+ * limiter, and the gain of the volume step. The analysis of the engine, and
+ * measurements of it run on a PC, gave the structure, the curves, the
+ * detectors and the timing; the filters and the FFT are written here, to match.
  */
 
 #include "SpeakerDsp.h"
@@ -56,16 +56,36 @@ float smoothing(float timeMs, size_t blockSize, float sampleRate) {
     return std::exp(-2.2f * static_cast<float>(blockSize) / (sampleRate * timeMs / 1000));
 }
 
-// The stock engine's band split: the low bank (its IIR filter bank), with
-// three bands of the tuning's twelve and the rest above; then the high bank
-// (on its spectra), with the rest below and the other nine bands
-const std::vector<float> kLowCrossoversHz = {175, 376, 800};
-const std::vector<int> kLowParameters = {0, 1, 2, -1};
-const std::vector<float> kHighCrossoversHz = {655, 900, 1250, 1750, 3000, 5000, 7000, 9000, 11000};
-const std::vector<int> kHighParameters = {-1, 3, 4, 5, 6, 7, 8, 9, 10, 11};
+// The stock engine's band split: the three lowest of the tuning's twelve bands,
+// between the low crossovers; then the other nine, above the high ones
+constexpr std::array<float, LowBands::kBands> kLowCrossoversHz = {175, 376, 800};
+constexpr std::array<float, 9> kHighCrossoversHz = {655,  900,  1250, 1750, 3000,
+                                                    5000, 7000, 9000, 11000};
 
-// The bands' overlap: each side of a crossover, in octaves
-constexpr float kTransitionOctaves = 1.0f / 3;
+// The dampings of the low crossovers' pole pairs: elliptic filters of order 7
+// (54 dB down in the stop band), then 5 (45 dB), as measured from stock's
+const std::array<std::vector<double>, LowBands::kBands> kLowDampings = {{
+        {0.1194, 0.4052, 0.7768},
+        {0.2096, 0.6872},
+        {0.2096, 0.6872},
+}};
+
+// The high bands' overlap: each side of a crossover, in octaves
+constexpr float kTransitionOctaves = 1.0f / 6;
+
+// The smallest share of the power around it that a band is held down for
+constexpr float kMinShare = 0.1f;
+
+// The share of a band's power in its own and a neighbour's, the smaller of its
+// two neighbours'
+float powerShare(float below, float power, float above) {
+    const float most = power + std::max(below, above);
+    return most > 0 ? std::max(power / most, kMinShare) : 1;
+}
+
+float powerToDb(float power) {
+    return power > 0 ? std::max(10 * std::log10(power), kFloorDb) : kFloorDb;
+}
 
 // The fraction of a frequency above a crossover: 0 below the transition, 1
 // above, a raised sine between. The bands' fractions, the differences of
@@ -116,6 +136,27 @@ Biquad Biquad::highPass(float sampleRate, float cornerHz, double q) {
     return biquad;
 }
 
+Biquad Biquad::allPass(float sampleRate, float cutoffHz) {
+    Biquad biquad;
+    const double k = std::tan(kPi * cutoffHz / sampleRate);
+    biquad.mB0 = (k - 1) / (k + 1);
+    biquad.mB1 = 1;
+    biquad.mA1 = biquad.mB0;
+    return biquad;
+}
+
+Biquad Biquad::allPass(float sampleRate, float cutoffHz, double damping) {
+    Biquad biquad;
+    const double k = std::tan(kPi * cutoffHz / sampleRate);
+    const double a0 = 1 + 2 * damping * k + k * k;
+    biquad.mB0 = (1 - 2 * damping * k + k * k) / a0;
+    biquad.mB1 = 2 * (k * k - 1) / a0;
+    biquad.mB2 = 1;
+    biquad.mA1 = biquad.mB1;
+    biquad.mA2 = biquad.mB0;
+    return biquad;
+}
+
 void Biquad::process(float* samples, size_t count) {
     for (size_t i = 0; i < count; i++) {
         const double x = samples[i];
@@ -129,43 +170,44 @@ void Biquad::process(float* samples, size_t count) {
 template <size_t N>
 void Biquad::processLanes(const std::array<Biquad*, N>& filters,
                           const std::array<float*, N>& samples, size_t count) {
-    // Two lanes to a vector (NEON's float64x2): in double precision, as the
-    // filters' recursions need near DC
-    static_assert(N % 2 == 0);
-    using Double2 = double __attribute__((vector_size(16)));
-    constexpr size_t kPairs = N / 2;
-    std::array<Double2, kPairs> b0, b1, b2, a1, a2, z1, z2;
-    for (size_t v = 0; v < kPairs; v++) {
-        const Biquad& f = *filters[2 * v];
-        const Biquad& g = *filters[2 * v + 1];
-        b0[v] = Double2{f.mB0, g.mB0};
-        b1[v] = Double2{f.mB1, g.mB1};
-        b2[v] = Double2{f.mB2, g.mB2};
-        a1[v] = Double2{f.mA1, g.mA1};
-        a2[v] = Double2{f.mA2, g.mA2};
-        z1[v] = Double2{f.mZ1, g.mZ1};
-        z2[v] = Double2{f.mZ2, g.mZ2};
-    }
-    for (size_t i = 0; i < count; i++) {
+    if constexpr (N == 1) {
+        filters[0]->process(samples[0], count);
+    } else {
+        // Two lanes to a vector (NEON's float64x2): in double precision, as the
+        // filters' recursions need near DC
+        static_assert(N % 2 == 0);
+        using Double2 = double __attribute__((vector_size(16)));
+        constexpr size_t kPairs = N / 2;
+        std::array<Double2, kPairs> b0, b1, b2, a1, a2, z1, z2;
         for (size_t v = 0; v < kPairs; v++) {
-            const Double2 x = {samples[2 * v][i], samples[2 * v + 1][i]};
-            const Double2 y = b0[v] * x + z1[v];
-            z1[v] = b1[v] * x - a1[v] * y + z2[v];
-            z2[v] = b2[v] * x - a2[v] * y;
-            samples[2 * v][i] = static_cast<float>(y[0]);
-            samples[2 * v + 1][i] = static_cast<float>(y[1]);
+            const Biquad& f = *filters[2 * v];
+            const Biquad& g = *filters[2 * v + 1];
+            b0[v] = Double2{f.mB0, g.mB0};
+            b1[v] = Double2{f.mB1, g.mB1};
+            b2[v] = Double2{f.mB2, g.mB2};
+            a1[v] = Double2{f.mA1, g.mA1};
+            a2[v] = Double2{f.mA2, g.mA2};
+            z1[v] = Double2{f.mZ1, g.mZ1};
+            z2[v] = Double2{f.mZ2, g.mZ2};
+        }
+        for (size_t i = 0; i < count; i++) {
+            for (size_t v = 0; v < kPairs; v++) {
+                const Double2 x = {samples[2 * v][i], samples[2 * v + 1][i]};
+                const Double2 y = b0[v] * x + z1[v];
+                z1[v] = b1[v] * x - a1[v] * y + z2[v];
+                z2[v] = b2[v] * x - a2[v] * y;
+                samples[2 * v][i] = static_cast<float>(y[0]);
+                samples[2 * v + 1][i] = static_cast<float>(y[1]);
+            }
+        }
+        for (size_t v = 0; v < kPairs; v++) {
+            filters[2 * v]->mZ1 = z1[v][0];
+            filters[2 * v + 1]->mZ1 = z1[v][1];
+            filters[2 * v]->mZ2 = z2[v][0];
+            filters[2 * v + 1]->mZ2 = z2[v][1];
         }
     }
-    for (size_t v = 0; v < kPairs; v++) {
-        filters[2 * v]->mZ1 = z1[v][0];
-        filters[2 * v + 1]->mZ1 = z1[v][1];
-        filters[2 * v]->mZ2 = z2[v][0];
-        filters[2 * v + 1]->mZ2 = z2[v][1];
-    }
 }
-
-template void Biquad::processLanes<kSpeakerCount>(const std::array<Biquad*, kSpeakerCount>&,
-                                                  const std::array<float*, kSpeakerCount>&, size_t);
 
 double Biquad::response(float sampleRate, float frequencyHz) const {
     const std::complex<double> z1 = std::polar(1.0, -2 * kPi * frequencyHz / sampleRate);
@@ -180,8 +222,11 @@ std::array<Biquad, 2> butterworthHighPass(float sampleRate, float cornerHz) {
 }
 
 float GainCurve::outputDb(float levelDb) const {
+    if (levelDb >= in[count - 1]) {
+        return out[count - 1];
+    }
     size_t i = 1;
-    while (i < count - 1 && levelDb > in[i]) {
+    while (levelDb > in[i]) {
         i++;
     }
     // The segment from point i - 1 to point i
@@ -220,11 +265,13 @@ void Dynamics::set(const GainCurve& curve, float attackMs, float releaseMs) {
 
 void Dynamics::reset() {
     mGain = 1;
-    mNextTarget = 1;
+    mLast = 1;
+    mApplied = 1;
     std::fill(mDelayed.begin(), mDelayed.end(), 0.0f);
     // The engine starts its peak history at half of full scale
     std::fill(mPeaks.begin(), mPeaks.end(), 0.5f);
     mPeakIndex = 0;
+    mPeak = 0;
     mHeldLevel = 0.5f;
     mHeldPeak = 0.5f;
 }
@@ -242,6 +289,7 @@ float Dynamics::level(const float* block) {
     for (size_t i = 0; i < mBlockSize; i++) {
         peak = std::max(peak, std::abs(block[i]));
     }
+    mPeak = peak;
     if (mDetector == Detector::kPeak) {
         return peak;
     }
@@ -261,20 +309,22 @@ float Dynamics::level(const float* block) {
 }
 
 void Dynamics::process(float* block) {
-    float target = dbToGain(mCurve.gainDb(gainToDb(level(block))));
+    const float target = dbToGain(mCurve.gainDb(gainToDb(level(block))));
+    mGain = target + (target < mGain ? mAttack : mRelease) * (mGain - target);
+    if (mDetector == Detector::kPeakHold && mGain * mPeak > 1) {
+        mGain = 1 / mPeak;
+    }
     if (mLookahead) {
-        // Play the block before, with the lower of the two blocks' gains
         std::swap_ranges(block, block + mBlockSize, mDelayed.begin());
-        std::swap(target, mNextTarget);
-        target = std::min(target, mNextTarget);
     }
-    const float coefficient = target < mGain ? mAttack : mRelease;
-    const float gain = target + coefficient * (mGain - target);
-    const float step = (gain - mGain) / static_cast<float>(mBlockSize);
+
+    const float end = std::min(mGain, mLast);
+    const float step = (end - mApplied) / static_cast<float>(mBlockSize);
     for (size_t i = 0; i < mBlockSize; i++) {
-        block[i] *= mGain + step * static_cast<float>(i + 1);
+        block[i] *= mApplied + step * static_cast<float>(i + 1);
     }
-    mGain = gain;
+    mApplied = end;
+    mLast = mGain;
 }
 
 Fft::Fft(size_t size) : mSize(size) {
@@ -441,148 +491,314 @@ void RealFft::inverse(float* re, float* im, float* samples) const {
     }
 }
 
-MultibandCompressor::MultibandCompressor(float sampleRate)
-    : mSampleRate(sampleRate),
-      mFft(kFftSize),
-      mLow(makeBank(kLowCrossoversHz, kLowParameters)),
-      mHigh(makeBank(kHighCrossoversHz, kHighParameters)) {
-    // Periodic sqrt-Hann: its squares overlap-add to 1 at half overlap
-    for (size_t n = 0; n < kFftSize; n++) {
-        mWindow[n] = static_cast<float>(std::sin(kPi * static_cast<double>(n) / kFftSize));
+Crossover::Crossover(float sampleRate, float cutoffHz, const std::vector<double>& dampings) {
+    // The branches take the poles in turn, in the order of their damping: the
+    // real pole's branch the second pair, the other the first and the third
+    mOdd.push_back(Biquad::allPass(sampleRate, cutoffHz));
+    for (size_t i = 0; i < dampings.size(); i++) {
+        const bool odd = (dampings.size() - i) % 2 == 0;
+        (odd ? mOdd : mEven).push_back(Biquad::allPass(sampleRate, cutoffHz, dampings[i]));
     }
+    mAlign = mEven;
 }
 
-MultibandCompressor::Bank MultibandCompressor::makeBank(const std::vector<float>& crossoversHz,
-                                                        const std::vector<int>& parameters) const {
-    const size_t count = crossoversHz.size() + 1;
-    std::vector<std::array<float, kBins>> weights(count);
-    for (size_t k = 0; k < kBins; k++) {
-        const float frequency = static_cast<float>(k) * mSampleRate / kFftSize;
-        float below = 1;
-        for (size_t b = 0; b < count; b++) {
-            const float next = b + 1 < count ? above(frequency, crossoversHz[b]) : 0;
-            weights[b][k] = below - next;
-            below = next;
-        }
+// The branches are in phase below the cutoff and in opposite phase above it
+template <size_t N>
+void Crossover::split(const std::array<Crossover*, N>& crossovers, const std::array<float*, N>& low,
+                      const std::array<float*, N>& high, size_t count) {
+    std::array<Biquad*, N> lanes;
+    for (size_t c = 0; c < N; c++) {
+        std::copy(low[c], low[c] + count, high[c]);
     }
-
-    // Each band keeps only the bins it covers: elsewhere its weights are 0
-    Bank bank;
-    for (size_t b = 0; b < count; b++) {
-        Band band;
-        band.parameter = parameters[b];
-        size_t first = 0;
-        while (first < kBins && weights[b][first] == 0) first++;
-        size_t end = kBins;
-        while (end > first && weights[b][end - 1] == 0) end--;
-        band.first = first;
-        for (size_t k = first; k < end; k++) {
-            band.weights.push_back(weights[b][k]);
-            // Measured flat between the crossovers: a band reads a tone
-            // anywhere in it at its full level, as stock's wider analysis
-            // bands do
-            const float measure = std::min(2 * weights[b][k], 1.0f);
-            band.measure.push_back(measure * measure);
-        }
-        bank.push_back(std::move(band));
+    for (size_t i = 0; i < crossovers[0]->mOdd.size(); i++) {
+        for (size_t c = 0; c < N; c++) lanes[c] = &crossovers[c]->mOdd[i];
+        Biquad::processLanes(lanes, low, count);
     }
-    return bank;
-}
-
-void MultibandCompressor::set(const VolumeStepTuning& step) {
-    for (Bank* bank : {&mLow, &mHigh}) {
-        for (Band& band : *bank) {
-            if (band.parameter == kPass) {
-                continue;
-            }
-            const auto p = static_cast<size_t>(band.parameter);
-            band.enabled = step.bandsEnabled;
-            band.curve = bandCurve(step.bandGainDb[p], step.bandFullScaleDb[p]);
-            band.attack = smoothing(step.bandAttackMs[p], kHop, mSampleRate);
-            band.release = smoothing(step.bandReleaseMs[p], kHop, mSampleRate);
+    for (size_t i = 0; i < crossovers[0]->mEven.size(); i++) {
+        for (size_t c = 0; c < N; c++) lanes[c] = &crossovers[c]->mEven[i];
+        Biquad::processLanes(lanes, high, count);
+    }
+    for (size_t c = 0; c < N; c++) {
+        for (size_t i = 0; i < count; i++) {
+            const float odd = low[c][i];
+            const float even = high[c][i];
+            low[c][i] = 0.5f * (even + odd);
+            high[c][i] = 0.5f * (even - odd);
         }
     }
 }
 
-void MultibandCompressor::reset() {
-    mInput.fill(0);
-    mOverlap.fill(0);
-    for (Bank* bank : {&mLow, &mHigh}) {
-        for (Band& band : *bank) {
-            band.gain = 1;
-        }
+template void Crossover::split(const std::array<Crossover*, 1>&, const std::array<float*, 1>&,
+                               const std::array<float*, 1>&, size_t);
+
+template <size_t N>
+void Crossover::align(const std::array<Crossover*, N>& crossovers,
+                      const std::array<float*, N>& samples, size_t count) {
+    std::array<Biquad*, N> lanes;
+    for (size_t i = 0; i < crossovers[0]->mAlign.size(); i++) {
+        for (size_t c = 0; c < N; c++) lanes[c] = &crossovers[c]->mAlign[i];
+        Biquad::processLanes(lanes, samples, count);
     }
 }
 
-std::vector<float> MultibandCompressor::gainsDb() const {
+void Crossover::reset() {
+    for (std::vector<Biquad>* branch : {&mOdd, &mEven, &mAlign}) {
+        for (Biquad& filter : *branch) filter.reset();
+    }
+}
+
+void BandDynamics::set(const VolumeStepTuning& step, size_t band, size_t blockSize,
+                       float sampleRate) {
+    enabled = step.bandsEnabled;
+    curve = bandCurve(step.bandGainDb[band], step.bandFullScaleDb[band]);
+    fullScaleDb = step.bandFullScaleDb[band];
+    attack = smoothing(step.bandAttackMs[band], blockSize, sampleRate);
+    release = smoothing(step.bandReleaseMs[band], blockSize, sampleRate);
+}
+
+void BandDynamics::follow(float levelDb, float shareDb) {
+    float target = 1;
+    if (enabled) {
+        target = dbToGain(std::min(curve.outputDb(levelDb), fullScaleDb + shareDb) - levelDb);
+    }
+    const float coefficient = target < gain ? attack : release;
+    gain = target + coefficient * (gain - target);
+}
+
+LowBands::LowBands(float sampleRate) : mSampleRate(sampleRate) {
+    for (size_t b = 0; b < kBands; b++) {
+        mCrossovers.emplace_back(sampleRate, kLowCrossoversHz[b], kLowDampings[b]);
+    }
+    reset();
+}
+
+void LowBands::set(const VolumeStepTuning& step) {
+    for (size_t b = 0; b < kBands; b++) {
+        mBands[b].set(step, b, kBlock, mSampleRate);
+    }
+}
+
+void LowBands::reset() {
+    for (Crossover& crossover : mCrossovers) crossover.reset();
+    for (BandDynamics& band : mBands) band.gain = 1;
+    mLast.fill(1);
+    mApplied.fill(1);
+}
+
+std::vector<float> LowBands::gainsDb() const {
     std::vector<float> gains;
-    for (const Bank* bank : {&mLow, &mHigh}) {
-        for (const Band& band : *bank) {
-            gains.push_back(20 * std::log10(band.gain));
+    for (float gain : mApplied) gains.push_back(20 * std::log10(gain));
+    return gains;
+}
+
+void LowBands::applyGains() {
+    std::array<float, kParts> powers;
+    std::array<float, kParts> peaks;
+    for (size_t b = 0; b < kParts; b++) {
+        float power = 0;
+        float peak = 0;
+        for (float x : mParts[b]) {
+            power += x * x;
+            peak = std::max(peak, std::abs(x));
         }
+        powers[b] = power / kBlock;
+        peaks[b] = peak;
+    }
+    for (size_t b = 0; b < kBands; b++) {
+        const float share = powerShare(b > 0 ? powers[b - 1] : 0, powers[b], powers[b + 1]);
+        mBands[b].follow(powerToDb(powers[b]), powerToDb(share));
+        // No peak above full scale, however fast it came; and a gain that
+        // rises does so a block later
+        float gain = mBands[b].gain;
+        if (gain * peaks[b] > 1) {
+            gain = 1 / peaks[b];
+        }
+        const float end = std::min(gain, mLast[b]);
+        mLast[b] = gain;
+
+        const float step = (end - mApplied[b]) / kBlock;
+        for (size_t i = 0; i < kBlock; i++) {
+            mParts[b][i] *= mApplied[b] + step * static_cast<float>(i + 1);
+        }
+        mApplied[b] = end;
+    }
+}
+
+template <size_t N>
+void LowBands::process(const std::array<LowBands*, N>& banks, const std::array<float*, N>& blocks) {
+    std::array<Crossover*, N> crossovers;
+    std::array<float*, N> low;
+    std::array<float*, N> high;
+    for (size_t c = 0; c < N; c++) {
+        high[c] = banks[c]->mParts[0].data();
+        std::copy(blocks[c], blocks[c] + kBlock, high[c]);
+    }
+    for (size_t b = 0; b < kBands; b++) {
+        low = high;
+        for (size_t c = 0; c < N; c++) {
+            crossovers[c] = &banks[c]->mCrossovers[b];
+            high[c] = banks[c]->mParts[b + 1].data();
+        }
+        Crossover::split(crossovers, low, high, kBlock);
+    }
+
+    for (size_t c = 0; c < N; c++) {
+        banks[c]->applyGains();
+        std::copy(banks[c]->mParts[0].begin(), banks[c]->mParts[0].end(), blocks[c]);
+    }
+
+    // Each band joins the ones below once they are through its upper crossover
+    for (size_t b = 1; b < kParts; b++) {
+        if (b < kBands) {
+            for (size_t c = 0; c < N; c++) crossovers[c] = &banks[c]->mCrossovers[b];
+            Crossover::align(crossovers, blocks, kBlock);
+        }
+        for (size_t c = 0; c < N; c++) {
+            for (size_t i = 0; i < kBlock; i++) blocks[c][i] += banks[c]->mParts[b][i];
+        }
+    }
+}
+
+template void LowBands::process(const std::array<LowBands*, 1>&, const std::array<float*, 1>&);
+
+HighBands::HighBands(float sampleRate) : mSampleRate(sampleRate), mFft(kFftSize) {
+    for (size_t n = 0; n < kFftSize; n++) {
+        const double phase = 2 * kPi * static_cast<double>(n) / kFftSize;
+        mWindow[n] = static_cast<float>(0.5 - 0.5 * std::cos(phase));
+    }
+    for (size_t n = 0; n < kHop; n++) {
+        mFade.push_back(static_cast<float>(n + 1) / kHop);
+    }
+
+    for (size_t b = 0; b <= kHighCrossoversHz.size(); b++) {
+        Band band;
+        std::array<float, kFftSize> taps;
+        Bins im = {};
+        for (size_t k = 0; k < kBins; k++) {
+            const float frequency = static_cast<float>(k) * sampleRate / kFftSize;
+            const float weight =
+                    (b > 0 ? above(frequency, kHighCrossoversHz[b - 1]) : 1) -
+                    (b < kHighCrossoversHz.size() ? above(frequency, kHighCrossoversHz[b]) : 0);
+            band.response[k] = weight;
+            if (weight > 0) {
+                if (band.weights.empty()) band.first = k;
+                band.weights.push_back(weight);
+            }
+        }
+        // Cut the response's impulse response to the filter's length, with a
+        // Hann window around its middle, sample 0
+        mFft.inverse(band.response.data(), im.data(), taps.data());
+        for (size_t n = 0; n < kFftSize; n++) {
+            const auto distance = static_cast<double>(std::min(n, kFftSize - n));
+            taps[n] *=
+                    distance < kHalfTaps
+                            ? static_cast<float>(0.5 + 0.5 * std::cos(kPi * distance / kHalfTaps))
+                            : 0;
+        }
+        mFft.forward(taps.data(), band.response.data(), im.data());
+        mBands.push_back(std::move(band));
+    }
+    reset();
+}
+
+void HighBands::set(const VolumeStepTuning& step) {
+    for (size_t b = 1; b < mBands.size(); b++) {
+        mBands[b].dynamics.set(step, LowBands::kBands + b - 1, kHop, mSampleRate);
+    }
+}
+
+void HighBands::reset() {
+    mInput.fill(0);
+    mResponse.fill(1);
+    for (Band& band : mBands) band.dynamics.gain = 1;
+}
+
+std::vector<float> HighBands::gainsDb() const {
+    std::vector<float> gains;
+    for (size_t b = 1; b < mBands.size(); b++) {
+        gains.push_back(20 * std::log10(mBands[b].dynamics.gain));
     }
     return gains;
 }
 
-// Each band's level, from the spectrum's power in it, read as a sine's
-// amplitude: a full-scale sine is 0 dB. Then its gain, and the spectrum's.
-void MultibandCompressor::apply(Bank& bank) {
-    // A sine of amplitude A, windowed, has the power (A N)^2 / 8 in its bins
-    constexpr float kScale = 8.0f / (static_cast<float>(kFftSize) * kFftSize);
-    mBinGain.fill(0);
-    for (Band& band : bank) {
+// Each band's level, from the spectrum's power in it, then its gain
+void HighBands::measure() {
+    // Of the power of a signal's bins, Hann windowed, to its mean square
+    constexpr float kScale = 16.0f / (3.0f * kFftSize * kFftSize);
+    mFft.forward(mFrame.data(), mRe.data(), mIm.data());
+    for (Band& band : mBands) {
         const float* re = &mRe[band.first];
         const float* im = &mIm[band.first];
-        float* binGain = &mBinGain[band.first];
-        const size_t count = band.weights.size();
-        if (band.parameter != kPass) {
-            float target = 1;
-            if (band.enabled) {
-                float power = 0;
-                for (size_t i = 0; i < count; i++) {
-                    power += band.measure[i] * (re[i] * re[i] + im[i] * im[i]);
-                }
-                const float levelDb = gainToDb(std::sqrt(power * kScale));
-                target = dbToGain(band.curve.gainDb(levelDb));
-            }
-            const float coefficient = target < band.gain ? band.attack : band.release;
-            band.gain = target + coefficient * (band.gain - target);
+        float power = 0;
+        for (size_t i = 0; i < band.weights.size(); i++) {
+            power += band.weights[i] * (re[i] * re[i] + im[i] * im[i]);
         }
-        for (size_t i = 0; i < count; i++) {
-            binGain[i] += band.weights[i] * band.gain;
-        }
+        band.power = power * kScale;
     }
-    for (size_t k = 0; k < kBins; k++) {
-        mRe[k] *= mBinGain[k];
-        mIm[k] *= mBinGain[k];
+
+    mResponse = mBands[0].response;
+    for (size_t b = 1; b < mBands.size(); b++) {
+        Band& band = mBands[b];
+        const float share = powerShare(mBands[b - 1].power, band.power,
+                                       b + 1 < mBands.size() ? mBands[b + 1].power : 0);
+        const float levelDb = powerToDb(band.power);
+        // Stock weighs the share more here than in the low bands
+        band.dynamics.follow(levelDb, 1.4f * powerToDb(share));
+        float gain = band.dynamics.gain;
+        // Never above the band's level at full scale, however fast it came
+        if (band.dynamics.enabled) {
+            gain = std::min(gain, dbToGain(band.dynamics.fullScaleDb - levelDb));
+        }
+        for (size_t k = 0; k < kBins; k++) {
+            mResponse[k] += band.response[k] * gain;
+        }
     }
 }
 
-void MultibandCompressor::process(float* block) {
+// The spectrum in mRe and mIm through a response, its taps moved half the
+// filter's length later, so that none come before the first sample: (-i)^k
+void HighBands::filter(const Bins& response, float* out) {
+    static_assert(kHalfTaps * 4 == kFftSize);
+    Bins re, im;
+    for (size_t k = 0; k < kBins; k++) {
+        const float x = mRe[k] * response[k];
+        const float y = mIm[k] * response[k];
+        const bool odd = k % 2 == 1;
+        const float sign = k % 4 >= 2 ? -1.0f : 1.0f;
+        re[k] = sign * (odd ? y : x);
+        im[k] = sign * (odd ? -x : y);
+    }
+    mFft.inverse(re.data(), im.data(), out);
+}
+
+void HighBands::process(float* block) {
     std::copy(mInput.begin() + kHop, mInput.end(), mInput.begin());
     std::copy(block, block + kHop, mInput.end() - kHop);
     for (size_t n = 0; n < kFftSize; n++) {
-        mFrame[n] = mInput[n] * mWindow[n];
+        mFrame[n] = mInput[kHistory - kFftSize + n] * mWindow[n];
     }
-    mFft.forward(mFrame.data(), mRe.data(), mIm.data());
+    const Bins last = mResponse;
+    measure();
 
-    apply(mLow);
-    apply(mHigh);
-
-    mFft.inverse(mRe.data(), mIm.data(), mFrame.data());
-    for (size_t n = 0; n < kFftSize; n++) {
-        mOverlap[n] += mFrame[n] * mWindow[n];
+    // The first samples of the frame feed the filters' taps: the last hop of
+    // their output is the input's, a hop ago
+    std::array<float, kFftSize> from, to;
+    mFft.forward(mInput.data(), mRe.data(), mIm.data());
+    filter(last, from.data());
+    filter(mResponse, to.data());
+    for (size_t n = 0; n < kHop; n++) {
+        const float a = from[kFftSize - kHop + n];
+        const float b = to[kFftSize - kHop + n];
+        block[n] = a + mFade[n] * (b - a);
     }
-    std::copy(mOverlap.begin(), mOverlap.begin() + kHop, block);
-    std::copy(mOverlap.begin() + kHop, mOverlap.end(), mOverlap.begin());
-    std::fill(mOverlap.end() - kHop, mOverlap.end(), 0.0f);
 }
 
 SpeakerChannel::SpeakerChannel(float sampleRate, const SpeakerEq& eq)
     : mHighPassIn(butterworthHighPass(sampleRate, kHighPassHz)),
       mHighPassOut(butterworthHighPass(sampleRate, kHighPassHz)),
       mQuietBoost(Dynamics::Detector::kPeakHold, sampleRate, kBlockFrames, false),
-      mBands(sampleRate),
+      mLowBands(sampleRate),
+      mHighBands(sampleRate),
       mCompressor(Dynamics::Detector::kRms, sampleRate, kBlockFrames, false),
       mLimiter(Dynamics::Detector::kPeak, sampleRate, kBlockFrames, true) {
     for (size_t i = 0; i < kEqFilters; i++) {
@@ -598,7 +814,8 @@ void SpeakerChannel::set(const VolumeStepTuning& step) {
     quiet.count = 5;
     mQuietBoost.set(quiet, 100, 500);
 
-    mBands.set(step);
+    mLowBands.set(step);
+    mHighBands.set(step);
 
     mCompressorEnabled = step.compressorEnabled;
     const float gain = step.compressorGainDb;
@@ -611,46 +828,42 @@ void SpeakerChannel::set(const VolumeStepTuning& step) {
 
     const float limit = std::min<float>(step.limiterDb, 0);
     GainCurve limiter;
-    limiter.in = {-96, limit, 6};
-    limiter.out = {-96, limit, limit};
-    limiter.count = 3;
+    limiter.in = {-96, limit};
+    limiter.out = {-96, limit};
     mLimiter.set(limiter, 0, 50);
 
     mTargetOutputGain = step.outputGainDb <= -100 ? 0 : dbToGain(step.outputGainDb);
 }
 
 void SpeakerChannel::process(float* block) {
-    for (Biquad& filter : mEq) {
-        filter.process(block, kBlockFrames);
-    }
-    for (Biquad& filter : mHighPassIn) {
-        filter.process(block, kBlockFrames);
-    }
-    processMiddle(block);
-    for (Biquad& filter : mHighPassOut) {
-        filter.process(block, kBlockFrames);
-    }
-    processEnd(block);
+    processLanes<1>({this}, {block});
 }
 
-void SpeakerChannel::processLanes(const std::array<SpeakerChannel*, kSpeakerCount>& channels,
-                                  const std::array<float*, kSpeakerCount>& blocks) {
+template <size_t N>
+void SpeakerChannel::processLanes(const std::array<SpeakerChannel*, N>& channels,
+                                  const std::array<float*, N>& blocks) {
     auto filters = [&](auto member, size_t i) {
-        std::array<Biquad*, kSpeakerCount> lanes;
-        for (size_t c = 0; c < kSpeakerCount; c++) lanes[c] = &(channels[c]->*member)[i];
+        std::array<Biquad*, N> lanes;
+        for (size_t c = 0; c < N; c++) lanes[c] = &(channels[c]->*member)[i];
         Biquad::processLanes(lanes, blocks, kBlockFrames);
     };
     for (size_t i = 0; i < kEqFilters; i++) filters(&SpeakerChannel::mEq, i);
     for (size_t i = 0; i < 2; i++) filters(&SpeakerChannel::mHighPassIn, i);
-    for (size_t c = 0; c < kSpeakerCount; c++) channels[c]->processMiddle(blocks[c]);
+
+    std::array<LowBands*, N> lowBands;
+    for (size_t c = 0; c < N; c++) {
+        channels[c]->mQuietBoost.process(blocks[c]);
+        lowBands[c] = &channels[c]->mLowBands;
+    }
+    LowBands::process(lowBands, blocks);
+    for (size_t c = 0; c < N; c++) channels[c]->mHighBands.process(blocks[c]);
+
     for (size_t i = 0; i < 2; i++) filters(&SpeakerChannel::mHighPassOut, i);
-    for (size_t c = 0; c < kSpeakerCount; c++) channels[c]->processEnd(blocks[c]);
+    for (size_t c = 0; c < N; c++) channels[c]->processEnd(blocks[c]);
 }
 
-void SpeakerChannel::processMiddle(float* block) {
-    mQuietBoost.process(block);
-    mBands.process(block);
-}
+template void SpeakerChannel::processLanes(const std::array<SpeakerChannel*, kSpeakerCount>&,
+                                           const std::array<float*, kSpeakerCount>&);
 
 void SpeakerChannel::processEnd(float* block) {
     if (mCompressorEnabled) {
@@ -670,7 +883,8 @@ void SpeakerChannel::reset() {
     for (Biquad& filter : mHighPassIn) filter.reset();
     for (Biquad& filter : mHighPassOut) filter.reset();
     mQuietBoost.reset();
-    mBands.reset();
+    mLowBands.reset();
+    mHighBands.reset();
     mCompressor.reset();
     mLimiter.reset();
     mOutputGain = mTargetOutputGain;

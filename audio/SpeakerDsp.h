@@ -36,10 +36,16 @@ class Biquad {
     static Biquad peaking(float sampleRate, const EqFilter& filter);
     // A high-pass filter (Bristow-Johnson's), of quality factor q
     static Biquad highPass(float sampleRate, float cornerHz, double q);
+    // All-pass sections of first and second order, for a Crossover: the poles
+    // of their analog prototype are at the cutoff, the second order's pair
+    // with the damping given
+    static Biquad allPass(float sampleRate, float cutoffHz);
+    static Biquad allPass(float sampleRate, float cutoffHz, double damping);
 
     void process(float* samples, size_t count);
-    // An even number of filters, each on its own samples, in lockstep: the
-    // same results as each filter's process(), two filters to a vector
+    // One filter, or an even number of them, each on its own samples, in
+    // lockstep: the same results as each filter's process(), two filters to a
+    // vector
     template <size_t N>
     static void processLanes(const std::array<Biquad*, N>& filters,
                              const std::array<float*, N>& samples, size_t count);
@@ -56,7 +62,7 @@ class Biquad {
 std::array<Biquad, 2> butterworthHighPass(float sampleRate, float cornerHz);
 
 // A static gain curve: the output level (dB) for each input level (dB),
-// linear between the points, and beyond them along the end segments
+// linear between the points. Above the last one, the output stays at its level.
 struct GainCurve {
     std::array<float, 5> in = {-96, 0};
     std::array<float, 5> out = {-96, 0};
@@ -73,15 +79,17 @@ GainCurve bandCurve(int gainDb, int fullScaleDb);
 // A full-band compressor or limiter. It works in blocks: it measures each
 // block's level, and moves its gain towards the curve's for it, with the
 // attack time when the gain falls and the release time when it rises (10 to
-// 90 %), from the start of the block to its end. With lookahead, it plays
-// each block a block late, with the gain of the next block's level if that
-// is lower: a limiter, with no attack time, then holds peaks to its curve.
+// 90 %). A gain that rises is applied a block later, and the gain applied moves
+// in a line through each block. With lookahead, it plays each block a block
+// late: a limiter, with no attack time, then holds peaks to its curve.
 class Dynamics {
   public:
     enum class Detector {
         kPeak,
         kRms,
-        kPeakHold,  // the peak over the last second, smoothed
+        // The peak over the last second, smoothed. The gain is kept from
+        // lifting it over full scale.
+        kPeakHold,
     };
 
     Dynamics(Detector detector, float sampleRate, size_t blockSize, bool lookahead);
@@ -102,8 +110,10 @@ class Dynamics {
     float mRelease = 0;
 
     float mGain = 1;
-    float mNextTarget = 1;
+    float mLast = 1;     // the last block's gain
+    float mApplied = 1;  // the gain at the last block's end
     std::vector<float> mDelayed;
+    float mPeak = 0;  // the block's, for the peak detectors
     std::vector<float> mPeaks;
     size_t mPeakIndex = 0;
     float mHeldLevel = 0;
@@ -151,68 +161,145 @@ class RealFft {
     std::vector<float> mWIm;
 };
 
-// The bands' dynamics, on short-time spectra: blocks of a hop, in frames of
-// two hops (sqrt-Hann windows). Two banks of bands, one after the other, as
-// stock's engine has them: the three lowest bands, then the nine above.
-// Each band has its gain curve and times; a band's gain applies to the
-// frequencies in it, the bands overlapping at the crossovers, where their
-// gains blend. It plays each block a block (a hop) late.
-class MultibandCompressor {
+// Splits a signal in two at a cutoff, steeply, with an elliptic filter pair:
+// the half sum and the half difference of two all-pass branches. The two parts
+// together have all of the signal's power, and add up to it through one of the
+// branches, an all-pass filter.
+class Crossover {
+  public:
+    // The dampings of the filter's pole pairs (its real pole is on its own),
+    // from the least damped: two or three pairs, a filter of order 5 or 7
+    Crossover(float sampleRate, float cutoffHz, const std::vector<double>& dampings);
+
+    // The part below the cutoff stays in low, which has the signal at the
+    // start; the part above goes to high
+    template <size_t N>
+    static void split(const std::array<Crossover*, N>& crossovers, const std::array<float*, N>& low,
+                      const std::array<float*, N>& high, size_t count);
+    // The all-pass filter that the sum of a split's parts has, for signals
+    // that join them without going through the split
+    template <size_t N>
+    static void align(const std::array<Crossover*, N>& crossovers,
+                      const std::array<float*, N>& samples, size_t count);
+    void reset();
+
+  private:
+    std::vector<Biquad> mOdd;   // the branch with the real pole
+    std::vector<Biquad> mEven;  // the other one
+    std::vector<Biquad> mAlign;
+};
+
+// The dynamics of one band: its gain curve and how fast its gain follows
+struct BandDynamics {
+    bool enabled = false;
+    GainCurve curve;
+    float fullScaleDb = 0;
+    float attack = 0;
+    float release = 0;
+    float gain = 1;
+
+    void set(const VolumeStepTuning& step, size_t band, size_t blockSize, float sampleRate);
+    // Moves the gain for a block of the RMS level given (dB). The output's
+    // level is kept to the band's at full scale, less by shareDb (0 or below)
+    // where the band has only a share of the power around it.
+    void follow(float levelDb, float shareDb);
+};
+
+// The dynamics of the three lowest bands, in the time domain: the signal is
+// split at the crossovers, and each block of each part is measured (RMS) and
+// scaled, its gain moving in a line through the block, before the parts are put
+// back together. The gain follows a block's level, not the waveform, which is
+// what keeps loud bass clean.
+class LowBands {
+  public:
+    static constexpr size_t kBlock = 256;
+    static constexpr size_t kBands = 3;
+
+    explicit LowBands(float sampleRate);
+
+    void set(const VolumeStepTuning& step);
+    template <size_t N>
+    static void process(const std::array<LowBands*, N>& banks, const std::array<float*, N>& blocks);
+    void reset();
+
+    // The bands' gains (dB), for tests
+    std::vector<float> gainsDb() const;
+
+  private:
+    // The three bands, and the rest above them, which passes as it is
+    static constexpr size_t kParts = kBands + 1;
+
+    void applyGains();
+
+    const float mSampleRate;
+    std::vector<Crossover> mCrossovers;
+    std::array<BandDynamics, kBands> mBands;
+    std::array<float, kBands> mLast;     // the last block's gains
+    std::array<float, kBands> mApplied;  // the gains at the last block's end
+    std::array<std::array<float, kBlock>, kParts> mParts = {};
+};
+
+// The dynamics of the nine bands above. Each block, a hop, is measured with the
+// one before it, as a short-time spectrum (a Hann window): the bands' levels
+// give their gains. The gains make a linear-phase filter, short enough to run
+// exactly with fast convolution, and each block fades from the last filter to
+// the new one, a block (a hop) late: so the gains change without distortion.
+class HighBands {
   public:
     static constexpr size_t kHop = 256;
     static constexpr size_t kFftSize = 2 * kHop;
     static constexpr size_t kBins = kFftSize / 2 + 1;
 
-    explicit MultibandCompressor(float sampleRate);
+    explicit HighBands(float sampleRate);
 
     void set(const VolumeStepTuning& step);
     void process(float* block);
     void reset();
 
-    // The bands' gains (dB), for tests: the low bank's, then the high bank's
+    // The bands' gains (dB), for tests
     std::vector<float> gainsDb() const;
 
   private:
-    static constexpr int kPass = -1;  // a band with no dynamics
+    // Each side of the filter's middle
+    static constexpr size_t kHalfTaps = kHop / 2;
+    static constexpr size_t kHistory = kFftSize + kHalfTaps;
+
+    using Bins = std::array<float, kBins>;
 
     struct Band {
-        int parameter;  // the tuning's band, or kPass
-        GainCurve curve;
-        bool enabled = false;
-        float attack = 0;
-        float release = 0;
-        float gain = 1;
-        // The bins it covers, from first on: its weights there, and the
-        // weights of its level's measurement
+        BandDynamics dynamics;
+        // The bins it covers, from first on, and its weights there, for its
+        // level
         size_t first = 0;
         std::vector<float> weights;
-        std::vector<float> measure;
+        // Its part of the filter's response, all of the bins
+        Bins response;
+        float power = 0;
     };
 
-    using Bank = std::vector<Band>;
-
-    Bank makeBank(const std::vector<float>& crossoversHz, const std::vector<int>& parameters) const;
-    void apply(Bank& bank);
+    // The filter's response, for the frame in mFrame
+    void measure();
+    void filter(const Bins& response, float* out);
 
     const float mSampleRate;
     const RealFft mFft;
     std::array<float, kFftSize> mWindow;
-    Bank mLow;
-    Bank mHigh;
+    std::vector<float> mFade;
+    // The first one is what is below the bands, which passes as it is
+    std::vector<Band> mBands;
 
-    std::array<float, kFftSize> mInput = {};
-    std::array<float, kFftSize> mOverlap = {};
+    std::array<float, kHistory> mInput = {};
     std::array<float, kFftSize> mFrame = {};
-    std::array<float, kBins> mRe = {};
-    std::array<float, kBins> mIm = {};
-    std::array<float, kBins> mBinGain = {};
+    Bins mResponse;
+    Bins mRe = {};
+    Bins mIm = {};
 };
 
 // One speaker's processing: its equalizer, then the dynamics of the volume
 // step.
 class SpeakerChannel {
   public:
-    static constexpr size_t kBlockFrames = MultibandCompressor::kHop;
+    static constexpr size_t kBlockFrames = HighBands::kHop;
     // The bands' delay and the limiter's lookahead
     static constexpr size_t kLatencyFrames = 2 * kBlockFrames;
 
@@ -222,14 +309,12 @@ class SpeakerChannel {
     void process(float* block);
     // The four speakers' channels, each on its own block: the same as each
     // one's process(), with their filters run in lockstep
-    static void processLanes(const std::array<SpeakerChannel*, kSpeakerCount>& channels,
-                             const std::array<float*, kSpeakerCount>& blocks);
+    template <size_t N>
+    static void processLanes(const std::array<SpeakerChannel*, N>& channels,
+                             const std::array<float*, N>& blocks);
     void reset();
 
   private:
-    // Between the input filters and the output filter: the quiet boost and
-    // the bands
-    void processMiddle(float* block);
     // After the output filter: the compressor, the limiter and the gain
     void processEnd(float* block);
 
@@ -237,7 +322,8 @@ class SpeakerChannel {
     std::array<Biquad, 2> mHighPassIn;
     std::array<Biquad, 2> mHighPassOut;
     Dynamics mQuietBoost;
-    MultibandCompressor mBands;
+    LowBands mLowBands;
+    HighBands mHighBands;
     bool mCompressorEnabled = false;
     Dynamics mCompressor;
     Dynamics mLimiter;
