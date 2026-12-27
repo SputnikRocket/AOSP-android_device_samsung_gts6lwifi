@@ -328,7 +328,8 @@ void SpeakerAmps::calibrate() {
             setWord(mMixer, control(kAmps[i], std::string(kCoefficientPrefix) + name), value);
         }
     }
-    logStatus("calibrated");
+    if (mLogsStart) logStatus("calibrated");
+    mLogsStart = false;
 }
 
 // The status coefficients are volatile too

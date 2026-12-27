@@ -59,7 +59,8 @@ class SpeakerAmps {
     void route(const char* routeControl);
 
     // Once the stream's PCM is prepared, which runs the DSPs: their
-    // calibration, as stock writes it each time they start.
+    // calibration, as stock writes it each time they start. Logs how the
+    // protection takes it, the first time only, as the sound waits for it.
     void calibrate();
 
     // Before the stream closes the PCM, while the DSPs still run: logs how
@@ -77,6 +78,7 @@ class SpeakerAmps {
     struct mixer* mMixer = nullptr;
     bool mThroughDsp = false;  // the amplifiers play through their DSPs
     bool mClearsLog = true;    // report() clears the protection's log
+    bool mLogsStart = true;    // calibrate() logs the protection's status
 
     std::array<SpeakerCalibration, kAmpCount> mCalibration;  // set before mLoaded
     std::atomic<bool> mLoaded = false;                       // the DSPs run the protection
