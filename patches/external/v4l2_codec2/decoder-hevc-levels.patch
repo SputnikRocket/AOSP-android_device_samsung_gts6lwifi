@@ -1,0 +1,68 @@
+v4l2: Ask the driver for HEVC's levels, not VP9's
+
+With a driver that has VP9's level control, the HEVC decoder got VP9's levels,
+which the framework can't translate: it then listed no HEVC profile at all, and
+apps that check what the decoder takes, as they should, left it alone.
+
+List the levels of the High tier too if the driver has it. An app that finds
+only the Main tier's doesn't give the decoder a High tier stream, and many 4K
+videos are such.
+
+---
+diff --git a/v4l2/V4L2Device.cpp b/v4l2/V4L2Device.cpp
+index 0190deb..11342e6 100644
+--- a/v4l2/V4L2Device.cpp
++++ b/v4l2/V4L2Device.cpp
+@@ -1530,6 +1530,13 @@ uint32_t V4L2Device::videoCodecToPixFmt(VideoCodec codec) {
+     }
+ }
+ 
++bool V4L2Device::supportsHEVCHighTier() {
++    v4l2_querymenu queryMenu = {};
++    queryMenu.id = V4L2_CID_MPEG_VIDEO_HEVC_TIER;
++    queryMenu.index = V4L2_MPEG_VIDEO_HEVC_TIER_HIGH;
++    return ioctl(VIDIOC_QUERYMENU, &queryMenu) == 0;
++}
++
+ std::vector<C2Config::level_t> V4L2Device::queryC2Levels(uint32_t pixFmt) {
+     auto getSupportedLevels = [this](VideoCodec codec, std::vector<C2Config::level_t>* levels) {
+         uint32_t queryId = 0;
+@@ -1600,7 +1607,7 @@ std::vector<C2Config::level_t> V4L2Device::queryC2Levels(uint32_t pixFmt) {
+         break;
+     case V4L2_PIX_FMT_HEVC:
+     case V4L2_PIX_FMT_HEVC_SLICE:
+-        if (!getSupportedLevels(VideoCodec::VP9, &levels)) {
++        if (!getSupportedLevels(VideoCodec::HEVC, &levels)) {
+             ALOGW("Driver doesn't support QUERY HEVC levels, use default values");
+             levels = {C2Config::LEVEL_HEVC_MAIN_1,   C2Config::LEVEL_HEVC_MAIN_2,
+                       C2Config::LEVEL_HEVC_MAIN_2_1, C2Config::LEVEL_HEVC_MAIN_3,
+@@ -1610,6 +1617,15 @@ std::vector<C2Config::level_t> V4L2Device::queryC2Levels(uint32_t pixFmt) {
+                       C2Config::LEVEL_HEVC_MAIN_6,   C2Config::LEVEL_HEVC_MAIN_6_1,
+                       C2Config::LEVEL_HEVC_MAIN_6_2};
+         }
++        if (supportsHEVCHighTier()) {
++            // The levels from 4 on have a High tier too, and Codec2 has those in the same order.
++            const std::vector<C2Config::level_t> mainLevels = levels;
++            for (const C2Config::level_t level : mainLevels) {
++                if (level < C2Config::LEVEL_HEVC_MAIN_4) continue;
++                levels.push_back(static_cast<C2Config::level_t>(
++                        C2Config::LEVEL_HEVC_HIGH_4 + (level - C2Config::LEVEL_HEVC_MAIN_4)));
++            }
++        }
+         break;
+     default:
+         ALOGE("Unhandled pixelformat %s", fourccToString(pixFmt).c_str());
+diff --git a/v4l2/include/v4l2_codec2/v4l2/V4L2Device.h b/v4l2/include/v4l2_codec2/v4l2/V4L2Device.h
+index 29d4a2e..ceade9e 100644
+--- a/v4l2/include/v4l2_codec2/v4l2/V4L2Device.h
++++ b/v4l2/include/v4l2_codec2/v4l2/V4L2Device.h
+@@ -460,6 +460,9 @@ public:
+     // Queries supported levels for |pixFmt| pixel format
+     std::vector<C2Config::level_t> queryC2Levels(uint32_t pixFmt);
+ 
++    // Queries whether the device supports the High tier of HEVC's levels
++    bool supportsHEVCHighTier();
++
+     // Queries supported profiles for |pixFmt| pixel format
+     std::vector<C2Config::profile_t> queryC2Profiles(uint32_t pixFmt);
+ 

@@ -41,9 +41,13 @@ $(call gts6lwifi-check-patch,packages/modules/Connectivity/bpf/progs/netd.c,stat
 $(call gts6lwifi-check-patch,external/drm_hwcomposer/compositor/CompositionPlanner.h,LayersUseDifferentColorGamuts)
 $(call gts6lwifi-check-patch,external/drm_hwcomposer/utils/properties.cpp,panel_color_mode_path)
 $(call gts6lwifi-check-patch,external/minigbm/msm.c,MSM_BO_CACHED_COHERENT)
+$(call gts6lwifi-check-patch,external/minigbm/msm.c,P010.*BO_USE_SCANOUT)
 $(call gts6lwifi-check-patch,external/v4l2_codec2/v4l2/V4L2Decoder.cpp,VIDIOC_S_PARM)
+$(call gts6lwifi-check-patch,external/v4l2_codec2/v4l2/V4L2Device.cpp,supportsHEVCHighTier)
+$(call gts6lwifi-check-patch,external/v4l2_codec2/v4l2/V4L2Decoder.cpp,YCBCR_P010)
 $(call gts6lwifi-check-patch,frameworks/native/opengl/libs/hooks.h,GL_EXTENSIONS 512)
 $(call gts6lwifi-check-patch,vendor/mesa3d/src/freedreno/vulkan/tu_knl_drm.cc,64 \* 1024)
+$(call gts6lwifi-check-patch,vendor/mesa3d/src/freedreno/vulkan/tu_image.cc,G10X6_B10X6R10X6_2PLANE_420)
 
 # /vendor/firmware_mnt, where init mounts the firmware partition (fstab), as
 # on stock: an empty directory in the vendor image, which no Soong module
