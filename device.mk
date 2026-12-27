@@ -231,13 +231,16 @@ PRODUCT_COPY_FILES += \
 # Device features: AOSP's for tablets, and more. Freeform windows are for the
 # desktop, on the tablet's display and an external one
 # (config_isDesktopModeSupported in the framework overlay): the window manager
-# only lets a display host a desktop when the device has this feature.
+# only lets a display host a desktop when the device has this feature. MIDI is
+# over USB, both ways, and Bluetooth LE: Android only starts its MIDI service
+# with this feature.
 #
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/tablet_core_hardware.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/tablet_core_hardware.xml \
     frameworks/native/data/etc/android.hardware.touchscreen.multitouch.jazzhand.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.touchscreen.multitouch.jazzhand.xml \
     frameworks/native/data/etc/android.hardware.usb.host.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.usb.host.xml \
-    frameworks/native/data/etc/android.software.freeform_window_management.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.freeform_window_management.xml
+    frameworks/native/data/etc/android.software.freeform_window_management.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.freeform_window_management.xml \
+    frameworks/native/data/etc/android.software.midi.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.midi.xml
 
 #
 # HALs. There is no TEE support (qseecom) in the mainline kernel, so
