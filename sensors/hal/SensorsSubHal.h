@@ -46,6 +46,7 @@ using V2_1::implementation::IHalProxyCallback;
 // How an Android sensor's events are made from its sensor core sensor's
 enum class Kind {
     kVec3,              // x, y, z, and their accuracy
+    kVec3Second,        // x, y, z, after three other values, and their accuracy
     kVec3Calibrated,    // x, y, z less its calibration's bias
     kVec3Uncalibrated,  // x, y, z, and its calibration's bias
     kScalar,            // one value

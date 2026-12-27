@@ -166,6 +166,8 @@ const Mapping kStandard[] = {
         {"gravity", SensorType::GRAVITY, "Gravity", Kind::kVec3, nullptr, kContinuous, false},
         {"linear_acceleration", SensorType::LINEAR_ACCELERATION, "Linear acceleration", Kind::kVec3,
          nullptr, kContinuous, false},
+        {"gravity", SensorType::LINEAR_ACCELERATION, "Linear acceleration", Kind::kVec3Second,
+         nullptr, kContinuous, false},
         {"rotv", SensorType::ROTATION_VECTOR, "Rotation vector", Kind::kRotation, nullptr,
          kContinuous, false},
         {"game_rv", SensorType::GAME_ROTATION_VECTOR, "Game rotation vector", Kind::kRotation,
@@ -184,6 +186,8 @@ const Mapping kStandard[] = {
          kOnChange, false},
         {"step_counter", SensorType::STEP_COUNTER, "Step counter", Kind::kStepCounter, nullptr,
          kOnChange, false},
+        {"tilt_ss", SensorType::TILT_DETECTOR, "Tilt detector", Kind::kTrigger, nullptr, kSpecial,
+         true},
         {"tilt", SensorType::TILT_DETECTOR, "Tilt detector", Kind::kTrigger, nullptr, kSpecial,
          true},
         // Stock's lift gesture, or Qualcomm's
@@ -484,7 +488,8 @@ void SensorsSubHal::BuildSensors(const std::vector<SscSensorInfo>& found) {
                 max_range = std::max({max_range, std::fabs(min), std::fabs(max)});
         if (max_range <= 0) {
             switch (m.kind) {
-                case Kind::kVec3:  // gravity and linear acceleration: the accelerometer's
+                case Kind::kVec3:
+                case Kind::kVec3Second:  // gravity and linear acceleration: the accelerometer's
                     max_range = 4 * 9.80665f;
                     if (accel && accel->has_selected_range)
                         max_range = std::fabs(accel->selected_range.second);
@@ -1206,6 +1211,13 @@ void SensorsSubHal::MakeEventLocked(Sensor* sensor, const SscEvent& event, const
             e.u.vec3.x = value(0);
             e.u.vec3.y = value(1);
             e.u.vec3.z = value(2);
+            ToAndroidFrame(&e.u.vec3.x, &e.u.vec3.y);
+            e.u.vec3.status = ToStatus(status);
+            break;
+        case Kind::kVec3Second:
+            e.u.vec3.x = value(3);
+            e.u.vec3.y = value(4);
+            e.u.vec3.z = value(5);
             ToAndroidFrame(&e.u.vec3.x, &e.u.vec3.y);
             e.u.vec3.status = ToStatus(status);
             break;
