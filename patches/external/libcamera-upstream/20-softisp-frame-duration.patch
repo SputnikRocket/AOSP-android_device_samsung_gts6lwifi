@@ -8,14 +8,18 @@ didn't pass it to the sensor: the frame rate was always the sensor mode's
 default, and the exposure at most one such frame. Pass it, ahead of the
 exposure, whose limit in the sensor's driver depends on it, and let the
 algorithm use exposures as long as the sensor's longest frame.
+
+The algorithm made only frames with new statistics long enough for their
+exposure. The software ISP has statistics for every fourth one, so the other
+three would have cut a long exposure short: make all frames long enough.
 ---
- src/ipa/libipa/agc.cpp                   |  6 +++++-
+ src/ipa/libipa/agc.cpp                   | 12 ++++++++++--
  src/ipa/softisp/softisp.cpp              |  4 ++++
  src/libcamera/pipeline/simple/simple.cpp | 10 ++++++++++
- 3 files changed, 19 insertions(+), 1 deletion(-)
+ 3 files changed, 24 insertions(+), 2 deletions(-)
 
 diff --git a/src/ipa/libipa/agc.cpp b/src/ipa/libipa/agc.cpp
-index 182dd73..a2ae79b 100644
+index 182dd73..3ea564b 100644
 --- a/src/ipa/libipa/agc.cpp
 +++ b/src/ipa/libipa/agc.cpp
 @@ -414,8 +414,12 @@ int AgcAlgorithm::configure(agc::Session &session, agc::ActiveState &state,
@@ -32,6 +36,26 @@ index 182dd73..a2ae79b 100644
  	session.minExposureTime = minExposure * session.lineDuration;
  	session.maxExposureTime = maxExposure * session.lineDuration;
  	session.minAnalogueGain = minGain;
+@@ -844,7 +848,8 @@ void AgcAlgorithm::process(const agc::Session &session, agc::ActiveState &state,
+  * \param[in] frameContext The current frame context
+  * \param[in] frameDuration The target frame duration
+  *
+- * Compute and populate vblank from the target frame duration.
++ * Compute and populate vblank from the target frame duration. The frame is
++ * longer than that if its exposure needs it.
+  */
+ void AgcAlgorithm::processFrameDuration(const agc::Session &session,
+ 					agc::FrameContext &frameContext,
+@@ -852,6 +857,9 @@ void AgcAlgorithm::processFrameDuration(const agc::Session &session,
+ {
+ 	const utils::Duration &lineDuration = session.lineDuration;
+ 
++	frameDuration = std::max<utils::Duration>(frameDuration,
++						  frameContext.exposure * lineDuration);
++
+ 	frameContext.vblank =
+ 		(frameDuration / lineDuration) - session.sensor.outputSize.height;
+ 
 diff --git a/src/ipa/softisp/softisp.cpp b/src/ipa/softisp/softisp.cpp
 index 00249a3..df24fd0 100644
 --- a/src/ipa/softisp/softisp.cpp
