@@ -1,0 +1,4 @@
+# The camera service maps the graphics buffers of its clients, with minigbm's
+# mapper. That finds the GPU's node in /dev/dri, and reads minigbm's option.
+gpu_access(cameraserver)
+get_prop(cameraserver, vendor_minigbm_debug_prop)
