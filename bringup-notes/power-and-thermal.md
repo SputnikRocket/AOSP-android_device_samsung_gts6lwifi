@@ -3,9 +3,11 @@
 Google's Pixel power HAL (libperfmgr) and thermal HAL, adapted and configured
 for this tablet's CPU clusters, GPU and thermistors: stock's touch, launch and
 game loading boosts, sustained performance mode, the touchscreen's game mode,
-and the charger slowed for heat. The skin temperature is moderate from 41
-degrees and severe from 43, as on stock, and critical from 45, two above severe
-as on the Pixel 4: the tablet then draws at most 30 frames per second.
+and the charger slowed for heat. The skin temperature is light from 38 degrees,
+moderate from 41 and severe from 43, as stock's steps, and critical from 45, two
+above severe as on the Pixel 4: the tablet then draws at most 30 frames per
+second. It is an emergency from 52, and Android shuts the tablet down from 56,
+both as on the Pixel 4 XL.
 
 For the skin's heat, stock's policy (`res/raw/siop_gts6lwifi_sm8150p.xml` in
 its SamsungDeviceHealthManagerService.apk) keeps the big and prime cores at
