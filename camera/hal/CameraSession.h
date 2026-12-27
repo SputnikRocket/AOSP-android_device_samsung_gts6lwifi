@@ -29,6 +29,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <future>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -68,6 +69,8 @@ class CameraSession : public ::aidl::android::hardware::camera::device::BnCamera
     ~CameraSession() override;
 
     bool isClosed() const { return mClosed; }
+    // Ready once the session has let go of the camera. To be called once.
+    std::future<void> released() { return mReleased.get_future(); }
 
     ndk::ScopedAStatus close() override;
     ndk::ScopedAStatus configureStreams(
@@ -204,6 +207,7 @@ class CameraSession : public ::aidl::android::hardware::camera::device::BnCamera
     std::unique_ptr<MetadataQueue> mRequestQueue;
     std::unique_ptr<MetadataQueue> mResultQueue;  // for the processing thread
     std::atomic<bool> mClosed = false;
+    std::promise<void> mReleased;
 
     std::mutex mLock;
     std::map<int32_t, StreamInfo> mStreams GUARDED_BY(mLock);
