@@ -52,6 +52,7 @@ enum class Kind {
     kScalar,            // one value
     kProximity,         // near or far
     kRotation,          // a quaternion, and the heading's accuracy
+    kOrientation,       // the quarter turns from the natural orientation
     kTrigger,           // each event is one occurrence
     kStepCounter,       // the steps since boot, while it was active
     kBytes,             // a vendor sensor: the event's bytes as values

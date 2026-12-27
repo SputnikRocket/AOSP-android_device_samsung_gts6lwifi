@@ -174,6 +174,9 @@ const Mapping kStandard[] = {
          nullptr, kContinuous, false},
         {"geomag_rv", SensorType::GEOMAGNETIC_ROTATION_VECTOR, "Geomagnetic rotation vector",
          Kind::kRotation, nullptr, kContinuous, false},
+        // Android rotates the screen by it, instead of by the accelerometer
+        {"auto_rotation", SensorType::DEVICE_ORIENTATION, "Device orientation", Kind::kOrientation,
+         nullptr, kOnChange, false, "", 10},
         {"sig_motion", SensorType::SIGNIFICANT_MOTION, "Significant motion", Kind::kTrigger,
          nullptr, kOneShot, true},
         {"smd", SensorType::SIGNIFICANT_MOTION, "Significant motion", Kind::kTrigger, nullptr,
@@ -202,9 +205,9 @@ const Mapping kStandard[] = {
 // from SENSOR_TYPE_DEVICE_PRIVATE_BASE in this order. Data types the sensor
 // core doesn't have are left out.
 //
-// The device orientation (device_orient) stays a vendor sensor: Android's
-// type for it would replace the accelerometer for rotating the screen, and
-// its values' meaning isn't known.
+// Qualcomm's device orientation (device_orient) stays a vendor sensor:
+// stock uses Samsung's (auto_rotation, in kStandard), and the meaning of
+// Qualcomm's values isn't known.
 //
 // Android asks apps for the permissions of the types it knows. Those that
 // tell the same of the user, under a type of their own, name it here.
@@ -242,7 +245,6 @@ const VendorSensor kVendor[] = {
         {"psmd"},
         {"motion_detect"},
         // Stock's
-        {"auto_rotation"},
         {"light_cct"},
         {"flicker"},
         {"device_position", "", 50},
@@ -497,6 +499,9 @@ void SensorsSubHal::BuildSensors(const std::vector<SscSensorInfo>& found) {
                 case Kind::kProximity:
                     max_range = 5;
                     break;
+                case Kind::kOrientation:
+                    max_range = 3;
+                    break;
                 case Kind::kStepCounter:
                     max_range = 1e9f;
                     break;
@@ -510,7 +515,7 @@ void SensorsSubHal::BuildSensors(const std::vector<SscSensorInfo>& found) {
         if (resolution <= 0) {
             resolution = m.kind == Kind::kRotation ? 1e-6f
                          : m.kind == Kind::kTrigger || m.kind == Kind::kStepCounter ||
-                                         m.kind == Kind::kProximity
+                                         m.kind == Kind::kProximity || m.kind == Kind::kOrientation
                                  ? 1.0f
                                  : 0.01f;
         }
@@ -1185,6 +1190,12 @@ void ToAndroidFrame(float* q) {
     q[3] = k * (w + z);
 }
 
+// The quarter turns from the core's natural orientation (y up), to Android's:
+// 1 is x up, which is Android's natural one
+int ToAndroidOrientation(int turns) {
+    return (turns + 3) % 4;
+}
+
 }  // namespace
 
 void SensorsSubHal::MakeEventLocked(Sensor* sensor, const SscEvent& event, const SscSample& sample,
@@ -1252,6 +1263,15 @@ void SensorsSubHal::MakeEventLocked(Sensor* sensor, const SscEvent& event, const
             if (sensor->info.type != SensorType::GAME_ROTATION_VECTOR)
                 e.u.data[4] = values.size() > 4 ? values[4] : -1.0f;
             break;
+        case Kind::kOrientation: {
+            // The quarter turns, { 0 to 3, 0 }. Others are 255, for a tablet
+            // that lies flat, which keeps its orientation, and what the
+            // algorithm says of itself, with a second value.
+            float turns = value(0);
+            if (values.empty() || value(1) != 0 || turns < 0 || turns > 3) return;
+            e.u.scalar = static_cast<float>(ToAndroidOrientation(static_cast<int>(turns)));
+            break;
+        }
         case Kind::kTrigger:
             e.u.scalar = 1.0f;
             break;
