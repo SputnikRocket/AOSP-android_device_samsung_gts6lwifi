@@ -43,9 +43,9 @@ namespace aidl::android::hardware::audio::core::gts6lwifi {
 // gain.
 //
 // The HAL also gives the amplifiers stock's other settings when it starts:
-// a 0.5 ms ramp on volume changes, and the brownout protection, which turns
-// their volume down while their supply is low, where the kernel has its
-// controls.
+// a 0.5 ms ramp on volume changes, the noise gates, and the brownout
+// protection, which turns their volume down while their supply is low, where
+// the kernel has its controls.
 class SpeakerAmps {
   public:
     SpeakerAmps();
@@ -59,7 +59,7 @@ class SpeakerAmps {
     void route(const char* routeControl);
 
     // Once the stream's PCM is prepared, which runs the DSPs: their
-    // calibration, as stock writes it each time they start
+    // calibration, as stock writes it each time they start.
     void calibrate();
 
     // Before the stream closes the PCM, while the DSPs still run: logs how

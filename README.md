@@ -426,10 +426,11 @@ Without the firmware, the amplifiers play unprotected, at their default
 gain, 17 dB lower, and the HAL's log says "no speaker protection".
 
 The HAL gives the amplifiers stock's other settings too, from its mixer
-paths: 0 dB of digital volume (`Digital PCM Volume` 817), a 0.5 ms ramp on
-volume changes (`PCM Soft Ramp`), and the brownout protection (`VPBR`
-controls), which turns their volume down while their supply is below
-2.687 V. The ADSP's routes from Android's streams to the speakers' TDM port
+paths and its device tree: 0 dB of digital volume (`Digital PCM Volume` 817),
+a 0.5 ms ramp on volume changes (`PCM Soft Ramp`), the noise gates (`HW Noise
+Gate` and `Aux Noise Gate` controls), which turn them down to nothing while
+they have nothing to play, and the brownout protection (`VPBR` controls),
+which turns their volume down while their supply is below 2.687 V. The ADSP's routes from Android's streams to the speakers' TDM port
 are the HAL's too (`SEC_TDM_RX_0 Audio Mixer MultiMedia1`, `MultiMedia4` for
 the deep buffer, and `MultiMedia6` for more channels), set before each stream.
 
