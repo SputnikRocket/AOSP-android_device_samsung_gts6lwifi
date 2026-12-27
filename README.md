@@ -128,7 +128,7 @@ and 64 GB of RAM.
    ```bash
    mkdir -p device/samsung/gts6lwifi-kernel/modules /tmp/gts6lwifi-modules
    tar -xzf modules-*.tar.gz -C /tmp/gts6lwifi-modules
-   for m in qcom_pil_info qcom_common qcom_q6v5 qcom_q6v5_pas libarc4 cfg80211 mac80211 ath ath10k_core ath10k_snoc btqca hci_uart venus-core venus-dec venus-enc qcom-camss; do
+   for m in qcom_pil_info qcom_common qcom_q6v5 qcom_q6v5_pas libarc4 cfg80211 mac80211 ath ath10k_core ath10k_snoc btqca hci_uart matrix-keymap samsung-ef-dt860 venus-core venus-dec venus-enc qcom-camss; do
      find /tmp/gts6lwifi-modules -name "$m.ko" -exec cp {} device/samsung/gts6lwifi-kernel/modules/ \;
    done
    ```
@@ -292,15 +292,15 @@ with the files from the new run.
   which starts with `C0` and is the same at every boot.
 * **`on boot`** sets stock's swappiness, 130: unused apps' memory goes to
   zram sooner, rather than what would have to be read back from storage.
-* **Once boot completes**, the cpusets narrow (the Kryo 485's cores 0-3
-  are small, 4-6 big, 7 the prime core): background tasks on two small
-  cores; the system's background tasks, and those Android throttles with
-  the screen off, on the small cores, as on stock; foreground apps off the
-  prime core. Android's memory management daemon turns zram on (half the
-  RAM, lz4: `mmd.zram.*` in `device.mk`), and the kernel's console prints
-  critical messages only: it is behind Android's display from then on, and
-  drawing each message would only cost power. It shows again for a moment at
-  shutdown.
+* **Once boot completes**, the cpusets narrow (the Kryo 485's cores 0-3 are
+  small, 4-6 big, 7 the prime core): background tasks on two small cores; the
+  system's background tasks, and those Android throttles with the screen off,
+  on the small cores, as on stock; foreground apps off the prime core.
+  Android's memory management daemon turns zram on (half the RAM, lz4, and
+  zstd for what stays unused: `mmd.zram.*` in `device.mk`), and the kernel's
+  console prints critical messages only: it is behind Android's display from
+  then on, and drawing each message would only cost power. It shows again for
+  a moment at shutdown.
 * The kernel command line has `reboot=warm`: the bootloader acts on a
   restart reason (recovery, bootloader) only after a warm reset.
 * When init can't go on, it restarts into TWRP
