@@ -33,6 +33,9 @@ subsystem usbmisc
 /dev/v4l-subdev*          0660   system     camera
 /dev/fastrpc-*            0660   system     system
 
+# The Bluetooth HAL blocks Bluetooth while it's off, and unblocks it
+/dev/rfkill               0660   bluetooth  bluetooth
+
 # The panel's backlight. drm_hwcomposer (user system) sets the brightness
 # Android asks for, and turns the backlight off and on with the screen.
 # The USB-C port's data, which the USB HAL turns on and off
