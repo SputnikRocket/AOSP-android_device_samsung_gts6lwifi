@@ -8,8 +8,6 @@
 /dev/ttyMSM0				u:object_r:console_device:s0
 
 /data/vendor/tmp(/.*)?									u:object_r:tqftpserv_vendor_data_file:s0
-/data/vendor/readwrite(/.*)?								u:object_r:tqftpserv_vendor_data_file:s0
-/data/vendor/readonly(/.*)?								u:object_r:tqftpserv_vendor_data_file:s0
 
 /vendor/bin/rmtfs									u:object_r:rmtfs_exec:s0
 /vendor/bin/set_bdaddr\.sh								u:object_r:set_bdaddr_exec:s0
