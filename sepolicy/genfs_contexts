@@ -76,7 +76,7 @@ genfscon sysfs   /class/backlight							u:object_r:sysfs_gts6lwifi_backlight:s0
 # The kernel's swappiness and console log level, which init sets
 genfscon proc    /sys/vm/swappiness						u:object_r:proc_gts6lwifi_swappiness:s0
 genfscon proc    /sys/kernel/printk						u:object_r:proc_gts6lwifi_printk:s0
-# The grip sensors, on their two I2C buses (i2c-grip and i2c-grip-wifi), which
+# The grip sensors, on their two I2C buses (i2c-grip and i2c-gripwifi), which
 # the sensors HAL reads and sets
 genfscon sysfs   /devices/platform/i2c-grip						u:object_r:sysfs_gts6lwifi_grip:s0
 # The camera subsystem, and its I2C buses with the sensors and the lens, where
