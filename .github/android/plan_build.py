@@ -101,7 +101,9 @@ class Graph:
         order = self._order(inputs, maker)
         number = {step: i for i, step in enumerate(order)}
         self.rules = [rules[s] for s in order]
-        self.outputs = [[files[f] for f in outputs[s]] for s in order]
+        # ninja gives no name for an output that nothing needs. Each step has at
+        # least one that is needed, or it wouldn't be here.
+        self.outputs = [[files[f] for f in outputs[s] if f in files] for s in order]
         self.needs = [sorted({number[maker[f]] for f in inputs[s] if f in maker}) for s in order]
         self.sources = [[files[f] for f in inputs[s] if f not in maker] for s in order]
 
