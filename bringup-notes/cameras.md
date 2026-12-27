@@ -117,3 +117,7 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-27 `9afebbf` **camera: Search for the focus where stock does**
   From stock's autofocus tuning. Tested with simulated contrast curves only.
+
+- 2026-12-27 `f385656` **camera: Wait for a dropped session to let go of the camera**
+  From the VTS results of build 163. Tested on a PC with simulated cameras:
+  a new test failed in all 20 rounds without it, and passes with it.
