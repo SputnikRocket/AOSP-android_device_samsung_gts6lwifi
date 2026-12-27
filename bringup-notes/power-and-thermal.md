@@ -245,3 +245,7 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-27 `10d1dff` **power, thermal: Slow the CPU and the GPU for the skin's heat, as stock**
   Only the charger was slowed for it, so a long load could heat the tablet's
   surface well past stock's. Not run on the tablet yet.
+
+- 2026-12-27 `2126fde` **power: Add the fixed performance mode**
+  The power HAL's test failed for want of it on the tablet (build 161). Not
+  run again yet.
