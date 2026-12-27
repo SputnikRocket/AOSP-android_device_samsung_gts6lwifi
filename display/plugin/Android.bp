@@ -28,4 +28,9 @@ java_library {
     libs: ["services.core"],
     installable: true,
     system_ext_specific: true,
+    // It can't be one of PRODUCT_STANDALONE_SYSTEM_SERVER_JARS, which Soong
+    // only looks for outside of namespaces: nothing to compile it for then
+    dex_preopt: {
+        enabled: false,
+    },
 }

@@ -2,7 +2,7 @@
 // as Soong host tools (setup.sh installs this as utils/codegen/Android.bp)
 
 python_library_host {
-    name: "libcamera_controls_lib",
+    name: "libcamera_controls_generator_lib",
     srcs: ["controls.py"],
 }
 
@@ -11,7 +11,7 @@ python_binary_host {
     main: "gen-controls.py",
     srcs: ["gen-controls.py"],
     libs: [
-        "libcamera_controls_lib",
+        "libcamera_controls_generator_lib",
         "py-jinja",
         "pyyaml",
     ],

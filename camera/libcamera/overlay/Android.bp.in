@@ -45,7 +45,11 @@ genrule {
         " $(location src/libcamera/control_ids_debug.yaml)" +
         " $(location src/libcamera/control_ids_draft.yaml)",
     out: ["include/libcamera/control_ids.h"],
-    export_include_dirs: ["include"],
+    export_include_dirs: [
+        "include",
+        // softisp's blc.cpp includes control_ids.h by its name
+        "include/libcamera",
+    ],
 }
 
 genrule {
@@ -209,13 +213,13 @@ genrule {
     name: "libcamera_ipa_headers",
     srcs: [
         ":libcamera_mojom_modules",
-        ":libcamera_mojom_templates",
+        ":libcamera_mojom_template_modules",
     ],
     tools: ["libcamera_mojom_generate"],
     cmd: "for m in $(locations :libcamera_mojom_modules); do" +
         " case $$m in */core.mojom-module) core=./$$m;; */softisp.mojom-module) soft=./$$m;; esac; done &&" +
         " gen() { $(location libcamera_mojom_generate) generate -g libcamera" +
-        " --bytecode_path $$(dirname $(location :libcamera_mojom_templates))" +
+        " --bytecode_path $$(dirname $(location :libcamera_mojom_template_modules))" +
         " --libcamera_generate_$$1 --libcamera_output_path=$(genDir)/include/libcamera/ipa/$$2 $$3; } &&" +
         " gen core_header core_ipa_interface.h $$core &&" +
         " gen core_serializer core_ipa_serializer.h $$core &&" +
@@ -229,20 +233,24 @@ genrule {
         "include/libcamera/ipa/softisp_ipa_serializer.h",
         "include/libcamera/ipa/softisp_ipa_proxy.h",
     ],
-    export_include_dirs: ["include"],
+    export_include_dirs: [
+        "include",
+        // softisp's ipa_context.h includes core_ipa_interface.h by its name
+        "include/libcamera/ipa",
+    ],
 }
 
 genrule {
     name: "libcamera_softisp_ipa_proxy_cpp",
     srcs: [
         ":libcamera_mojom_modules",
-        ":libcamera_mojom_templates",
+        ":libcamera_mojom_template_modules",
     ],
     tools: ["libcamera_mojom_generate"],
     cmd: "for m in $(locations :libcamera_mojom_modules); do" +
         " case $$m in */softisp.mojom-module) soft=./$$m;; esac; done &&" +
         " $(location libcamera_mojom_generate) generate -g libcamera" +
-        " --bytecode_path $$(dirname $(location :libcamera_mojom_templates))" +
+        " --bytecode_path $$(dirname $(location :libcamera_mojom_template_modules))" +
         " --libcamera_generate_proxy_cpp --libcamera_output_path=$(out) $$soft",
     out: ["src/libcamera/proxy/softisp_ipa_proxy.cpp"],
 }

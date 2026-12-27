@@ -1,0 +1,19 @@
+// The bindings generator's checks, which it imports by name from the top
+// ("checks.mojom_attributes_check"): setup.sh installs this next to them.
+
+package {
+    default_visibility: ["//external/libcamera-upstream:__subpackages__"],
+}
+
+python_library_host {
+    name: "libcamera_mojom_checks",
+    pkg_path: "checks",
+    srcs: [
+        "__init__.py",
+        "mojom_attributes_check.py",
+        "mojom_definitions_check.py",
+        "mojom_interface_feature_check.py",
+        "mojom_restrictions_check.py",
+    ],
+    libs: ["libcamera_mojom"],
+}

@@ -120,13 +120,6 @@
             "Multiplier": 0.001
         },
         {
-            "Name": "pa-thermal",
-            "Type": "POWER_AMPLIFIER",
-            "HotThreshold": ["NAN", "NAN", "NAN", "NAN", "NAN", "NAN", "NAN"],
-            "VrThreshold": "NAN",
-            "Multiplier": 0.001
-        },
-        {
             "Name": "charger-thermal",
             "Type": "UNKNOWN",
             "Hidden": true,
@@ -180,10 +173,11 @@
             "VirtualSensor": true,
             "Formula": "MAXIMUM",
             "Monitor": true,
+            "SendPowerHint": true,
             "Combination": ["skin-front", "skin-back"],
             "Coefficient": ["1.0", "1.0"],
-            "HotThreshold": ["NAN", "NAN", 41.0, 43.0, 45.0, "NAN", "NAN"],
-            "HotHysteresis": [0.0, 0.0, 2.0, 2.0, 2.0, 0.0, 0.0],
+            "HotThreshold": ["NAN", 38.0, 41.0, 43.0, 45.0, 52.0, 56.0],
+            "HotHysteresis": [0.0, 3.0, 2.0, 2.0, 2.0, 2.0, 2.0],
             "VrThreshold": "NAN",
             "Multiplier": 0.001,
             "PollingDelay": 10000,
@@ -194,22 +188,6 @@
                     "LimitInfo": [0, 0, 1, 2, 2, 2, 2]
                 }
             ]
-        },
-        {
-            "Name": "skin-performance",
-            "Type": "UNKNOWN",
-            "Hidden": true,
-            "VirtualSensor": true,
-            "Formula": "MAXIMUM",
-            "SendPowerHint": true,
-            "Combination": ["skin-front", "skin-back"],
-            "Coefficient": ["1.0", "1.0"],
-            "HotThreshold": ["NAN", 38.0, "NAN", "NAN", "NAN", "NAN", "NAN"],
-            "HotHysteresis": [0.0, 3.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-            "VrThreshold": "NAN",
-            "Multiplier": 0.001,
-            "PollingDelay": 10000,
-            "PassiveDelay": 5000
         }
     ],
     "CoolingDevices": [
