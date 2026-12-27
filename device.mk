@@ -248,8 +248,8 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.software.midi.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.midi.xml
 
 #
-# HALs. There is no TEE support (qseecom) in the mainline kernel, so
-# KeyMint and Gatekeeper are the software implementations, as on db845c.
+# HALs. None uses the TEE (qseecom) yet, so KeyMint and Gatekeeper are the
+# software implementations, as on db845c.
 #
 PRODUCT_PACKAGES += \
     com.android.hardware.keymint.rust_nonsecure \
