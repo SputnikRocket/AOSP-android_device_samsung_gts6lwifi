@@ -207,3 +207,17 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   which makes it smaller: more apps stay cached. It does so at most once an
   hour, only while the tablet is idle and its battery isn't low. The kernel
   has what it needs (CONFIG_ZRAM_MULTI_COMP, CONFIG_ZRAM_BACKEND_ZSTD).
+
+- 2026-12-27 `fd86a9d` **power: Let the kernel turn off the clocks nobody uses**
+  Not run on the tablet yet. If something stops working with it, or the screen
+  stays black, boot with `clk_ignore_unused` again: a driver then lacks a
+  clock that the bootloader had left on. `/sys/kernel/debug/clk/clk_summary`
+  lists the clocks that are on.
+
+- 2026-12-27 `9c1505b` **power: Don't run the small cores below 672 MHz, as stock**
+  This and the next two are from stock's `/vendor/bin/init.qcom.post_boot.sh`.
+  Not run on the tablet yet.
+
+- 2026-12-27 `05a15e3` **power: Let background tasks use all four small cores, as stock**
+
+- 2026-12-27 `160249f` **power: Read one page at a time from the compressed swap, as stock**

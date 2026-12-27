@@ -60,7 +60,7 @@ the [logical partitions](#the-super-partition) are.
 | `apnhlos` | The stock firmware partition, mounted read-only at `/vendor/firmware_mnt`, as on stock |
 | `persist` | Mounted read-only at `/mnt/vendor/persist`, without replaying its journal: the sensors' registry. Never written |
 | `sec_efs` | Samsung's `/efs`, mounted the same way at `/mnt/vendor/sec_efs`: the speakers' calibration. Never written |
-| `efs` | Stock's `/mnt/vendor/efs`, mounted the same way at the same place: the factory's Bluetooth address. Never written |
+| `efs` | Stock's `/mnt/vendor/efs`, mounted the same way at the same place: the factory's Bluetooth and Wi-Fi addresses. Never written |
 | `modem`, `modemst1`, `modemst2`, `fsg`, `fsc` | The modem's firmware and file system, read only (rmtfs `-r`): never written |
 | `vbmeta` | Must be one with verification disabled. Only read when a [dynamic system update](#trying-a-gsi-first-dsu) starts |
 
@@ -282,7 +282,10 @@ with the files from the new run.
 * **`on post-fs-data`** starts rmtfs, which serves the modem its file
   system (read-only) and starts it, and tqftpserv, which serves the modem
   its configuration and the WLAN firmware. The modem then starts the WLAN
-  firmware, and ath10k brings `wlan0` up.
+  firmware, and ath10k brings `wlan0` up. Before that, ath10k gets the MAC
+  address Samsung's factory assigned to the tablet (`wifi/.mac.info` on
+  `efs`), as stock's macloader gives it to stock's driver. Without a usable
+  one there, it has the WLAN firmware's, or a random one at each boot.
 * hexagonrpcd serves the SLPI's sensor domain its files from boot, and is
   restarted whenever the SLPI restarts.
 * At boot, `set_bdaddr.sh` gives the Bluetooth controller, which has no
@@ -292,10 +295,12 @@ with the files from the new run.
   which starts with `C0` and is the same at every boot.
 * **`on boot`** sets stock's swappiness, 130: unused apps' memory goes to
   zram sooner, rather than what would have to be read back from storage.
+  A page comes back from zram alone, without its neighbours, also as on stock.
 * **Once boot completes**, the cpusets narrow (the Kryo 485's cores 0-3 are
-  small, 4-6 big, 7 the prime core): background tasks on two small cores; the
-  system's background tasks, and those Android throttles with the screen off,
-  on the small cores, as on stock; foreground apps off the prime core.
+  small, 4-6 big, 7 the prime core): background tasks, the system's too, and
+  those Android throttles with the screen off, on the small cores, as on
+  stock; foreground apps off the prime core. The small cores run at 672 MHz
+  or more, also stock's.
   Android's memory management daemon turns zram on (half the RAM, lz4, and
   zstd for what stays unused: `mmd.zram.*` in `device.mk`), and the kernel's
   console prints critical messages only: it is behind Android's display from

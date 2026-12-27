@@ -100,8 +100,6 @@ BOARD_KERNEL_CMDLINE := \
     firmware_class.path=/vendor/firmware \
     printk.devkmsg=on \
     deferred_probe_timeout=30 \
-    clk_ignore_unused \
-    pd_ignore_unused \
     console=tty0 \
     fbcon=font:TER16x32
 # Samsung keeps a RAM log the bootloader copies to the debug partition
