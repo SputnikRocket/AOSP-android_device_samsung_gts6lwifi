@@ -101,6 +101,34 @@ void write(AHardwareBuffer* buffer, Size size, const std::vector<uint8_t>& rgba)
     ASSERT_EQ(AHardwareBuffer_unlock(buffer, nullptr), 0);
 }
 
+struct Formula {
+    double luma[3];
+    double blue[3];
+    double red[3];
+};
+
+// BT.601 as libyuv has it, for up to 720x576
+constexpr Formula kBt601 = {
+        {66 / 256.0, 129 / 256.0, 25 / 256.0},
+        {-38 / 256.0, -74 / 256.0, 112 / 256.0},
+        {112 / 256.0, -94 / 256.0, -18 / 256.0},
+};
+
+// BT.709 from its weights of red and blue, for what is larger
+constexpr Formula makeBt709() {
+    constexpr double kRed = 0.2126, kBlue = 0.0722, kGreen = 1 - kRed - kBlue;
+    constexpr double kLuma = 219 / 255.0, kChroma = 224 / 255.0 / 2;
+    return {
+            {kLuma * kRed, kLuma * kGreen, kLuma * kBlue},
+            {-kChroma * kRed / (1 - kBlue), -kChroma * kGreen / (1 - kBlue), kChroma},
+            {kChroma, -kChroma * kGreen / (1 - kRed), -kChroma * kBlue / (1 - kRed)},
+    };
+}
+
+double apply(const double (&weights)[3], const double (&rgb)[3]) {
+    return weights[0] * rgb[0] + weights[1] * rgb[1] + weights[2] * rgb[2];
+}
+
 // The largest difference between the buffer and the formula, for all three
 void compare(AHardwareBuffer* buffer, Size size, const std::vector<uint8_t>& rgba) {
     AHardwareBuffer_Planes planes = {};
@@ -114,11 +142,12 @@ void compare(AHardwareBuffer* buffer, Size size, const std::vector<uint8_t>& rgb
     const auto pixel = [&](uint32_t x, uint32_t y, int channel) {
         return static_cast<double>(rgba[(size_t{y} * size.width + x) * 4 + channel]);
     };
+    const Formula formula = size.height <= 576 ? kBt601 : makeBt709();
     double luma = 0, blue = 0, red = 0;
     for (uint32_t y = 0; y < size.height; y++) {
         for (uint32_t x = 0; x < size.width; x++) {
-            const double expected =
-                    (66 * pixel(x, y, 0) + 129 * pixel(x, y, 1) + 25 * pixel(x, y, 2)) / 256 + 16;
+            const double rgb[] = {pixel(x, y, 0), pixel(x, y, 1), pixel(x, y, 2)};
+            const double expected = apply(formula.luma, rgb) + 16;
             luma = std::max(luma, std::abs(value(0, x, y) - expected));
         }
     }
@@ -131,8 +160,8 @@ void compare(AHardwareBuffer* buffer, Size size, const std::vector<uint8_t>& rgb
                          pixel(2 * x, 2 * y + 1, channel) + pixel(2 * x + 1, 2 * y + 1, channel)) /
                         4;
             }
-            const double u = (-38 * mean[0] - 74 * mean[1] + 112 * mean[2]) / 256 + 128;
-            const double v = (112 * mean[0] - 94 * mean[1] - 18 * mean[2]) / 256 + 128;
+            const double u = apply(formula.blue, mean) + 128;
+            const double v = apply(formula.red, mean) + 128;
             blue = std::max(blue, std::abs(value(1, x, y) - u));
             red = std::max(red, std::abs(value(2, x, y) - v));
         }

@@ -36,7 +36,7 @@
  *    ID; TLV 0x02, the events (a 16-bit length, then the message).
  *  - The request: { 1 SUID { 1 low, 2 high (fixed64) }, 2 message ID
  *    (fixed32), 3 { 1 processor (1, the application processor), 2 delivery
- *    (0, waking the processor) }, 4 { 1 batching { 1 period, in
+ *    (0, waking the processor; 1, once it is awake) }, 4 { 1 batching { 1 period, in
  *    microseconds (fixed32) }, 2 the message, 3 passive } }.
  *  - The events: { 1 SUID, 2 (repeated) { 1 message ID (fixed32),
  *    2 timestamp (fixed64, in ticks of the 19.2 MHz system counter),
@@ -104,6 +104,14 @@ enum SscStreamType : int {
     kStreamContinuous = 0,
     kStreamOnChange = 1,
     kStreamSingleOutput = 2,
+};
+
+// Whether a client's events wake the application processor
+enum class SscDelivery : uint32_t {
+    kWakeup = 0,
+    // The sensor core holds them while the processor sleeps, which the
+    // kernel has to tell it (SleepStateShared())
+    kNoWakeup = 1,
 };
 
 struct Suid {
@@ -188,9 +196,10 @@ class SscClient {
     bool Open();
     int fd() const { return fd_; }
     // With a batch period, the sensor core sends its events at most that
-    // much later, several at a time
+    // much later, several at a time. The delivery is the client's: its last
+    // request's holds for all.
     bool Send(const Suid& suid, uint32_t msg_id, std::string_view payload = {},
-              uint32_t batch_period_us = 0);
+              uint32_t batch_period_us = 0, SscDelivery delivery = SscDelivery::kWakeup);
     // Reads what the socket has, if anything, calling on_event for each of
     // the sensor core's events, and setting *refused if it refused a
     // request; false if the socket failed
@@ -231,6 +240,9 @@ class SscSample {
     size_t field_count_ = 0;
     std::vector<float> all_;
 };
+
+// Whether the kernel tells the SLPI when the application processor sleeps
+bool SleepStateShared();
 
 // The sensor core's timestamps (the system counter's ticks) as
 // CLOCK_BOOTTIME, Android's sensor event time base

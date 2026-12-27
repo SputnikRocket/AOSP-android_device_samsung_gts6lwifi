@@ -81,3 +81,10 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-25 `302447e` **audio: Play on in silence if the display's port doesn't start**
   The stream is now prepared as it starts, so that a port that doesn't start
   is found out there.
+
+- 2026-12-27 `37f5109` **device: Declare MIDI support**
+  Android starts its MIDI service, and hands it the USB devices, only with
+  android.software.midi, which AOSP's list for tablets doesn't have: a MIDI
+  keyboard on USB-C or Bluetooth LE didn't reach any app, nor did the USB MIDI
+  mode in Settings. The kernel has the USB drivers for both ends. Stock
+  declares it too, by LineageOS's tree.
