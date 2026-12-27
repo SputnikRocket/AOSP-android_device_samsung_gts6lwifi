@@ -665,7 +665,7 @@ Return<Result> SensorsSubHal::batch(int32_t sensorHandle, int64_t samplingPeriod
 Return<Result> SensorsSubHal::flush(int32_t sensorHandle) {
     std::lock_guard<std::mutex> lock(mutex_);
     Sensor* sensor = FindSensor(sensorHandle);
-    if (!sensor || IsOneShot(*sensor)) return Result::BAD_VALUE;
+    if (!sensor || !sensor->enabled || IsOneShot(*sensor)) return Result::BAD_VALUE;
 
     Stream* stream = sensor->stream;
     int64_t deadline_ms = 0;
