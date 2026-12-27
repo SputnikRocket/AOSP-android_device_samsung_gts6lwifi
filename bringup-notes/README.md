@@ -5,6 +5,9 @@ tooling around them): its state, then every commit in this tree that adds or
 fixes it, oldest first. A commit that touches several features is listed in
 each. Commits that only edit the documentation are left out.
 
+[Trusted application protocols](trusted-app-protocols.md) is a reference
+instead, for the HALs that will use the [secure world](secure-world.md).
+
 | Feature | Commits |
 | --- | --- |
 | [Display](display.md) | 45 |

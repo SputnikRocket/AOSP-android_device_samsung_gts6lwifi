@@ -9,9 +9,10 @@ AOSP's software ones, DRM is ClearKey only, and there is no fingerprint HAL.
 applications their files, with a loader to test them with. None of it starts
 at boot.
 
-What the next steps need, once an application loads: the protocols of
-Samsung's keymaster, Gatekeeper and fingerprint applications, which only
-stock's libraries show. The HALs for them would be this device's own.
+How stock's libraries talk to the keymaster, Gatekeeper and fingerprint
+applications is in [their protocols](trusted-app-protocols.md), with what can
+be built from it. The commands of keymaster are still missing: they are in
+stock's `libkeymaster_helper.so`. The HALs will be this device's own.
 Widevine L1 can't be done: it needs Google's closed library.
 
 See also: the kernel tree's bringup-notes/secure-world.md, which has what each feature needs, and the driver's changelog.
