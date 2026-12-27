@@ -750,7 +750,11 @@ depended on, and the AIDL HALs that replace them here.
   access point (Wi-Fi 6, a DFS channel, a hidden SSID, management frame
   protection required); ath10k restarted it and Wi-Fi came back, but once
   the restart didn't complete, and Wi-Fi had to be turned off and on. The
-  kernel has fixes for both, to be tested. Its README has the details.
+  kernel has fixes for both, to be tested. In one of three sleep tests,
+  Wi-Fi was gone until a restart of the tablet: fixed in the kernel, to be
+  tested. Its README has the details.
+* **Bluetooth**: turning it on often took a second try, which could hang for
+  a minute, and Bluetooth crashed: fixed in the kernel, to be tested.
 * **5 GHz hotspot**: Android needs a country for it, which a tablet without
   telephony only has from the access points around: right after the
   station stops, it may have none. The Wi-Fi HAL's library tells Android
@@ -770,9 +774,8 @@ depended on, and the AIDL HALs that replace them here.
   set up or take down the display's taskbar and status bar at
   the wrong time (AOSP's own, not patched here).
 * **Untested on the tablet** so far: fast charging, the charge limit, the
-  ageing compensation, heat throttling of the charging, wake on WLAN,
-  a Bluetooth keyboard or mouse waking the tablet, a random MAC address
-  for each Wi-Fi network,
+  ageing compensation, heat throttling of the charging,
+  a Bluetooth keyboard or mouse waking the tablet,
   sensor batching and direct channels, Lift to wake, the grip sensors, HDR
   and wide colour, the speakers of a display on USB-C, music decoded by the
   ADSP for them, and USB headphones. The fast audio output (touch sounds,
