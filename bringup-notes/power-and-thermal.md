@@ -213,3 +213,11 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   stays black, boot with `clk_ignore_unused` again: a driver then lacks a
   clock that the bootloader had left on. `/sys/kernel/debug/clk/clk_summary`
   lists the clocks that are on.
+
+- 2026-12-27 `9c1505b` **power: Don't run the small cores below 672 MHz, as stock**
+  This and the next two are from stock's `/vendor/bin/init.qcom.post_boot.sh`.
+  Not run on the tablet yet.
+
+- 2026-12-27 `05a15e3` **power: Let background tasks use all four small cores, as stock**
+
+- 2026-12-27 `160249f` **power: Read one page at a time from the compressed swap, as stock**
