@@ -299,6 +299,10 @@ const SscSensorInfo* FindInfo(const std::vector<SscSensorInfo>& found, const cha
     return nullptr;
 }
 
+bool IsContinuous(const Sensor& sensor) {
+    return (sensor.info.flags & kModeMask) == kContinuous;
+}
+
 bool IsOnChange(const Sensor& sensor) {
     return (sensor.info.flags & kModeMask) == kOnChange;
 }
@@ -876,7 +880,7 @@ Return<void> SensorsSubHal::configDirectReport(int32_t sensorHandle, int32_t cha
             auto [report, added] = channel->reports.try_emplace(sensorHandle);
             if (added) sensor->direct_reports++;
             report->second.level = level;
-            report->second.last_ns = 0;
+            report->second.last_ns = BoottimeNs();
             UpdateStreamLocked(sensor->stream);
             if (sensor->calibration) UpdateStreamLocked(sensor->calibration);
             token = sensorHandle;
@@ -1297,6 +1301,11 @@ void SensorsSubHal::MakeEventLocked(Sensor* sensor, const SscEvent& event, const
     if (sensor->direct_reports) WriteDirectLocked(sensor, e);
     if (!sensor->enabled) return;
 
+    // Measured before the sensor was activated: the sensor core can still
+    // have events from the last time. Sensors that report changes do report
+    // an older state.
+    if (IsContinuous(*sensor) && e.timestamp < sensor->activated_ns) return;
+
     // A gesture's state as it starts isn't one: it would wake the tablet
     // as soon as the screen turned off
     if (IsOneShot(*sensor) && e.timestamp < sensor->activated_ns + kGestureSettleNs) return;
@@ -1329,7 +1338,7 @@ void SensorsSubHal::WriteDirectLocked(Sensor* sensor, const V2_1::Event& e) {
         if (it == channel->reports.end() || channel->slots == 0) continue;
         DirectChannel::Report& report = it->second;
         int64_t period_ns = static_cast<int64_t>(1e9f / kDirectRates[report.level]);
-        if (report.last_ns && e.timestamp - report.last_ns < period_ns * 9 / 10) continue;
+        if (e.timestamp - report.last_ns < period_ns * 9 / 10) continue;
         report.last_ns = e.timestamp;
 
         // The event, then its counter, which tells the reader it's there
