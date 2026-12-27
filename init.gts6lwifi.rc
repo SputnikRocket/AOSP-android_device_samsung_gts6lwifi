@@ -140,3 +140,11 @@ service tqftpserv /vendor/bin/tqftpserv-gts6lwifi
     oneshot
     stdio_to_kmsg
 
+# Restarts the tablet when the kernel hangs: pings the hardware watchdog every
+# 10 s, which acts 20 s after a ping is due. The driver stops it for suspend,
+# and init keeps this running through a shutdown.
+service watchdogd /system/bin/watchdogd 10 20
+    class core
+    user root
+    group root
+    capabilities
