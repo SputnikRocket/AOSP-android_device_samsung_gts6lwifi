@@ -33,6 +33,15 @@ namespace {
 // What one message can hold
 constexpr size_t kMaxOrbitPartSize = 1024;
 
+// The framework goes on to its next server with each download: this goes
+// around all three of them once
+constexpr int kMaxOrbitRetries = 2;
+
+// Whether it's the file that the modem doesn't want
+bool IsBadFile(LocStatus status) {
+    return status == LocStatus::kInvalidParameter || status == LocStatus::kXtraVersionCheckFailed;
+}
+
 }  // namespace
 
 LocEngine::LocEngine(Listener* listener)
@@ -240,6 +249,7 @@ void LocEngine::OnIndication(uint16_t message, const QmiFields& fields) {
             break;
         case kLocOrbitsRequest:
             if (auto limits = DecodeOrbitsRequest(fields)) orbit_limits_ = *limits;
+            orbit_retries_ = 0;
             listener_->OnOrbitsRequest();
             break;
         case kLocBatchFull:
@@ -371,12 +381,20 @@ void LocEngine::OnOrbitPartDone(LocStatus status) {
     }
     if (status == LocStatus::kSuccess) {
         LOG(INFO) << "The modem has new orbit data, " << orbits_->file.size() << " bytes";
+        orbit_retries_ = 0;
     } else {
         LOG(ERROR) << "The modem didn't take part " << orbits_->part << " of " << orbits_->parts
-                   << " of the orbit data: " << ToString(status);
+                   << " of the orbit data, " << orbits_->file.size()
+                   << " bytes: " << ToString(status);
     }
     orbits_.reset();
-    if (!next_orbits_.empty()) StartOrbitTransfer(std::exchange(next_orbits_, {}));
+    if (!next_orbits_.empty()) {
+        StartOrbitTransfer(std::exchange(next_orbits_, {}));
+    } else if (IsBadFile(status) && orbit_retries_ < kMaxOrbitRetries) {
+        // Another server may have one that the modem takes
+        orbit_retries_++;
+        listener_->OnOrbitsRequest();
+    }
 }
 
 }  // namespace gts6lwifi::gnss
