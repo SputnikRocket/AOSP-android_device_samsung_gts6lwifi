@@ -27,7 +27,7 @@ and the kernel tree has its own.
 | Wi-Fi (WCN3998) | Station (Passpoint included), hotspot (2.4 and 5 GHz, WPA3) and Wi-Fi Direct, through wpa_supplicant and hostapd over nl80211, with AOSP's Wi-Fi HAL and this device's library for it, which also keeps the tablet connected while it sleeps (wake on WLAN: for its own traffic, a disconnection or a magic packet). See [Known issues](#known-issues) | [Wi-Fi](bringup-notes/wifi.md) |
 | Bluetooth (WCN3998) | Works, A2DP included: the default Bluetooth HAL over the kernel's HCI user channel | [Bluetooth](bringup-notes/bluetooth.md) |
 | Speakers (four CS35L41) | Stereo on all four, following the screen's rotation, with stock's speaker protection, calibration, volume steps and Sound Booster tuning, on a fast output for low-latency apps and a deep buffer one for media (see [Audio](#audio)). Sound with more channels (4.0 to 7.1.4) plays unmixed, each speaker its own part of it, with the same tuning. Compressed offload is for a display's speakers only: on the tablet's, it would skip their routing and tuning. A surround sound of the HAL's own, for media, on the four speakers with a channel each and for Bluetooth, turned on in Settings | [audio](bringup-notes/audio.md) |
-| Microphones (CS48L33) | Work: the main microphone for mono, both for stereo, with stock's routing, filter and gains | [audio](bringup-notes/audio.md) |
+| Microphones (CS48L33) | Work: the main microphone for mono, both for stereo, with stock's routing, filter and gains. To be tested: stock's processing for recordings, which lifts quiet sound and lowers wind and hiss | [audio](bringup-notes/audio.md) |
 | Video codecs (Venus) | The hardware decoders (H.264, HEVC, VP8, VP9) and encoders (H.264, VP8), through v4l2_codec2, with stock's limits, ahead of the software ones; the GPU converts screen recordings' RGB for the encoders ([`Encoder.h`](media/Encoder.h)), or the CPU if it can't. H.264, HEVC, VP8 and VP9 play, with seeking, HEVC at up to 2160p60, and screen recording works. The encoder's firmware lists no RGB input. At the full size, the GPU takes 3.3 ms for a picture, and a recording has 59 to 60 frames per second, with the codecs' service at 63 % of a core instead of 97 % with the CPU's conversion; in desktop mode, where the GPU composes the windows as well, 52 to 53 (`gts6lwifi_gpu_converter_test` checks the result, and says how long it takes). To be tested: BT.709 colours for recordings above 720x576, and the decoder's clock by the video's frame rate (needs [`patches/`](patches)). The first video after a restart may stay black in Gallery until it is opened again | [video codecs](bringup-notes/video-codecs.md) |
 | Cameras | The three cameras, with autofocus on the rear one, over libcamera and its software ISP on the GPU, with stock's decoded tuning (see [the HAL](camera/hal/README.md)). Not tested on the tablet yet. Needs libcamera's checkout ([setup](camera/libcamera/README.md#setup)) | [cameras](bringup-notes/cameras.md) |
 | Sensors | Accelerometer, gyroscope, magnetometer, light, and the sensor core's virtual sensors, through this device's sensors sub-HAL and hexagonrpcd, with batching in the sensor core, direct channels for apps, and the lift gesture as Android's Lift to wake (off until turned on in Settings). The two grip sensors, as vendor sensors, through a sub-HAL of their own (to be tested) | [sensors](bringup-notes/sensors.md) |
@@ -442,6 +442,38 @@ The other streams and devices have AOSP's steps, as on LineageOS.
 The two microphones, on the CS48L33 codec, are recorded by the HAL
 ([`StreamInMics.cpp`](audio/StreamInMics.cpp)) with stock's routing, filter
 and gains: the main microphone for mono, both for stereo.
+
+### Microphone tuning
+
+Stock processes recordings with a library of Samsung's, which makes quiet sound
+up to 30 dB louder. The HAL does the same, in its own processing
+([`MicTuning.cpp`](audio/MicTuning.cpp)), written from measurements of stock's
+library: it was run on a PC, with tones, noise and steps, and the HAL's
+processing follows its responses. Nothing of Samsung's is needed on the tablet
+for it. In stock's order:
+
+* each microphone's equalizer: four peaking filters, mostly a deep cut at 11
+  kHz, where the microphones resonate;
+* a high-pass filter at 55 Hz (Butterworth, 4th order);
+* noise reduction, on 512-point spectra: up to 14 dB less of low frequencies
+  that differ between the two microphones, as wind does, and up to 12 dB less
+  of sound as quiet as the microphones' own hiss;
+* the level: quiet sound up, by at most 30 dB, and loud sound down, at once; the
+  gain rises again after about a second. A peak limiter holds -1 dB.
+
+It is for the recordings that apps make from the `DEFAULT`, `MIC` and
+`CAMCORDER` sources. Calls have Android's echo canceller and noise suppressor,
+and speech recognizers and `UNPROCESSED` get the microphones as they are. It
+delays a recording by 12 ms (576 frames at 48 kHz), which the HAL reports.
+Next to stock's library, tones of 1 kHz from -60 to -10 dB come out within 1 dB,
+and noise and wind within a few dB. Two departures from stock: it plays the
+sum of the two microphones on both channels, where a stereo recording here stays
+stereo; and its limiter lets the first peak of a sudden loud sound reach full
+scale.
+
+`atest gts6lwifi_mic_tuning_test` checks the levels, the noise reduction, the
+limiter and the delay. `setprop vendor.audio.mic_tuning 0` turns the tuning
+off, to compare, from the next recording.
 
 ### Speaker tuning
 
