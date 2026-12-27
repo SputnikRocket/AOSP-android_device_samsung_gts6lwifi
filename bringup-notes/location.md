@@ -43,7 +43,9 @@ As stock does it:
   fix, which the framework downloads from Qualcomm's servers. The addresses
   are in [`gnss/gps_debug.conf`](../gnss/gps_debug.conf): without them, there
   is no download, and a first fix takes longer. The modem's file system is
-  read only here, so it may need the file again after each boot.
+  read only here, so it may need the file again after each boot. The servers'
+  files differ, and the modem refuses some with "invalid parameter" after the
+  last part: the HAL then has the framework try the next server, twice at most.
 * Raw measurements can be asked for with full tracking, for which the receiver
   stays on between them.
 * Satellites, or whole systems, can be blocklisted, and the engine then does
@@ -73,7 +75,14 @@ Not there, and why:
 To check:
 
 * `adb logcat -s gnss-gts6lwifi` has "Location service at 0:<port>" once the
-  modem is up, and a line for each request the modem refuses.
+  modem is up, and a line for each request the modem refuses. A start of
+  Android fills the log and pushes these lines out: `adb shell stop
+  vendor.gnss-gts6lwifi` and `start` bring them back.
+* Whether the modem takes the blocklist (0x00b6) and full tracking (field 0x1a
+  of 0x0022). Its own list of what it supports has neither, and ends at
+  0x00aa. That list isn't exact, as it has 0x0035, which the modem refuses. A
+  "Request 0x00b6: QMI error" line after such a restart would settle it: then
+  the HAL shouldn't declare the blocklist.
 * `adb shell dumpsys location` has the HAL's capabilities, and what the engine
   last reported; the first fix needs the open sky, and may take minutes
   without the orbits.
@@ -128,3 +137,6 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-26 `de49b8f` **gnss: Stop the engine before what it reports to**
   The HAL's parts went in the wrong order if it was ever destroyed, which only
   tests do.
+
+- 2026-12-27 `1349f60` **gnss: Try the next server's orbit data if the modem refuses one's**
+  The modem refuses some of the files, which left the engine without orbits.

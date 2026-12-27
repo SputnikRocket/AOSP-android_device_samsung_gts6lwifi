@@ -57,6 +57,7 @@ class LocEngine {
         // The engine would start faster with these
         virtual void OnTimeRequest() = 0;
         virtual void OnPositionRequest() = 0;
+        // Also when the modem refused the file that it was given
         virtual void OnOrbitsRequest() = 0;
         // How many positions a batch can hold: 0 if there's no batching
         virtual void OnBatchSize(uint32_t positions) = 0;
@@ -155,6 +156,8 @@ class LocEngine {
     std::unique_ptr<OrbitTransfer> orbits_;
     // Sent after the one that's underway
     std::vector<uint8_t> next_orbits_;
+    // How often another file was asked for since the modem last did
+    int orbit_retries_ = 0;
 
     LocBatching batching_;
     LocGeofences geofences_;
