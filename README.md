@@ -293,9 +293,10 @@ with the files from the new run.
 * **`on boot`** sets stock's swappiness, 130: unused apps' memory goes to
   zram sooner, rather than what would have to be read back from storage.
 * **Once boot completes**, the cpusets narrow (the Kryo 485's cores 0-3 are
-  small, 4-6 big, 7 the prime core): background tasks on two small cores; the
-  system's background tasks, and those Android throttles with the screen off,
-  on the small cores, as on stock; foreground apps off the prime core.
+  small, 4-6 big, 7 the prime core): background tasks, the system's too, and
+  those Android throttles with the screen off, on the small cores, as on
+  stock; foreground apps off the prime core. The small cores run at 672 MHz
+  or more, also stock's.
   Android's memory management daemon turns zram on (half the RAM, lz4, and
   zstd for what stays unused: `mmd.zram.*` in `device.mk`), and the kernel's
   console prints critical messages only: it is behind Android's display from
