@@ -40,13 +40,15 @@ void main() {
 }
 )";
 
+// The weights of red, green and blue in Y, Cb and Cr
 constexpr char kLumaShader[] = R"(#version 300 es
 precision highp float;
 uniform highp sampler2D picture;
+uniform mat3 weights;
 out float luma;
 void main() {
     vec3 rgb = texelFetch(picture, ivec2(gl_FragCoord.xy), 0).rgb;
-    luma = dot(rgb, vec3(66.0, 129.0, 25.0) / 256.0) + 16.0 / 255.0;
+    luma = dot(rgb, weights[0]) + 16.0 / 255.0;
 }
 )";
 
@@ -54,14 +56,35 @@ void main() {
 constexpr char kChromaShader[] = R"(#version 300 es
 precision highp float;
 uniform highp sampler2D picture;
+uniform mat3 weights;
 out vec2 chroma;
 void main() {
     vec2 position = gl_FragCoord.xy * 2.0 / vec2(textureSize(picture, 0));
     vec3 rgb = textureLod(picture, position, 0.0).rgb;
-    chroma = vec2(dot(rgb, vec3(-38.0, -74.0, 112.0) / 256.0),
-                  dot(rgb, vec3(112.0, -94.0, -18.0) / 256.0)) + 128.0 / 255.0;
+    chroma = vec2(dot(rgb, weights[1]), dot(rgb, weights[2])) + 128.0 / 255.0;
 }
 )";
+
+// As libyuv's ABGRToI420(), which v4l2_codec2 converts with on the CPU
+constexpr GLfloat kBt601[] = {
+        66 / 256.0f,  129 / 256.0f, 25 / 256.0f,   // Y
+        -38 / 256.0f, -74 / 256.0f, 112 / 256.0f,  // Cb
+        112 / 256.0f, -94 / 256.0f, -18 / 256.0f,  // Cr
+};
+
+constexpr GLfloat kBt709[] = {
+        0.18259f,  0.61423f,  0.06201f,   // Y
+        -0.10064f, -0.33857f, 0.43922f,   // Cb
+        0.43922f,  -0.39894f, -0.04027f,  // Cr
+};
+
+// Which of them Android takes for a video of this size that doesn't say
+// (ColorUtils::setDefaultCodecColorAspectsIfNeeded())
+const GLfloat* weightsFor(GLsizei width, GLsizei height) {
+    const bool standardDefinition =
+            (width <= 720 && height <= 576) || (width <= 576 && height <= 720);
+    return standardDefinition ? kBt601 : kBt709;
+}
 
 GLuint compileShader(GLenum type, const char* source) {
     const GLuint shader = glCreateShader(type);
@@ -148,6 +171,9 @@ bool GpuConverter::initialize() {
     mPrograms[0] = linkProgram(kLumaShader);
     mPrograms[1] = linkProgram(kChromaShader);
     if (mPrograms[0] == 0 || mPrograms[1] == 0) return false;
+    for (int plane = 0; plane < 2; plane++) {
+        mWeights[plane] = glGetUniformLocation(mPrograms[plane], "weights");
+    }
 
     // The planes take the values as they are. The samplers are texture unit 0.
     glDisable(GL_DITHER);
@@ -281,6 +307,7 @@ bool GpuConverter::convert(const RgbPicture& rgb, const Nv12Picture& nv12) {
         return false;
     }
 
+    const GLfloat* const weights = weightsFor(rgb.mWidth, rgb.mHeight);
     glBindTexture(GL_TEXTURE_2D, rgb.mTexture);
     for (int plane = 0; plane < 2; plane++) {
         glBindFramebuffer(GL_FRAMEBUFFER, nv12.mFramebuffers[plane]);
@@ -289,6 +316,7 @@ bool GpuConverter::convert(const RgbPicture& rgb, const Nv12Picture& nv12) {
         glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &attachment);
         glViewport(0, 0, nv12.mWidth >> plane, nv12.mHeight >> plane);
         glUseProgram(mPrograms[plane]);
+        glUniformMatrix3fv(mWeights[plane], 1, GL_FALSE, weights);
         glDrawArrays(GL_TRIANGLES, 0, 3);
     }
 

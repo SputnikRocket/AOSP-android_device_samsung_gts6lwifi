@@ -82,10 +82,11 @@ PRODUCT_PACKAGES += \
     SystemUIOverlayGts6lwifi \
     TetheringOverlayGts6lwifi
 
-# Log which privileged apps ask for a permission that no list gives them. To
-# refuse them, as Cuttlefish does (enforce), Android doesn't start if one asks.
+# Android doesn't start if a privileged app asks for a permission that no list
+# gives it, as on Cuttlefish. A new privileged app needs its list (see
+# permissions/). To only log it, set this to log.
 PRODUCT_VENDOR_PROPERTIES += \
-    ro.control_privapp_permissions=log
+    ro.control_privapp_permissions=enforce
 
 # Wallpaper & style: colours, the lock screen's clock and shortcuts, icons
 PRODUCT_PACKAGES += \
@@ -140,10 +141,14 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/ueventd.gts6lwifi.rc:$(TARGET_COPY_OUT_VENDOR)/etc/ueventd.rc
 
 # Compressed swap (zram), half the size of the RAM, which Android's memory
-# management daemon sets up once the boot is complete
+# management daemon sets up once the boot is complete. While the tablet is idle,
+# it compresses again, with zstd, what lz4 hardly could and what has not been
+# used for hours: smaller, but slower to read back.
 PRODUCT_VENDOR_PROPERTIES += \
     mmd.zram.enabled=true \
-    mmd.zram.comp_algorithm=lz4
+    mmd.zram.comp_algorithm=lz4 \
+    mmd.zram.recompression.enabled=true \
+    mmd.zram.recompression.algorithm=zstd
 
 #
 # Graphics: Mesa freedreno (OpenGL ES 3.2) and turnip (Vulkan 1.3) on the MSM
@@ -231,13 +236,16 @@ PRODUCT_COPY_FILES += \
 # Device features: AOSP's for tablets, and more. Freeform windows are for the
 # desktop, on the tablet's display and an external one
 # (config_isDesktopModeSupported in the framework overlay): the window manager
-# only lets a display host a desktop when the device has this feature.
+# only lets a display host a desktop when the device has this feature. MIDI is
+# over USB, both ways, and Bluetooth LE: Android only starts its MIDI service
+# with this feature.
 #
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/tablet_core_hardware.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/tablet_core_hardware.xml \
     frameworks/native/data/etc/android.hardware.touchscreen.multitouch.jazzhand.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.touchscreen.multitouch.jazzhand.xml \
     frameworks/native/data/etc/android.hardware.usb.host.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.usb.host.xml \
-    frameworks/native/data/etc/android.software.freeform_window_management.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.freeform_window_management.xml
+    frameworks/native/data/etc/android.software.freeform_window_management.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.freeform_window_management.xml \
+    frameworks/native/data/etc/android.software.midi.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.midi.xml
 
 #
 # HALs. There is no TEE support (qseecom) in the mainline kernel, so

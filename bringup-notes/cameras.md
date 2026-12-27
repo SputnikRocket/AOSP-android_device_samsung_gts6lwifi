@@ -80,6 +80,11 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   With its features, SELinux policy, device nodes, and the profiles that
   videos are recorded with, up to 1080p.
 
+- 2026-12-27 `6bcac9a` **overlay: Offer the microphone and camera switches**
+  Android's privacy switches, which cut every app off from the microphones or
+  the cameras, are off unless the device says it supports them. The framework
+  does the work: no driver or HAL is involved.
+
 - 2026-12-27 `5ff7b05` **sepolicy: Let the camera HAL find the GPU**
   With SELinux enforcing, the HAL couldn't have listed /dev/dri, where Mesa
   looks for the GPU, and would have had no pictures. Found by checking what it

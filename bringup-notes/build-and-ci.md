@@ -186,3 +186,16 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-25 `1e26dac` **patches: One check for all of them, and what they are for**
   The build stops if any of the five patches is missing.
+
+- 2026-12-27 `db433a4` **README: Copy the keyboard cover's modules too**
+  The loop that copies the kernel's modules left out samsung-ef-dt860 and
+  matrix-keymap, which BoardConfig.mk lists: a build that followed it had no
+  keyboard cover.
+
+- 2026-12-27 `f0f81fd` **device: Enforce the privileged apps' permission lists**
+  Android 17 expects devices to enforce them, and a missing entry was only
+  logged here. The privileged apps are AOSP's, which Cuttlefish enforces the
+  lists for, and ThemePicker, whose list (permissions/) has each of the
+  privileged permissions in its manifest. The tablet's own settings app isn't
+  privileged. If one is missing after all, the tablet restarts at boot, and
+  the log names the app and the permission.

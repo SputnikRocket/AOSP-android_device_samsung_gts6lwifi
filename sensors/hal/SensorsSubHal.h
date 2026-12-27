@@ -27,6 +27,7 @@
 #include <vector>
 
 #include <V2_1/SubHal.h>
+#include <android-base/unique_fd.h>
 
 #include "Ssc.h"
 
@@ -74,9 +75,12 @@ struct Stream {
     bool is_calibration = false;
     std::unique_ptr<SscClient> client;
     bool active = false;
+    // One of its enabled sensors is a wake-up one
+    bool wakeup = false;
     float rate = 0;
     uint32_t batch_us = 0;
-    // The sensor core refused its request with a batch period: none since
+    // The sensor core refused its request with a batch period: none since,
+    // until the SLPI restarts
     bool no_batching = false;
     std::vector<PendingFlush> flushes;
     // Its requests the sensor core refused since its last event
@@ -164,8 +168,11 @@ class SensorsSubHal : public V2_1::implementation::ISensorsSubHal {
     void BuildSensors(const std::vector<SscSensorInfo>& found);
     Sensor* FindSensor(int32_t handle);
     void UpdateStreamLocked(Stream* stream);
+    bool PollStreamLocked(Stream* stream, int op);
     void HandleRefusalLocked(Stream* stream);
     void Rediscover();
+    void HandleServiceLocked();
+    void ReceiveLocked(Stream* stream, Events* out);
     void Loop();
     void Wake();
     void HandleEventLocked(Stream* stream, const SscEvent& event, Events* out);
@@ -184,6 +191,8 @@ class SensorsSubHal : public V2_1::implementation::ISensorsSubHal {
     SscServiceWatcher watcher_;
     SscService service_;
     bool service_up_ = false;
+    // The sensor core can hold events while the tablet sleeps
+    bool sleep_state_shared_ = false;
     // After the sensor core's service came back, or refused to stream: its
     // sensors, to look up again before streaming, until this time
     // (MonotonicMs)
@@ -194,7 +203,8 @@ class SensorsSubHal : public V2_1::implementation::ISensorsSubHal {
     std::vector<std::unique_ptr<DirectChannel>> channels_;
     int32_t next_channel_ = 1;
     SscSample sample_;  // each event's, on the loop's thread
-    int wake_fd_ = -1;
+    ::android::base::unique_fd wake_;
+    ::android::base::unique_fd epoll_;
     bool stopping_ = false;
     std::thread thread_;
 };
