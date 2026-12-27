@@ -7,6 +7,14 @@ flushes, direct channels, and lift to wake from Samsung's pickup gesture. A
 second sub-HAL has the two grip sensors, from the kernel's IIO driver, to be
 tested.
 
+Only wake-up sensors (significant motion, tilt, lift to wake, and the vendor
+gestures) wake the tablet. The others' events wait in the sensor core while it
+sleeps, which the kernel's `qcom_smp2p_sleepstate` driver tells the SLPI.
+**To be tested**: with a step counter app running and the tablet unplugged,
+steps don't wake it, and are all counted once it wakes; lift to wake still
+turns the screen on. "dumpsys sensorservice" says of each stream whether it
+wakes the tablet.
+
 See also: the kernel tree's bringup-notes/sensors.md, for the other tree's side, where it has one.
 
 ## Changelog
@@ -175,3 +183,48 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   is close, or not. When the cover closes, the sub-HAL has them calibrate
   themselves, as stock's driver does. To check them on the tablet: "dumpsys
   sensorservice" lists both.
+
+- 2026-12-27 `752985d` **sensors: Refuse to flush a sensor that isn't enabled**
+  The sensors HAL's interface asks for BAD_VALUE then, and VTS checks it
+  (FlushInactiveSensor). The grip sensors' sub-HAL does so already.
+
+- 2026-12-27 `71b97fe` **sensors: Batch again after the SLPI restarted**
+  A stream whose request was refused stops asking for a batch period, in
+  case that was the reason. After the SLPI restarts, the sensor core refuses
+  any request until it has its sensors, so a restart could end batching, and
+  the power it saves, until the next boot. Ask for it again once the service
+  is back.
+
+- 2026-12-27 `46d91eb` **sensors: Ask for permissions for vendor sensors that need them**
+  Android protects its step and heart rate sensors by the permissions of
+  their types. The sensor core has sensors that tell the same, or what the
+  user is doing, under types of its own, which any app could read. Name the
+  same permissions for them, which the framework then checks.
+
+- 2026-12-27 `c578880` **sensors: Stay awake until a wake-up sensor's event is handed on**
+  An event of a wake-up sensor woke the tablet, but nothing kept it awake
+  until the HAL had read the event and taken a wakelock: the tablet could
+  suspend again first, and the event, such as the lift that is to turn the
+  screen on, came with the next wakeup. Poll with epoll, whose EPOLLWAKEUP
+  closes that gap, for the streams of enabled wake-up sensors.
+
+  It also spares setting up the list of sockets again for every event. Take
+  the opportunity to split the loop into a function per source.
+
+- 2026-12-27 `cc5899b` **sensors: Let other sensors' events wait while the tablet sleeps**
+  Each request asked for delivery that wakes the tablet, for all sensors. An
+  app that counts steps in the background thus woke it with every step.
+  Android wants that of wake-up sensors only. Ask for the other delivery for
+  the rest: the sensor core holds their events until the tablet is awake.
+
+  It has to know when the tablet sleeps, which the kernel's
+  qcom_smp2p_sleepstate driver tells it. Keep to the old delivery with a
+  kernel that doesn't have it.
+
+- 2026-12-27 `8e67d95` **sepolicy: Label the sensor sleep state's wakeup source**
+  system_suspend reads the names of all wakeup sources. This one is of the
+  kernel's new qcom_smp2p_sleepstate device.
+
+- 2026-12-27 `db7d26f` **sepolicy: Quieten two harmless denials**
+  The grip sensors' sub-HAL reads the names of all IIO devices, among them the
+  PMICs' ADCs, which it may not and needn't.

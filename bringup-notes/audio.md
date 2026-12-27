@@ -398,3 +398,20 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-25 `302447e` **audio: Play on in silence if the display's port doesn't start**
   The stream is now prepared as it starts, so that a port that doesn't start
   is found out there.
+
+- 2026-12-27 `07bd875` **audio: Give the amplifiers stock's noise gates**
+  From stock's device tree: in silence, the amplifiers turn down to nothing.
+  To be tested: no hiss in a silent pause, and no pumping or lost starts of
+  sounds at a low volume.
+
+- 2026-12-27 `f5989f4` **audio: Log the speaker protection's start only once**
+  Its 40 reads on the amplifiers' I2C bus came before each sound.
+
+- 2026-12-27 `2d52c9b` **audio: Play a stream to its end when it drains**
+  The last 16 to 32 ms stayed in the tuning and the surround sound. Tried with
+  the HAL's stream on a PC, on a made-up sound card.
+
+- 2026-12-27 `6bcac9a` **overlay: Offer the microphone and camera switches**
+  Android's privacy switches, which cut every app off from the microphones or
+  the cameras, are off unless the device says it supports them. The framework
+  does the work: no driver or HAL is involved.

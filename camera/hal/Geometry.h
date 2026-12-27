@@ -1,0 +1,48 @@
+/*
+ * Copyright (C) 2026 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+#pragma once
+
+#include <cstdint>
+
+namespace gts6lwifi {
+
+struct Size {
+    int32_t width = 0;
+    int32_t height = 0;
+
+    bool operator==(const Size&) const = default;
+};
+
+struct Rect {
+    float left = 0;
+    float top = 0;
+    float width = 0;
+    float height = 0;
+};
+
+// The largest part of a rectangle with the size's aspect ratio, in its middle
+Rect cropToAspect(const Rect& rect, Size aspect);
+
+// The crop region that a request gets: a camera with CENTER_ONLY cropping
+// takes the region's size, limited by the zoom, but not its position
+Rect centerCropRegion(const Rect& requested, Size activeArray, float maxZoom);
+
+// Where a part of the active array is in a frame. The sensor modes show all of
+// the array's width, and the middle of its height.
+Rect activeArrayToFrame(const Rect& rect, Size activeArray, Size frame);
+
+}  // namespace gts6lwifi

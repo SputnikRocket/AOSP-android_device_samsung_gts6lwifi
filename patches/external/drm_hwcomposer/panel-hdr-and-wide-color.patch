@@ -1,0 +1,931 @@
+drm_hwcomposer: Show HDR and wide color on a panel without a color pipeline
+
+The composer only reports HDR and wide color modes for displays with an EDID,
+behind a KMS driver with a color pipeline. A tablet's panel may have neither
+and still show both: its driver switches the panel's own color modes through
+a sysfs attribute, and the GPU tonemaps HDR layers to what the panel takes.
+
+Take the panel's color modes, that attribute and the panel's luminance range
+from properties. Report them, and switch the panel along with the color mode
+that the client renders for. Report the panel's mode as one of the system's
+output type, not SDR, for which SurfaceFlinger hides the display's HDR types.
+
+Leave layers to the client that need what a display without a color pipeline
+doesn't have: tonemapping, another gamut, or a brightness below the display's,
+as SDR layers have next to HDR ones. They were scanned out as they are, or with
+the CRTC's CTM for their gamut, which without a degamma LUT is applied to
+encoded values.
+
+Display P3 has the transfer function of sRGB, not DCI-P3's gamma of 2.6, so
+that Night Light looks the same in both color modes.
+
+Test: drm_hwcomposer_unittests
+
+---
+diff --git a/Android.bp b/Android.bp
+index 75bc636..3295389 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -147,6 +147,7 @@ filegroup {
+         "utils/BacklightController.cpp",
+         "utils/ColorUtil.cpp",
+         "utils/LibdisplayEdidWrapper.cpp",
++        "utils/PanelColorController.cpp",
+         "utils/SysfsBacklightController.cpp",
+         "utils/fd.cpp",
+         "utils/properties.cpp",
+@@ -324,6 +325,8 @@ cc_test_host {
+         "compositor/FlatteningEventAtomReporter.cpp",
+         "compositor/FrameTimeHistory.cpp",
+         "compositor/FrameTimeHistoryTest.cpp",
++        "compositor/GenericCompositionPlanner.cpp",
++        "compositor/GenericCompositionPlannerTest.cpp",
+         "compositor/GenericLayerMapperCompositionPlanner.cpp",
+         "compositor/GenericLayerMapperCompositionPlannerTest.cpp",
+         "compositor/IntelMappingValidator.cpp",
+@@ -368,6 +371,8 @@ cc_test_host {
+         "utils/BacklightControllerTest.cpp",
+         "utils/ColorUtil.cpp",
+         "utils/ColorUtilTest.cpp",
++        "utils/PanelColorController.cpp",
++        "utils/PanelColorControllerTest.cpp",
+         "utils/SlruCacheTest.cpp",
+         "utils/SysfsBacklightController.cpp",
+         "utils/SysfsBacklightControllerTest.cpp",
+diff --git a/compositor/CompositorTestUtils.h b/compositor/CompositorTestUtils.h
+index 534fc37..741843d 100644
+--- a/compositor/CompositorTestUtils.h
++++ b/compositor/CompositorTestUtils.h
+@@ -62,6 +62,8 @@ class MockCompositorDisplay : public ICompositorDisplay {
+   MOCK_METHOD(const HwcLayer&, GetClientLayer, (), (const));
+   MOCK_METHOD((std::shared_ptr<const HalColorTransformMatrix>),
+               GetColorTransformMatrix, (), (const));
++  MOCK_METHOD(bool, LayerNeedsClientColorConversion, (const HwcLayer&),
++              (const));
+   MOCK_METHOD(bool, CursorPlaneNeedsColorPipeline, (const HwcLayer&), (const));
+ };
+ 
+diff --git a/compositor/GenericCompositionPlanner.cpp b/compositor/GenericCompositionPlanner.cpp
+index 9508236..805409b 100644
+--- a/compositor/GenericCompositionPlanner.cpp
++++ b/compositor/GenericCompositionPlanner.cpp
+@@ -172,6 +172,7 @@ bool GenericCompositionPlanner::IsClientLayer(const ICompositorDisplay* display,
+                                               const HwcLayer* layer) {
+   return !HardwareSupportsLayerType(layer->GetSfType()) ||
+          !layer->IsLayerUsableAsDevice() || display->CtmByGpu() ||
++         display->LayerNeedsClientColorConversion(*layer) ||
+          (layer->GetLayerData().pi.RequireScalingOrPhasing() &&
+           display->ForcedScalingWithGpu());
+ }
+diff --git a/compositor/GenericCompositionPlannerTest.cpp b/compositor/GenericCompositionPlannerTest.cpp
+new file mode 100644
+index 0000000..d40f9d2
+--- /dev/null
++++ b/compositor/GenericCompositionPlannerTest.cpp
+@@ -0,0 +1,117 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++// NOLINTBEGIN(readability-magic-numbers)
++
++#include <gmock/gmock.h>
++#include <gtest/gtest.h>
++
++#include <drm/drm_fourcc.h>
++#include <xf86drmMode.h>
++
++#include <memory>
++#include <vector>
++
++#include "compositor/CompositionPlanner.h"
++#include "compositor/CompositorTestUtils.h"
++#include "compositor/DisplayInfo.h"
++#include "compositor/GenericCompositionPlanner.h"
++#include "compositor/LayerData.h"
++#include "drm/CommitStatus.h"
++#include "drm/DrmDevice.h"
++#include "drm/DrmPlane.h"
++#include "drm/DrmTestUtils.h"
++#include "hwc/HwcLayer.h"
++
++namespace android::drm_hwcomposer {
++
++using ::testing::_;
++using ::testing::NiceMock;
++using ::testing::Ref;
++using ::testing::Return;
++
++class GenericCompositionPlannerTest : public ::testing::Test {
++ protected:
++  void SetUp() override {
++    ON_CALL(display_, GetNumAvailablePlanes()).WillByDefault(Return(4));
++    ON_CALL(display_, TestComposition(_))
++        .WillByDefault(Return(CommitStatus::Success()));
++  }
++
++  auto Validate(const std::vector<const HwcLayer*>& layers)
++      -> CompositionPlanner::CompositionTypeMap {
++    ON_CALL(display_, GetOrderLayersByZPos()).WillByDefault(Return(layers));
++    return planner_.ValidateDisplay(&display_).composition.composition_types;
++  }
++
++  NiceMock<MockCompositorDisplay> display_;
++  GenericCompositionPlanner planner_;
++  HwcLayer bottom_ = CompositorTestUtils::CreateLayer(&display_,
++                                                      IRect{.left = 0,
++                                                            .top = 0,
++                                                            .right = 1920,
++                                                            .bottom = 1080},
++                                                      /*z_order=*/0,
++                                                      CompositionType::kDevice);
++  HwcLayer top_ = CompositorTestUtils::CreateLayer(&display_,
++                                                   IRect{.left = 0,
++                                                         .top = 0,
++                                                         .right = 32,
++                                                         .bottom = 32},
++                                                   /*z_order=*/1,
++                                                   CompositionType::kCursor);
++};
++
++TEST_F(GenericCompositionPlannerTest, LayersAreDeviceComposited) {
++  EXPECT_EQ(Validate({&bottom_, &top_}),
++            (CompositionPlanner::
++                 CompositionTypeMap{{&bottom_, CompositionType::kDevice},
++                                    {&top_, CompositionType::kDevice}}));
++}
++
++TEST_F(GenericCompositionPlannerTest,
++       LayerNeedingColorConversionIsClientComposited) {
++  ON_CALL(display_, LayerNeedsClientColorConversion(Ref(bottom_)))
++      .WillByDefault(Return(true));
++
++  EXPECT_EQ(Validate({&bottom_}), (CompositionPlanner::CompositionTypeMap{
++                                      {&bottom_, CompositionType::kClient}}));
++  EXPECT_EQ(Validate({&bottom_, &top_}),
++            (CompositionPlanner::
++                 CompositionTypeMap{{&bottom_, CompositionType::kClient},
++                                    {&top_, CompositionType::kDevice}}));
++}
++
++TEST_F(GenericCompositionPlannerTest,
++       CursorNeedingColorConversionDoesNotUseCursorPlane) {
++  FakeDrmDevice device;
++  const auto
++      cursor_plane = std::make_shared<FakeDrmPlane>(device,
++                                                    DRM_PLANE_TYPE_CURSOR,
++                                                    /*is_valid=*/true);
++  ON_CALL(display_, GetCursorPlane())
++      .WillByDefault(Return(cursor_plane->BindPipeline(nullptr)));
++
++  EXPECT_EQ(Validate({&bottom_, &top_}).at(&top_), CompositionType::kCursor);
++
++  ON_CALL(display_, LayerNeedsClientColorConversion(Ref(top_)))
++      .WillByDefault(Return(true));
++  EXPECT_EQ(Validate({&bottom_, &top_}).at(&top_), CompositionType::kClient);
++}
++
++}  // namespace android::drm_hwcomposer
++
++// NOLINTEND(readability-magic-numbers)
+diff --git a/compositor/ICompositorDisplay.h b/compositor/ICompositorDisplay.h
+index 73a4767..e0b176a 100644
+--- a/compositor/ICompositorDisplay.h
++++ b/compositor/ICompositorDisplay.h
+@@ -69,6 +69,10 @@ class ICompositorDisplay {
+   virtual std::shared_ptr<const HalColorTransformMatrix>
+   GetColorTransformMatrix() const = 0;
+ 
++  // Returns whether |layer| needs a color pipeline that the display doesn't
++  // have, so that only the client can compose it correctly.
++  virtual bool LayerNeedsClientColorConversion(const HwcLayer &layer) const = 0;
++
+   virtual bool CursorPlaneNeedsColorPipeline(
+       const HwcLayer &cursor_layer) const = 0;
+ };
+diff --git a/hwc/HwcDisplay.cpp b/hwc/HwcDisplay.cpp
+index 66f7c76..53ddad2 100644
+--- a/hwc/HwcDisplay.cpp
++++ b/hwc/HwcDisplay.cpp
+@@ -799,6 +799,7 @@ void HwcDisplay::Deinit() {
+     flatcon_.reset();
+     hdcpcon_.reset();
+     backlight_controller_.reset();
++    panel_color_controller_.reset();
+     last_presented_composition_.Reset();
+   }
+ 
+@@ -974,6 +975,11 @@ bool HwcDisplay::Init() {
+           break;
+         }
+       }
++
++      panel_color_controller_ = PanelColorController::
++          Create(Properties::PanelColorModePath(),
++                 Properties::PanelColorModes(),
++                 Properties::PanelHdrLuminance());
+     }
+   }
+ 
+@@ -1004,6 +1010,8 @@ bool HwcDisplay::Init() {
+         .use_color_pipeline = Properties::UseColorPipeline(),
+         .persistent_hdr_enabled = Properties::PersistentHdrEnabled(),
+         .external_hdr_enabled = Properties::ExternalHdrEnabled(),
++        .panel_hdr_enabled = panel_color_controller_ &&
++                             panel_color_controller_->GetHdrLuminance(),
+         .capabilities = pipeline_->capabilities.get(),
+         .min_refresh_rate = Properties::MinRefreshRate(),
+         .max_refresh_rate = Properties::MaxRefreshRate(),
+@@ -1089,6 +1097,10 @@ auto HwcDisplay::GetColorModes() const -> std::vector<ColorMode> {
+     }
+   }
+ 
++  if (panel_color_controller_) {
++    return panel_color_controller_->GetColorModes();
++  }
++
+   if (!hwc_->GetResMan().UseColorPipeline()) {
+     return {ColorMode::kNative};
+   }
+@@ -1126,6 +1138,9 @@ auto HwcDisplay::GetRenderIntents(ColorMode /*color_mode*/) const
+ 
+ void HwcDisplay::SetColorMode(ColorMode mode, ui::RenderIntent render_intent) {
+   color_mode_ = mode;
++  if (!has_hdr_support_ && !forced_color_mode_) {
++    colorspace_ = ColorUtil::ToHwcColorspace(mode);
++  }
+ 
+   switch (render_intent) {
+     case ui::RenderIntent::COLORIMETRIC:
+@@ -1149,7 +1164,18 @@ void HwcDisplay::GetHdrCapabilities(std::vector<ui::Hdr> *types,
+                                     float *max_luminance,
+                                     float *max_average_luminance,
+                                     float *min_luminance) const {
+-  if (IsInHeadlessMode() || !has_hdr_support_) {
++  if (IsInHeadlessMode()) {
++    return;
++  }
++
++  if (!has_hdr_support_) {
++    if (panel_color_controller_ && panel_color_controller_->GetHdrLuminance()) {
++      const auto &luminance = *panel_color_controller_->GetHdrLuminance();
++      *types = {ui::Hdr::HDR10, ui::Hdr::HLG};
++      *max_luminance = luminance.max;
++      *max_average_luminance = luminance.max_average;
++      *min_luminance = luminance.min;
++    }
+     return;
+   }
+ 
+@@ -1584,6 +1610,12 @@ CommitStatus HwcDisplay::CommitStagedComposition(SharedFd &out_present_fence) {
+     return CommitStatus::InternalFailure();
+   }
+ 
++  // The panel's color mode isn't part of the KMS state. Switch it as close to
++  // the first frame rendered for it as possible.
++  if (panel_color_controller_) {
++    panel_color_controller_->SetColorMode(color_mode_);
++  }
++
+   const auto status_or_result = ExecuteAtomicCommit(*a_args);
+   const auto &result = status_or_result.GetValue();
+   if (!result.has_value()) {
+@@ -2036,6 +2068,11 @@ void HwcDisplay::LogConfigResult(const AtomicCommitArgs &args, bool is_success,
+   config_result_reporter_->PushAtom(atom);
+ }
+ 
++bool HwcDisplay::LayerNeedsClientColorConversion(const HwcLayer &layer) const {
++  return !UseColorPipeline() &&
++         ColorUtil::NeedsColorPipeline(layer.GetLayerData(), colorspace_);
++}
++
+ bool HwcDisplay::CursorPlaneNeedsColorPipeline(
+     const HwcLayer &cursor_layer) const {
+   if (!UseColorPipeline()) {
+diff --git a/hwc/HwcDisplay.h b/hwc/HwcDisplay.h
+index d18894a..0d727b3 100644
+--- a/hwc/HwcDisplay.h
++++ b/hwc/HwcDisplay.h
+@@ -38,6 +38,7 @@
+ #include "hwc/HwcLayer.h"
+ #include "utils/BacklightController.h"
+ #include "utils/EdidWrapper.h"
++#include "utils/PanelColorController.h"
+ #include "utils/fd.h"
+ 
+ namespace android::hardware::graphics::common::V1_1 {
+@@ -124,6 +125,8 @@ class HwcDisplay : public ICompositorDisplay {
+   void SetColorTransformMatrix(
+       const HalColorTransformMatrix &color_transform_matrix);
+ 
++  bool LayerNeedsClientColorConversion(const HwcLayer &layer) const override;
++
+   bool CursorPlaneNeedsColorPipeline(
+       const HwcLayer &cursor_layer) const override;
+ 
+@@ -488,6 +491,7 @@ class HwcDisplay : public ICompositorDisplay {
+   std::unique_ptr<DisplayConfigurationResultReporter> config_result_reporter_;
+ 
+   std::unique_ptr<BacklightController> backlight_controller_;
++  std::unique_ptr<PanelColorController> panel_color_controller_;
+ 
+   PresentedCompositionCache last_presented_composition_;
+ };
+diff --git a/hwc/HwcDisplayConfigs.cpp b/hwc/HwcDisplayConfigs.cpp
+index fb4df22..5ccff5f 100644
+--- a/hwc/HwcDisplayConfigs.cpp
++++ b/hwc/HwcDisplayConfigs.cpp
+@@ -120,13 +120,14 @@ HwcDisplayConfigsGenerator::GenerateDisplayConfigs(
+                                                      : params.persistent_hdr_enabled);
+ 
+   // Order determines preferred output type
+-  const std::vector<OutputType>
+-      hwc_supported_output_types = enable_hdr
+-                                       ? std::vector<
+-                                             OutputType>{OutputType::kSystem,
+-                                                         OutputType::kSdr}
+-                                       : std::vector<OutputType>{
+-                                             OutputType::kSdr};
++  std::vector<OutputType> hwc_supported_output_types{OutputType::kSdr};
++  if (enable_hdr) {
++    hwc_supported_output_types = {OutputType::kSystem, OutputType::kSdr};
++  } else if (params.panel_hdr_enabled && connector.IsInternal()) {
++    // The client takes a config with an SDR output for one that can't show HDR
++    // content.
++    hwc_supported_output_types = {OutputType::kSystem};
++  }
+ 
+   uint32_t next_group_id = 1;
+ 
+diff --git a/hwc/HwcDisplayConfigs.h b/hwc/HwcDisplayConfigs.h
+index 1c78428..955781e 100644
+--- a/hwc/HwcDisplayConfigs.h
++++ b/hwc/HwcDisplayConfigs.h
+@@ -63,6 +63,8 @@ struct HwcConfigParameters {
+   bool use_color_pipeline = false;
+   bool persistent_hdr_enabled = false;
+   bool external_hdr_enabled = false;
++  // The internal panel shows HDR content, which the client tonemaps for it.
++  bool panel_hdr_enabled = false;
+   const BackendDisplayCapabilities *capabilities = nullptr;
+   std::optional<float> min_refresh_rate = std::nullopt;
+   std::optional<float> max_refresh_rate = std::nullopt;
+diff --git a/hwc/HwcDisplayConfigsGeneratorTest.cpp b/hwc/HwcDisplayConfigsGeneratorTest.cpp
+index 91018cf..ae0150a 100644
+--- a/hwc/HwcDisplayConfigsGeneratorTest.cpp
++++ b/hwc/HwcDisplayConfigsGeneratorTest.cpp
+@@ -300,6 +300,29 @@ TEST_F(HwcDisplayConfigsGeneratorTest,
+             OutputType::kSystem);
+ }
+ 
++TEST_F(HwcDisplayConfigsGeneratorTest,
++       GetDisplayConfigsPanelHdrEnabledAppliesToInternalOnly) {
++  const std::vector<DrmMode> modes = {
++      CreateModeFloat(1920, 1080, 60.0F, 0, DRM_MODE_TYPE_PREFERRED, "1080p60"),
++  };
++  const HwcConfigParameters params = {.panel_hdr_enabled = true};
++
++  for (const bool is_external : {false, true}) {
++    auto connector = std::make_unique<FakeDrmConnector>(&fake_device, 1,
++                                                        is_external, 500, 300);
++    connector->SetModes(modes);
++
++    const auto configs_opt = generator.GenerateDisplayConfigs(*connector,
++                                                              params);
++    ASSERT_TRUE(configs_opt.has_value());
++    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
++    const auto& configs = *configs_opt;
++    EXPECT_EQ(configs.hwc_configs.size(), 1);
++    EXPECT_EQ(configs.hwc_configs.begin()->second.output_type,
++              is_external ? OutputType::kSdr : OutputType::kSystem);
++  }
++}
++
+ TEST_F(HwcDisplayConfigsGeneratorTest,
+        GetDisplayConfigsHdrEnabledRegistersDoubleConfigs) {
+   auto connector = std::make_unique<FakeDrmConnector>(&fake_device, 1,
+diff --git a/meson.build b/meson.build
+index baa1c27..a432fa1 100644
+--- a/meson.build
++++ b/meson.build
+@@ -45,6 +45,7 @@ src_common = files(
+     'utils/ColorUtil.cpp',
+     'utils/fd.cpp',
+     'utils/LibdisplayEdidWrapper.cpp',
++    'utils/PanelColorController.cpp',
+     'utils/SysfsBacklightController.cpp',
+     'utils/properties.cpp',
+     'early_animation/EarlyBootAnimation.cpp',
+diff --git a/utils/ColorUtil.cpp b/utils/ColorUtil.cpp
+index 6952ea5..dd0013e 100644
+--- a/utils/ColorUtil.cpp
++++ b/utils/ColorUtil.cpp
+@@ -255,6 +255,13 @@ bool ColorUtil::NeedsTonemapping(TransferFunction tf) {
+   }
+ }
+ 
++bool ColorUtil::NeedsColorPipeline(const LayerData &layer,
++                                   HwcColorspace display_colorspace) {
++  return !HasSameGamut(layer.colorspace, display_colorspace) ||
++         NeedsTonemapping(layer.transfer_func) ||
++         layer.brightness.value_or(kMaxBrightness) < kMaxBrightness;
++}
++
+ double ColorUtil::EvaluateHlgOetf(double l) {
+   const double gamma_threshold = 1.0;
+   l *= kHlgScale;
+@@ -414,11 +421,12 @@ const ColorGamut::transfer_function &ColorUtil::GetEotf(ColorMode mode) {
+     case ColorMode::kBt601_625Unadjusted:
+     case ColorMode::kBt601_525:
+     case ColorMode::kBt601_525Unadjusted:
++    // Display P3 has the primaries of DCI-P3, but the transfer of sRGB.
++    case ColorMode::kDisplayP3:
+       return kSrgbGamut.getEOTF();
+     case ColorMode::kBt709:
+       return kBt709Gamut.getEOTF();
+     case ColorMode::kDciP3:
+-    case ColorMode::kDisplayP3:
+       return kDciP3Gamut.getEOTF();
+     case ColorMode::kBt2020:
+     case ColorMode::kDisplayBt2020:
+diff --git a/utils/ColorUtil.h b/utils/ColorUtil.h
+index a2d70bf..c67f708 100644
+--- a/utils/ColorUtil.h
++++ b/utils/ColorUtil.h
+@@ -270,6 +270,13 @@ class ColorUtil {
+ 
+   static bool NeedsTonemapping(TransferFunction tf);
+ 
++  // Returns whether |layer| can only be scanned out correctly through a color
++  // pipeline, given that the display shows |display_colorspace| in SDR: if its
++  // gamut has to be mapped, if it has to be tonemapped, or if it has to be
++  // dimmed relative to the display's brightness.
++  static bool NeedsColorPipeline(const LayerData &layer,
++                                 HwcColorspace display_colorspace);
++
+   static std::vector<drm_color_lut32> GetLogGammaLut(
+       TransferFunction tf,
+       std::optional<float> display_brightness = std::nullopt,
+diff --git a/utils/ColorUtilTest.cpp b/utils/ColorUtilTest.cpp
+index fd9894e..9580580 100644
+--- a/utils/ColorUtilTest.cpp
++++ b/utils/ColorUtilTest.cpp
+@@ -680,7 +680,7 @@ TEST(ColorUtilTest, GetEotfManyToOneMappings) {
+   EXPECT_FLOAT_EQ(ColorUtil::GetEotf(ColorMode::kDciP3)(0.5F),
+                   android::ColorSpace::DCIP3().getEOTF()(0.5F));
+   EXPECT_FLOAT_EQ(ColorUtil::GetEotf(ColorMode::kDisplayP3)(0.5F),
+-                  android::ColorSpace::DCIP3().getEOTF()(0.5F));
++                  android::ColorSpace::sRGB().getEOTF()(0.5F));
+ 
+   EXPECT_FLOAT_EQ(ColorUtil::GetEotf(ColorMode::kBt2020)(0.5F),
+                   android::ColorSpace::BT2020().getEOTF()(0.5F));
+@@ -705,8 +705,8 @@ TEST(ColorUtilTest, ToLinearCtmManyToOneMappings) {
+                                          ColorMode::kBt601_525Unadjusted)[0],
+                   ColorUtil::ToLinearCtm(kCtm, ColorMode::kSrgb)[0]);
+ 
+-  EXPECT_FLOAT_EQ(ColorUtil::ToLinearCtm(kCtm, ColorMode::kDciP3)[0],
+-                  ColorUtil::ToLinearCtm(kCtm, ColorMode::kDisplayP3)[0]);
++  EXPECT_FLOAT_EQ(ColorUtil::ToLinearCtm(kCtm, ColorMode::kDisplayP3)[0],
++                  ColorUtil::ToLinearCtm(kCtm, ColorMode::kSrgb)[0]);
+ 
+   EXPECT_FLOAT_EQ(ColorUtil::ToLinearCtm(kCtm, ColorMode::kBt2020)[0],
+                   ColorUtil::ToLinearCtm(kCtm, ColorMode::kDisplayBt2020)[0]);
+@@ -790,6 +790,28 @@ TEST(ColorUtilTest, NeedsTonemapping) {
+   EXPECT_FALSE(ColorUtil::NeedsTonemapping(TransferFunction::kUnknown));
+ }
+ 
++TEST(ColorUtilTest, NeedsColorPipeline) {
++  LayerData layer;
++  layer.colorspace = HwcColorspace::kDefault;
++  layer.transfer_func = TransferFunction::kSrgb;
++  EXPECT_FALSE(ColorUtil::NeedsColorPipeline(layer, HwcColorspace::kBt709));
++
++  layer.brightness = 1.0F;
++  EXPECT_FALSE(ColorUtil::NeedsColorPipeline(layer, HwcColorspace::kBt709));
++  layer.brightness = 0.5F;
++  EXPECT_TRUE(ColorUtil::NeedsColorPipeline(layer, HwcColorspace::kBt709));
++  layer.brightness.reset();
++
++  EXPECT_TRUE(ColorUtil::NeedsColorPipeline(layer, HwcColorspace::kDciP3));
++  layer.colorspace = HwcColorspace::kDciP3;
++  EXPECT_FALSE(ColorUtil::NeedsColorPipeline(layer, HwcColorspace::kDciP3));
++
++  layer.transfer_func = TransferFunction::kPq;
++  EXPECT_TRUE(ColorUtil::NeedsColorPipeline(layer, HwcColorspace::kDciP3));
++  layer.transfer_func = TransferFunction::kHlg;
++  EXPECT_TRUE(ColorUtil::NeedsColorPipeline(layer, HwcColorspace::kDciP3));
++}
++
+ TEST(ColorUtilTest, GetLogGammaLutSizeAndRange) {
+   const auto lut = ColorUtil::GetLogGammaLut(TransferFunction::kSrgb);
+   ASSERT_EQ(lut.size(), 513U);
+diff --git a/utils/PanelColorController.cpp b/utils/PanelColorController.cpp
+new file mode 100644
+index 0000000..4c4455e
+--- /dev/null
++++ b/utils/PanelColorController.cpp
+@@ -0,0 +1,128 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#include "utils/PanelColorController.h"
++
++#include <android-base/file.h>
++#include <android-base/parsedouble.h>
++#include <android-base/strings.h>
++
++#include <cerrno>
++#include <cstddef>
++#include <cstring>
++#include <map>
++#include <memory>
++#include <optional>
++#include <string>
++#include <utility>
++#include <vector>
++
++#include "compositor/DisplayInfo.h"
++#include "utils/log.h"
++
++namespace android::drm_hwcomposer {
++
++namespace {
++
++auto ParseColorMode(const std::string &name) -> std::optional<ColorMode> {
++  if (name == "native") {
++    return ColorMode::kNative;
++  }
++  if (name == "srgb") {
++    return ColorMode::kSrgb;
++  }
++  if (name == "display_p3") {
++    return ColorMode::kDisplayP3;
++  }
++  return std::nullopt;
++}
++
++auto ParseHdrLuminance(const std::string &values)
++    -> std::optional<HdrLuminance> {
++  constexpr size_t kNumValues = 3;
++  const auto fields = ::android::base::Split(values, ",");
++  HdrLuminance luminance{};
++  if (fields.size() != kNumValues ||
++      !::android::base::ParseFloat(fields[0], &luminance.max, 0.F) ||
++      !::android::base::ParseFloat(fields[1], &luminance.max_average, 0.F) ||
++      !::android::base::ParseFloat(fields[2], &luminance.min, 0.F)) {
++    return std::nullopt;
++  }
++  return luminance;
++}
++
++}  // namespace
++
++auto PanelColorController::Create(
++    const std::string &path, const std::string &modes,
++    const std::string &hdr_luminance) -> std::unique_ptr<PanelColorController> {
++  if (path.empty() || modes.empty()) {
++    return nullptr;
++  }
++
++  std::map<ColorMode, std::string> mode_names;
++  for (const auto &entry : ::android::base::Split(modes, ",")) {
++    const auto fields = ::android::base::Split(entry, ":");
++    const auto mode = ParseColorMode(fields[0]);
++    if (fields.size() != 2 || !mode || fields[1].empty()) {
++      ALOGE("Invalid panel color mode: %s", entry.c_str());
++      return nullptr;
++    }
++    mode_names[*mode] = fields[1];
++  }
++
++  std::optional<HdrLuminance> luminance;
++  if (!hdr_luminance.empty()) {
++    luminance = ParseHdrLuminance(hdr_luminance);
++    ALOGE_IF(!luminance, "Invalid panel HDR luminance: %s",
++             hdr_luminance.c_str());
++  }
++
++  return std::unique_ptr<PanelColorController>(
++      new PanelColorController(path, std::move(mode_names), luminance));
++}
++
++auto PanelColorController::GetColorModes() const -> std::vector<ColorMode> {
++  std::vector<ColorMode> modes;
++  modes.reserve(mode_names_.size());
++  for (const auto &[mode, _] : mode_names_) {
++    modes.emplace_back(mode);
++  }
++  return modes;
++}
++
++auto PanelColorController::SetColorMode(ColorMode mode) -> bool {
++  const auto it = mode_names_.find(mode);
++  if (it == mode_names_.end()) {
++    return false;
++  }
++
++  const std::string &name = it->second;
++  if (name == current_name_) {
++    return true;
++  }
++
++  // Don't retry on every frame if this fails.
++  current_name_ = name;
++  if (!::android::base::WriteStringToFile(name, path_)) {
++    ALOGE("Failed to write %s to %s: %s", name.c_str(), path_.c_str(),
++          strerror(errno));  // NOLINT(concurrency-mt-unsafe)
++    return false;
++  }
++  return true;
++}
++
++}  // namespace android::drm_hwcomposer
+diff --git a/utils/PanelColorController.h b/utils/PanelColorController.h
+new file mode 100644
+index 0000000..dead50e
+--- /dev/null
++++ b/utils/PanelColorController.h
+@@ -0,0 +1,83 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#pragma once
++
++#include <map>
++#include <memory>
++#include <optional>
++#include <string>
++#include <utility>
++#include <vector>
++
++#include "compositor/DisplayInfo.h"
++
++namespace android::drm_hwcomposer {
++
++// The luminance range of a panel, in cd/m2.
++struct HdrLuminance {
++  float max;
++  float max_average;
++  float min;
++};
++
++// The colors of an internal panel whose gamut is mapped by the panel itself.
++//
++// Such a panel is driven with SDR signals and has no EDID to describe it. Its
++// driver exposes the panel's color modes as a sysfs attribute, which takes the
++// name of a mode. HDR layers have to be tonemapped before they are scanned out.
++class PanelColorController {
++ public:
++  // Creates a controller for the sysfs attribute at |path|.
++  //
++  // |modes| lists the supported color modes along with the driver's name for
++  // each, e.g. "native:vivid,srgb:natural,display_p3:vivid".
++  // |hdr_luminance| holds the panel's maximum, maximum average and minimum
++  // luminance, e.g. "600,200,0.05", or is empty if the panel is not meant to
++  // show HDR content.
++  //
++  // Returns nullptr if |path| or |modes| is empty, or if |modes| is invalid.
++  static auto Create(const std::string &path, const std::string &modes,
++                     const std::string &hdr_luminance)
++      -> std::unique_ptr<PanelColorController>;
++
++  auto GetColorModes() const -> std::vector<ColorMode>;
++
++  auto GetHdrLuminance() const -> const std::optional<HdrLuminance> & {
++    return hdr_luminance_;
++  }
++
++  // Switches the panel to |mode|, unless that is its current mode. Returns
++  // false if the panel does not support |mode| or could not be switched.
++  auto SetColorMode(ColorMode mode) -> bool;
++
++ private:
++  PanelColorController(std::string path,
++                       std::map<ColorMode, std::string> mode_names,
++                       std::optional<HdrLuminance> hdr_luminance)
++      : path_(std::move(path)),
++        mode_names_(std::move(mode_names)),
++        hdr_luminance_(hdr_luminance) {
++  }
++
++  const std::string path_;
++  const std::map<ColorMode, std::string> mode_names_;
++  const std::optional<HdrLuminance> hdr_luminance_;
++  // The last name written to |path_|, whether or not the write succeeded.
++  std::string current_name_;
++};
++
++}  // namespace android::drm_hwcomposer
+diff --git a/utils/PanelColorControllerTest.cpp b/utils/PanelColorControllerTest.cpp
+new file mode 100644
+index 0000000..10dc13f
+--- /dev/null
++++ b/utils/PanelColorControllerTest.cpp
+@@ -0,0 +1,118 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#include "utils/PanelColorController.h"
++
++#include <android-base/file.h>
++#include <gmock/gmock.h>
++#include <gtest/gtest.h>
++
++#include <string>
++
++#include "compositor/DisplayInfo.h"
++
++namespace android::drm_hwcomposer {
++
++using ::testing::UnorderedElementsAre;
++
++namespace {
++
++constexpr char kModes[] = "native:vivid,srgb:natural,display_p3:vivid";
++
++auto ReadFile(const std::string &path) -> std::string {
++  std::string content;
++  EXPECT_TRUE(::android::base::ReadFileToString(path, &content));
++  return content;
++}
++
++}  // namespace
++
++TEST(PanelColorControllerTest, RequiresPathAndModes) {
++  EXPECT_EQ(PanelColorController::Create("", kModes, ""), nullptr);
++  EXPECT_EQ(PanelColorController::Create("/path", "", ""), nullptr);
++}
++
++TEST(PanelColorControllerTest, RejectsInvalidModes) {
++  EXPECT_EQ(PanelColorController::Create("/path", "srgb", ""), nullptr);
++  EXPECT_EQ(PanelColorController::Create("/path", "srgb:", ""), nullptr);
++  EXPECT_EQ(PanelColorController::Create("/path", "srgb:a:b", ""), nullptr);
++  EXPECT_EQ(PanelColorController::Create("/path", "srgb:a,", ""), nullptr);
++  EXPECT_EQ(PanelColorController::Create("/path", "unknown:a", ""), nullptr);
++}
++
++TEST(PanelColorControllerTest, ReportsColorModes) {
++  const auto panel = PanelColorController::Create("/path", kModes, "");
++  ASSERT_NE(panel, nullptr);
++  EXPECT_THAT(panel->GetColorModes(),
++              UnorderedElementsAre(ColorMode::kNative, ColorMode::kSrgb,
++                                   ColorMode::kDisplayP3));
++}
++
++TEST(PanelColorControllerTest, ReportsHdrLuminance) {
++  const auto panel = PanelColorController::Create("/path", kModes,
++                                                  "600,200.5,0.05");
++  ASSERT_NE(panel, nullptr);
++  const auto &luminance = panel->GetHdrLuminance();
++  ASSERT_TRUE(luminance.has_value());
++  EXPECT_FLOAT_EQ(luminance->max, 600.F);
++  EXPECT_FLOAT_EQ(luminance->max_average, 200.5F);
++  EXPECT_FLOAT_EQ(luminance->min, 0.05F);
++}
++
++TEST(PanelColorControllerTest, IgnoresInvalidHdrLuminance) {
++  for (const char *value : {"", "600", "600,200", "600,200,0.05,1", "600,,0",
++                            "600,-200,0", "a,b,c"}) {
++    const auto panel = PanelColorController::Create("/path", kModes, value);
++    ASSERT_NE(panel, nullptr);
++    EXPECT_FALSE(panel->GetHdrLuminance().has_value()) << value;
++  }
++}
++
++TEST(PanelColorControllerTest, SwitchesThePanel) {
++  const TemporaryFile file;
++  const auto panel = PanelColorController::Create(file.path, kModes, "");
++  ASSERT_NE(panel, nullptr);
++
++  EXPECT_TRUE(panel->SetColorMode(ColorMode::kSrgb));
++  EXPECT_EQ(ReadFile(file.path), "natural");
++  EXPECT_TRUE(panel->SetColorMode(ColorMode::kDisplayP3));
++  EXPECT_EQ(ReadFile(file.path), "vivid");
++}
++
++TEST(PanelColorControllerTest, DoesNotRepeatTheCurrentMode) {
++  const TemporaryFile file;
++  const auto panel = PanelColorController::Create(file.path, kModes, "");
++  ASSERT_NE(panel, nullptr);
++
++  EXPECT_TRUE(panel->SetColorMode(ColorMode::kDisplayP3));
++  ASSERT_TRUE(::android::base::WriteStringToFile("untouched", file.path));
++  EXPECT_TRUE(panel->SetColorMode(ColorMode::kDisplayP3));
++  // Another color mode, for which the panel has the same mode.
++  EXPECT_TRUE(panel->SetColorMode(ColorMode::kNative));
++  EXPECT_EQ(ReadFile(file.path), "untouched");
++}
++
++TEST(PanelColorControllerTest, FailsForUnsupportedModeOrMissingFile) {
++  const TemporaryDir dir;
++  const std::string path = std::string(dir.path) + "/missing/mode";
++  const auto panel = PanelColorController::Create(path, "srgb:natural", "");
++  ASSERT_NE(panel, nullptr);
++
++  EXPECT_FALSE(panel->SetColorMode(ColorMode::kDisplayP3));
++  EXPECT_FALSE(panel->SetColorMode(ColorMode::kSrgb));
++}
++
++}  // namespace android::drm_hwcomposer
+diff --git a/utils/properties.cpp b/utils/properties.cpp
+index b7615a5..abf1cfb 100644
+--- a/utils/properties.cpp
++++ b/utils/properties.cpp
+@@ -287,6 +287,24 @@ auto Properties::SkipPlaneDamageClips() -> bool {
+                             kDefault) != 0);
+ }
+ 
++auto Properties::PanelColorModePath() -> std::string {
++  char path[PROPERTY_VALUE_MAX] = {};
++  property_get("ro.vendor.hwc.drm.panel_color_mode_path", path, "");
++  return path;
++}
++
++auto Properties::PanelColorModes() -> std::string {
++  char modes[PROPERTY_VALUE_MAX] = {};
++  property_get("ro.vendor.hwc.drm.panel_color_modes", modes, "");
++  return modes;
++}
++
++auto Properties::PanelHdrLuminance() -> std::string {
++  char luminance[PROPERTY_VALUE_MAX] = {};
++  property_get("ro.vendor.hwc.drm.panel_hdr_luminance", luminance, "");
++  return luminance;
++}
++
+ auto Properties::MinDisplayBrightness() -> float {
+   char buf[PROPERTY_VALUE_MAX] = {};
+   const int prop_length = property_get("vendor.hwc.drm.min_display_brightness",
+diff --git a/utils/properties.h b/utils/properties.h
+index e3aab8e..91e6576 100644
+--- a/utils/properties.h
++++ b/utils/properties.h
+@@ -58,6 +58,17 @@ class Properties {
+   static auto FlatteningEnabled() -> bool;
+   static auto UseLogGammaLut() -> bool;
+ 
++  /**
++   * The internal panel's own color modes, see PanelColorController: the sysfs
++   * attribute that switches them, the supported ones, and the luminance range
++   * the panel shows HDR content with.
++   *
++   * Default: "", the panel has no color modes.
++   */
++  static auto PanelColorModePath() -> std::string;
++  static auto PanelColorModes() -> std::string;
++  static auto PanelHdrLuminance() -> std::string;
++
+   /**
+    * Minimum display brightness floor in the range [0.0, 1.0].
+    * Default: 0.0.

@@ -21,15 +21,15 @@ and the kernel tree has its own.
 | --- | --- | --- |
 | Storage (UFS, microSD) | Works. `/data` is encrypted by the UFS controller's inline crypto engine (ICE), as on stock; the microSD card, adoptable, is encrypted in software as it has none (AES-256-XTS and AES-256-CTS, v2 policies). `/data` needs the features Android formats it with (project quotas, extended attributes, case folding, compression): see [Installing](#installing) | [storage](bringup-notes/storage.md) |
 | USB (adb, MTP) and USB-C | Device and host (OTG, USB DACs), USB 3, fast charging (see Battery), DisplayPort out with the plug both ways, and the display's speakers, through AOSP's USB HAL over the kernel's Type-C port. USB headphones and DACs play through AOSP's USB audio module. USB tethering is over NCM, as the kernel has no RNDIS. A display on USB-C mirrors the tablet, or is a desktop of its own (Settings, Connected devices, External display). Role swaps need a USB PD partner: with a PC, "USB controlled by" can't switch, as on stock | [USB-C and DisplayPort](bringup-notes/usb-c-and-displayport.md) |
-| Display (AMSA05RB06) | Works, through drm_hwcomposer, which also sets the brightness. Up to 60 frames per second, or 30 when the tablet is critically hot (45 degrees at the skin). Apps open full screen, and can go into windows from the handle at their top or from Recents. Brightness is stock's: Samsung's 256 levels, stock's nits, default, thermal limits and automatic brightness curve, and the high brightness mode in bright light, up to 500 nits, or at full brightness with Settings, Display, Sunlight boost. Colour modes (Settings, Display, Colors): Natural and Boosted (sRGB) and Saturated (the panel's native gamut, stock's Vivid). Wide-gamut content shows in sRGB, and HDR video tone-mapped: drm_hwcomposer reports no other colour modes | [display](bringup-notes/display.md) |
+| Display (AMSA05RB06) | Works, through drm_hwcomposer, which also sets the brightness. Up to 60 frames per second, or 30 when the tablet is critically hot (45 degrees at the skin). Apps open full screen, and can go into windows from the handle at their top or from Recents. Brightness is stock's: Samsung's 256 levels, stock's nits, default, thermal limits and automatic brightness curve, and the high brightness mode in bright light, up to 500 nits, or at full brightness with Settings, Display, Sunlight boost. Colour modes (Settings, Display, Colors): Natural and Boosted (sRGB) and Saturated (the panel's native gamut, stock's Vivid). Wide-gamut content shows in Display P3, and HDR (HDR10 and HLG) tone-mapped to the panel's range, up to 500 nits and up to four times as bright as the interface; HDR10+ plays as HDR10. Not tested on the tablet yet | [display](bringup-notes/display.md) |
 | GPU (Adreno 640) | Works: upstream Mesa's main branch, built with the tree. The interface is drawn with Vulkan, so that the display controller can compose apps in portrait, too; the home screen there still takes the GPU, as its wallpaper has to be rotated | [GPU](bringup-notes/gpu.md) |
 | Touchscreen | Works, double tap to wake included, and stock's game mode (faster reports) while a game is in front. After most boots it sensed nothing until the screen had been off and on: the kernel now sends the panel's setting for it again once the panel is on, and it has worked after each boot since | [touchscreen](bringup-notes/touchscreen.md) |
 | Wi-Fi (WCN3998) | Station (Passpoint included), hotspot (2.4 and 5 GHz, WPA3) and Wi-Fi Direct, through wpa_supplicant and hostapd over nl80211, with AOSP's Wi-Fi HAL and this device's library for it, which also keeps the tablet connected while it sleeps (wake on WLAN: for its own traffic, a disconnection or a magic packet). See [Known issues](#known-issues) | [Wi-Fi](bringup-notes/wifi.md) |
 | Bluetooth (WCN3998) | Works, A2DP included: the default Bluetooth HAL over the kernel's HCI user channel | [Bluetooth](bringup-notes/bluetooth.md) |
 | Speakers (four CS35L41) | Stereo on all four, following the screen's rotation, with stock's speaker protection, calibration, volume steps and Sound Booster tuning, on a fast output for low-latency apps and a deep buffer one for media (see [Audio](#audio)). Sound with more channels (4.0 to 7.1.4) plays unmixed, each speaker its own part of it, with the same tuning. Compressed offload is for a display's speakers only: on the tablet's, it would skip their routing and tuning. A surround sound of the HAL's own, for media, on the four speakers with a channel each and for Bluetooth, turned on in Settings | [audio](bringup-notes/audio.md) |
 | Microphones (CS48L33) | Work: the main microphone for mono, both for stereo, with stock's routing, filter and gains | [audio](bringup-notes/audio.md) |
-| Video codecs (Venus) | The hardware decoders (H.264, HEVC, VP8, VP9) and encoders (H.264, VP8), through v4l2_codec2, with stock's limits, ahead of the software ones; the GPU converts screen recordings' RGB for the encoders ([`Encoder.h`](media/Encoder.h)), or the CPU if it can't. H.264, HEVC, VP8 and VP9 play, with seeking, HEVC at up to 2160p60, and screen recording works. The encoder's firmware lists no RGB input. At the full size, the GPU takes 3.3 ms for a picture, and a recording has 59 to 60 frames per second, with the codecs' service at 63 % of a core instead of 97 % with the CPU's conversion; in desktop mode, where the GPU composes the windows as well, 52 to 53 (`gts6lwifi_gpu_converter_test` checks the result, and says how long it takes). The first video after a restart may stay black in Gallery until it is opened again | [video codecs](bringup-notes/video-codecs.md) |
-| Cameras | Not yet: stock's ISP tuning is decoded for libcamera's software ISP; no camera HAL yet | [cameras](bringup-notes/cameras.md) |
+| Video codecs (Venus) | The hardware decoders (H.264, HEVC, VP8, VP9) and encoders (H.264, VP8), through v4l2_codec2, with stock's limits, ahead of the software ones; the GPU converts screen recordings' RGB for the encoders ([`Encoder.h`](media/Encoder.h)), or the CPU if it can't. H.264, HEVC, VP8 and VP9 play, with seeking, HEVC at up to 2160p60, and screen recording works. The encoder's firmware lists no RGB input. At the full size, the GPU takes 3.3 ms for a picture, and a recording has 59 to 60 frames per second, with the codecs' service at 63 % of a core instead of 97 % with the CPU's conversion; in desktop mode, where the GPU composes the windows as well, 52 to 53 (`gts6lwifi_gpu_converter_test` checks the result, and says how long it takes). To be tested: BT.709 colours for recordings above 720x576, and the decoder's clock by the video's frame rate (needs [`patches/`](patches)). The first video after a restart may stay black in Gallery until it is opened again | [video codecs](bringup-notes/video-codecs.md) |
+| Cameras | The three cameras, with autofocus on the rear one, over libcamera and its software ISP on the GPU, with stock's decoded tuning (see [the HAL](camera/hal/README.md)). Not tested on the tablet yet. Needs libcamera's checkout ([setup](camera/libcamera/README.md#setup)) | [cameras](bringup-notes/cameras.md) |
 | Sensors | Accelerometer, gyroscope, magnetometer, light, and the sensor core's virtual sensors, through this device's sensors sub-HAL and hexagonrpcd, with batching in the sensor core, direct channels for apps, and the lift gesture as Android's Lift to wake (off until turned on in Settings). The two grip sensors, as vendor sensors, through a sub-HAL of their own (to be tested) | [sensors](bringup-notes/sensors.md) |
 | Battery | Level, temperature, health (the measured capacity's share of the design's), charge left and charge cycles, through AOSP's health HAL with a cycle counter; stock's charge currents, temperature limits and ageing compensation (a lower full voltage as the cycles add up). Fast charging as stock: Samsung AFC and Quick Charge 2.0 at 9 V, and a USB Type-C or Power Delivery charger's current, up to 15 W, less when the tablet or the charger is hot. Settings, Battery, Protect battery charges to 85%, as stock's battery protection | [battery and charging](bringup-notes/battery-and-charging.md) |
 | Suspend, Doze | Works: the tablet suspends with the screen off, and wakes on the power key, a double tap, or the charger's checks. Doze holds apps' background work to maintenance windows, as on stock | [power and thermal](bringup-notes/power-and-thermal.md) |
@@ -39,7 +39,8 @@ and the kernel tree has its own.
 | Keys and cover | Work; the cover puts the tablet to sleep and wakes it. The keyboard cover (EF-DT860), with its touchpad, is written, to be tested | [keys and cover](bringup-notes/keys-and-cover.md) |
 | KeyMint, Gatekeeper | Software implementations (see [Security](#security)). The kernel's driver for Samsung's trusted applications (qseecom), and [the daemon that serves them](qsee-supplicant/README.md), are there to be tested; no HAL uses them yet | [secure world](bringup-notes/secure-world.md) |
 | S Pen (Wacom W9021) | To be tested: position, pressure, tilt, hovering and the side button, through the kernel's input driver, without a HAL. Not there: the pen's Bluetooth button and gestures | [S Pen](bringup-notes/s-pen.md) |
-| Fingerprint, GNSS | Not yet | |
+| Location (GNSS) | To be tested: positions, satellites, NMEA, raw measurements (with full tracking), geofences, batches and a satellite blocklist from the modem's GNSS engine, through this device's HAL, with predicted orbits from Qualcomm's servers for a faster first fix | [location](bringup-notes/location.md) |
+| Fingerprint | Not yet | |
 
 ## Partitions
 
@@ -295,15 +296,15 @@ with the files from the new run.
   which starts with `C0` and is the same at every boot.
 * **`on boot`** sets stock's swappiness, 130: unused apps' memory goes to
   zram sooner, rather than what would have to be read back from storage.
-* **Once boot completes**, the cpusets narrow (the Kryo 485's cores 0-3
-  are small, 4-6 big, 7 the prime core): background tasks on two small
-  cores; the system's background tasks, and those Android throttles with
-  the screen off, on the small cores, as on stock; foreground apps off the
-  prime core. Android's memory management daemon turns zram on (half the
-  RAM, lz4: `mmd.zram.*` in `device.mk`), and the kernel's console prints
-  critical messages only: it is behind Android's display from then on, and
-  drawing each message would only cost power. It shows again for a moment at
-  shutdown.
+* **Once boot completes**, the cpusets narrow (the Kryo 485's cores 0-3 are
+  small, 4-6 big, 7 the prime core): background tasks on two small cores; the
+  system's background tasks, and those Android throttles with the screen off,
+  on the small cores, as on stock; foreground apps off the prime core.
+  Android's memory management daemon turns zram on (half the RAM, lz4, and
+  zstd for what stays unused: `mmd.zram.*` in `device.mk`), and the kernel's
+  console prints critical messages only: it is behind Android's display from
+  then on, and drawing each message would only cost power. It shows again for
+  a moment at shutdown.
 * The kernel command line has `reboot=warm`: the bootloader acts on a
   restart reason (recovery, bootloader) only after a warm reset.
 * When init can't go on, it restarts into TWRP
@@ -429,10 +430,11 @@ Without the firmware, the amplifiers play unprotected, at their default
 gain, 17 dB lower, and the HAL's log says "no speaker protection".
 
 The HAL gives the amplifiers stock's other settings too, from its mixer
-paths: 0 dB of digital volume (`Digital PCM Volume` 817), a 0.5 ms ramp on
-volume changes (`PCM Soft Ramp`), and the brownout protection (`VPBR`
-controls), which turns their volume down while their supply is below
-2.687 V. The ADSP's routes from Android's streams to the speakers' TDM port
+paths and its device tree: 0 dB of digital volume (`Digital PCM Volume` 817),
+a 0.5 ms ramp on volume changes (`PCM Soft Ramp`), the noise gates (`HW Noise
+Gate` and `Aux Noise Gate` controls), which turn them down to nothing while
+they have nothing to play, and the brownout protection (`VPBR` controls),
+which turns their volume down while their supply is below 2.687 V. The ADSP's routes from Android's streams to the speakers' TDM port
 are the HAL's too (`SEC_TDM_RX_0 Audio Mixer MultiMedia1`, `MultiMedia4` for
 the deep buffer, and `MultiMedia6` for more channels), set before each stream.
 
@@ -566,6 +568,8 @@ persist.dbg.keep_debugfs_mounted 1`, then a restart, keeps it).
   `adb shell setenforce 1` enforces the policy until the next restart, which is
   the way to try it. `TARGET_SELINUX_PERMISSIVE=false` builds a `boot.img` that
   enforces it from the start.
+* **The kernel** runs 64-bit programs alone, and only loads modules signed by
+  its own build.
 * **Data** is encrypted: files with their own keys, and the file system's
   metadata, by the UFS controller. The keys are protected by software KeyMint
   and Gatekeeper, as no HAL uses Qualcomm's TEE yet: this is weaker than
@@ -590,12 +594,15 @@ system image can take the place of `system`:
   (display density, graphics, Wi-Fi interfaces, Bluetooth profiles) in
   `vendor/build.prop`.
 
-One part is on `system_ext`: the tablet's settings app
+Two parts are on `system_ext`. One is the tablet's settings app
 ([`settings`](settings)), for Settings' Sunlight boost, Surround sound,
 Protect battery and desktop mode switches, which sets system properties and
 calls the health HAL,
 in an SELinux domain of its own. Its pages are made of SettingsLib's parts, in
 Material 3 Expressive as Settings' own. Under a GSI it is absent, and all of them stay off.
+The other is a plugin for Android's display service
+([`display/plugin`](display/plugin)), which keeps the interface from getting
+darker under HDR with the sunlight boost on: not needed where that stays off.
 
 A GSI has not run on the tablet yet. It has to be Android 17 or newer: the
 vendor's SELinux policy is Android 17's (202604), and init stops on a system
@@ -734,12 +741,13 @@ depended on, and the AIDL HALs that replace them here.
   the wrong time (AOSP's own, not patched here).
 * **Untested on the tablet** so far: fast charging, the charge limit, the
   ageing compensation, heat throttling of the charging, wake on WLAN,
-  sensor batching and direct channels, Lift to wake, the grip sensors, the
-  display's speakers, music decoded by the ADSP for them, and USB
-  headphones. The fast audio output (touch sounds, notifications, games) was
-  silent: fixed, to be tested.
+  sensor batching and direct channels, Lift to wake, the grip sensors, HDR
+  and wide colour, the speakers of a display on USB-C, music decoded by the
+  ADSP for them, and USB headphones. The fast audio output (touch sounds,
+  notifications, games) was silent: fixed, to be tested.
 * **Bluetooth** can't wake the tablet from suspend.
-* No cameras, fingerprint sensor or GNSS yet, and the S Pen is to be tested.
+* No fingerprint sensor yet, and the S Pen, the cameras and location are to be
+  tested.
 
 ## Diagnostic builds
 

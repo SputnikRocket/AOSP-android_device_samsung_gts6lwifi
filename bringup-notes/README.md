@@ -14,19 +14,20 @@ instead, for the HALs that will use the [secure world](secure-world.md).
 | [Touchscreen](touchscreen.md) | 3 |
 | [S Pen](s-pen.md) | 0 |
 | [GPU](gpu.md) | 15 |
-| [Video codecs](video-codecs.md) | 22 |
-| [Cameras](cameras.md) | 7 |
+| [Video codecs](video-codecs.md) | 26 |
+| [Cameras](cameras.md) | 14 |
 | [Audio](audio.md) | 60 |
 | [USB-C and DisplayPort](usb-c-and-displayport.md) | 13 |
 | [Battery and charging](battery-and-charging.md) | 23 |
 | [Wi-Fi](wifi.md) | 20 |
 | [Bluetooth](bluetooth.md) | 13 |
 | [Remote processors](remote-processors.md) | 10 |
-| [Sensors](sensors.md) | 24 |
+| [Location](location.md) | 11 |
+| [Sensors](sensors.md) | 31 |
 | [Secure world](secure-world.md) | 3 |
 | [Vibrator](vibrator.md) | 12 |
 | [Keys and cover](keys-and-cover.md) | 8 |
-| [Storage](storage.md) | 20 |
+| [Storage](storage.md) | 22 |
 | [Power and thermal](power-and-thermal.md) | 27 |
 | [Boot and diagnostics](boot-and-diagnostics.md) | 23 |
 | [Build and CI](build-and-ci.md) | 26 |

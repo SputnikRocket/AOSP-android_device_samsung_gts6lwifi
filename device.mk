@@ -82,10 +82,11 @@ PRODUCT_PACKAGES += \
     SystemUIOverlayGts6lwifi \
     TetheringOverlayGts6lwifi
 
-# Log which privileged apps ask for a permission that no list gives them. To
-# refuse them, as Cuttlefish does (enforce), Android doesn't start if one asks.
+# Android doesn't start if a privileged app asks for a permission that no list
+# gives it, as on Cuttlefish. A new privileged app needs its list (see
+# permissions/). To only log it, set this to log.
 PRODUCT_VENDOR_PROPERTIES += \
-    ro.control_privapp_permissions=log
+    ro.control_privapp_permissions=enforce
 
 # Wallpaper & style: colours, the lock screen's clock and shortcuts, icons
 PRODUCT_PACKAGES += \
@@ -97,6 +98,13 @@ PRODUCT_PACKAGES += \
 # absent under a generic system image, where they stay off
 PRODUCT_PACKAGES += \
     Gts6lwifiSettings
+
+# Keeps the interface's brightness under HDR with the sunlight boost on: loaded
+# by the display service, from the path in the framework's overlay
+PRODUCT_PACKAGES += \
+    gts6lwifi-display-plugin
+PRODUCT_STANDALONE_SYSTEM_SERVER_JARS += \
+    system_ext:gts6lwifi-display-plugin
 
 PRODUCT_SOONG_NAMESPACES += \
     device/samsung/gts6lwifi \
@@ -133,10 +141,14 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/ueventd.gts6lwifi.rc:$(TARGET_COPY_OUT_VENDOR)/etc/ueventd.rc
 
 # Compressed swap (zram), half the size of the RAM, which Android's memory
-# management daemon sets up once the boot is complete
+# management daemon sets up once the boot is complete. While the tablet is idle,
+# it compresses again, with zstd, what lz4 hardly could and what has not been
+# used for hours: smaller, but slower to read back.
 PRODUCT_VENDOR_PROPERTIES += \
     mmd.zram.enabled=true \
-    mmd.zram.comp_algorithm=lz4
+    mmd.zram.comp_algorithm=lz4 \
+    mmd.zram.recompression.enabled=true \
+    mmd.zram.recompression.algorithm=zstd
 
 #
 # Graphics: Mesa freedreno (OpenGL ES 3.2) and turnip (Vulkan 1.3) on the MSM
@@ -192,6 +204,19 @@ PRODUCT_COPY_FILES += \
 PRODUCT_VENDOR_PROPERTIES += \
     vendor.hwc.drm.device=/dev/dri/card1
 
+# HDR (HDR10 and HLG) and wide colour. The panel takes neither as a signal:
+# SurfaceFlinger tone-maps HDR on the GPU, to Display P3, which is the panel's
+# native gamut to within a few percent, and the composer switches the panel
+# between that (the driver's auto) and the stock calibration's sRGB
+# (patches/external/drm_hwcomposer). The luminance is stock's, from its
+# panel's device tree: at most, at most on average, and black, in nits.
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.surface_flinger.has_HDR_display=true \
+    ro.surface_flinger.has_wide_color_display=true \
+    ro.vendor.hwc.drm.panel_color_mode_path=/sys/bus/mipi-dsi/devices/ae94000.dsi.0/screen_mode \
+    ro.vendor.hwc.drm.panel_color_modes=native:auto,srgb:srgb,display_p3:auto \
+    ro.vendor.hwc.drm.panel_hdr_luminance=564.3,200,0.6134
+
 # 2560x1600 on 10.5": 287 dpi
 PRODUCT_VENDOR_PROPERTIES += \
     ro.sf.lcd_density=320
@@ -211,13 +236,16 @@ PRODUCT_COPY_FILES += \
 # Device features: AOSP's for tablets, and more. Freeform windows are for the
 # desktop, on the tablet's display and an external one
 # (config_isDesktopModeSupported in the framework overlay): the window manager
-# only lets a display host a desktop when the device has this feature.
+# only lets a display host a desktop when the device has this feature. MIDI is
+# over USB, both ways, and Bluetooth LE: Android only starts its MIDI service
+# with this feature.
 #
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/tablet_core_hardware.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/tablet_core_hardware.xml \
     frameworks/native/data/etc/android.hardware.touchscreen.multitouch.jazzhand.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.touchscreen.multitouch.jazzhand.xml \
     frameworks/native/data/etc/android.hardware.usb.host.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.usb.host.xml \
-    frameworks/native/data/etc/android.software.freeform_window_management.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.freeform_window_management.xml
+    frameworks/native/data/etc/android.software.freeform_window_management.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.freeform_window_management.xml \
+    frameworks/native/data/etc/android.software.midi.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.midi.xml
 
 #
 # HALs. There is no TEE support (qseecom) in the mainline kernel, so
@@ -239,6 +267,15 @@ PRODUCT_PACKAGES += \
 # The vibrator, through its force feedback input device (vibrator/)
 PRODUCT_PACKAGES += \
     android.hardware.vibrator-service.gts6lwifi
+
+# Location: the modem's GNSS engine, through its QMI service (gnss/).
+# gps_debug.conf tells the framework where to download predicted orbits.
+PRODUCT_PACKAGES += \
+    android.hardware.gnss-service.gts6lwifi
+
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/gnss/gps_debug.conf:$(TARGET_COPY_OUT_VENDOR)/etc/gps_debug.conf \
+    frameworks/native/data/etc/android.hardware.location.gps.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.location.gps.xml
 
 # USB-C: AOSP's USB HAL, which follows the kernel's Type-C port (the
 # S2MM005's) and switches its roles. The kernel does the host mode itself.
@@ -330,12 +367,14 @@ PRODUCT_VENDOR_PROPERTIES += \
 
 # Cameras: upstream libcamera, with its software ISP for the camera
 # subsystem's raw frames and stock's ISP tuning (camera/), built once its
-# checkout is set up (camera/libcamera/README.md). No camera HAL yet: `cam`
-# (userdebug) captures from the shell. libcamera logs to logcat with
-# LIBCAMERA_LOG_FILE=syslog.
+# checkout is set up (camera/libcamera/README.md), and the camera HAL over it
+# (camera/hal). There is no flash. `cam` (userdebug) captures from the shell.
+# libcamera logs to logcat with LIBCAMERA_LOG_FILE=syslog.
 ifneq ($(wildcard external/libcamera-upstream/Android.bp),)
 PRODUCT_SOONG_NAMESPACES += external/libcamera-upstream
+$(call soong_config_set_bool,gts6lwifi,libcamera,true)
 PRODUCT_PACKAGES += \
+    android.hardware.camera.provider-service.gts6lwifi \
     libcamera \
     ipa_softisp \
     libcamera_softisp_uncalibrated.yaml \
@@ -343,6 +382,10 @@ PRODUCT_PACKAGES += \
     gts6lwifi_libcamera_tuning_s5k4ha \
     gts6lwifi_libcamera_tuning_s5k5e9
 PRODUCT_PACKAGES_DEBUG += cam
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/camera/media_profiles_V1_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_profiles_V1_0.xml \
+    frameworks/native/data/etc/android.hardware.camera.autofocus.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.autofocus.xml \
+    frameworks/native/data/etc/android.hardware.camera.front.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.front.xml
 endif
 
 #

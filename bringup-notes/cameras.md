@@ -1,7 +1,8 @@
 # Cameras
 
-Stock's ISP tuning, decoded for libcamera's software ISP (camera/). There is
-no camera HAL yet.
+A camera HAL of our own (camera/hal) over upstream libcamera, whose software
+ISP runs on the GPU with stock's ISP tuning, decoded (camera/). It passes
+Android's tests with simulated cameras, but has not run on the tablet yet.
 
 See also: the kernel tree's bringup-notes/cameras.md, for the other tree's side, where it has one.
 
@@ -47,3 +48,44 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-26 `a2ab3fc` **camera: Focus the rear camera**
   The S5K3M5's tuning file turns the autofocus on, from stock's starting
   position. The kernel tree has the lens' driver.
+
+- 2026-12-26 `1b5b12b` **camera: Let setup.sh patch libcamera**
+  What the cameras need from libcamera itself are patches in
+  patches/external/libcamera-upstream, which setup.sh applies.
+
+- 2026-12-26 `d119b8a` **camera: Process the images on the GPU**
+  The software ISP turned the raw frames into images on the CPU, which can't
+  keep up with 13 megapixels at 30 frames per second. Build its OpenGL ES
+  implementation, patched for Android's EGL, for this tablet's strides, which
+  the GPU can't import (without a copy of each frame), and to use all 10 bits
+  of the pixels. Checked against a reference with a software renderer.
+
+- 2026-12-26 `7b45d83` **camera: Expose longer in the dark, and without flicker**
+  Patches to libcamera: frames can take longer in the dark
+  (FrameDurationLimits), and the exposure can avoid the flicker of lamps on
+  50 and 60 Hz mains.
+
+- 2026-12-26 `b20b1d6` **camera: Keep the white balance when it is locked**
+  A patch to libcamera: turning its algorithm off put the colour gains back
+  to 1.
+
+- 2026-12-26 `a861867` **camera: Add a camera HAL over libcamera**
+  An AIDL provider (V4) for the three cameras (camera/hal). The GPU makes all
+  of a request's pictures of the software ISP's one frame, straight into
+  their buffers, with noise reduction and sharpening, and photos are
+  compressed on a thread of their own. Android's VTS passes on a PC, with
+  simulated cameras. Not tested on the tablet yet.
+
+- 2026-12-26 `4c71cf5` **camera: Build the camera HAL, and let it use the cameras**
+  With its features, SELinux policy, device nodes, and the profiles that
+  videos are recorded with, up to 1080p.
+
+- 2026-12-27 `6bcac9a` **overlay: Offer the microphone and camera switches**
+  Android's privacy switches, which cut every app off from the microphones or
+  the cameras, are off unless the device says it supports them. The framework
+  does the work: no driver or HAL is involved.
+
+- 2026-12-27 `5ff7b05` **sepolicy: Let the camera HAL find the GPU**
+  With SELinux enforcing, the HAL couldn't have listed /dev/dri, where Mesa
+  looks for the GPU, and would have had no pictures. Found by checking what it
+  opens against the compiled policy.

@@ -1,0 +1,4 @@
+# The GNSS HAL (gnss/) is a QMI client of the modem's location service, over
+# QRTR, and keeps the tablet awake while it handles a message (EPOLLWAKEUP)
+allow hal_gnss_default self:qipcrtr_socket create_socket_perms_no_ioctl;
+allow hal_gnss_default self:global_capability2_class_set block_suspend;

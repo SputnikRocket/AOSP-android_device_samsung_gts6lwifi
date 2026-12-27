@@ -173,3 +173,10 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   already. Mount it as sec_efs is: read-only, without replaying its journal,
   never written, and nofail, as nothing needs it to boot. It has a label of
   its own, so that the services that read sec_efs can't read it.
+
+- 2026-12-27 `db7d26f` **sepolicy: Quieten two harmless denials**
+  installd asks each mounted filesystem for its quotas, the efs partition too.
+
+- 2026-12-27 `4278231` **fstab: No setuid files or device nodes on an ext4 /data**
+  As f2fs, /data had nosuid and nodev already. persist is noexec now, like the
+  efs partitions.

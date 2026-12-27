@@ -3,6 +3,6 @@ set_prop(vendor_init, vendor_hwc_prop)
 # The swappiness and the console's log level (init.gts6lwifi.rc)
 allow vendor_init { proc_gts6lwifi_swappiness proc_gts6lwifi_printk }:file w_file_perms;
 
-# The panel's colour mode and sunlight boost (init.gts6lwifi.rc)
+# The panel's sunlight boost (init.gts6lwifi.rc)
 allow vendor_init sysfs_gts6lwifi_panel_control:file w_file_perms;
 get_prop(vendor_init, gts6lwifi_settings_prop)

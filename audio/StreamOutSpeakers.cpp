@@ -197,10 +197,23 @@ void StreamOutSpeakers::applyHwVolume() {
 }
 
 ::android::status_t StreamOutSpeakers::drain(StreamDescriptor::DrainMode) {
-    if (mPcm != nullptr) {
-        usleep(static_cast<useconds_t>(pcm_get_buffer_size(mPcm) * MICROS_PER_SECOND /
-                                       mSampleRate));
+    if (mPcm == nullptr) {
+        return ::android::OK;
     }
+    // Silence, to bring the last of the sound out of the processing, and to
+    // fill the period it ends in, as the ADSP only plays whole ones
+    const size_t period = mPcmConfig.periodFrames;
+    const size_t periods = (processingLatencyFrames() + period - 1) / period + 1;
+    reserve(period);
+    for (size_t i = 0; i < periods; i++) {
+        std::fill_n(mBedFrames.begin(), period * mBed.channels(), 0.0f);
+        if (const ::android::status_t status = play(period); status != ::android::OK) {
+            return status;
+        }
+    }
+    // The last of these periods can still be in the sound card's buffer
+    usleep(static_cast<useconds_t>((pcm_get_buffer_size(mPcm) - period) * MICROS_PER_SECOND /
+                                   mSampleRate));
     return ::android::OK;
 }
 
@@ -287,31 +300,17 @@ Routing StreamOutSpeakers::currentRouting() const {
     return routingFor(toRotation(mRotation->load(std::memory_order_relaxed)));
 }
 
-::android::status_t StreamOutSpeakers::transfer(void* buffer, size_t frameCount,
-                                                size_t* actualFrameCount, int32_t* latencyMs) {
-    if (mDiscard) {
-        usleep(static_cast<useconds_t>(frameCount * MICROS_PER_SECOND / mSampleRate));
-        *actualFrameCount = frameCount;
-        *latencyMs = StreamDescriptor::LATENCY_UNKNOWN;
-        return ::android::OK;
-    }
-    if (mPcm == nullptr) {
-        LOG(ERROR) << __func__ << ": the stream is not started";
-        return ::android::NO_INIT;
-    }
-
+void StreamOutSpeakers::reserve(size_t frameCount) {
     if (mBuffer.size() < frameCount * kSpeakerCount) {
         mBedFrames.resize(frameCount * mBed.channels());
         mCornerFrames.resize(frameCount * kCornerCount);
         mSpeakerFrames.resize(frameCount * kSpeakerCount);
         mBuffer.resize(frameCount * kSpeakerCount);
     }
-    applyHwVolume();
-    if (getContext().getFormat().pcm == PcmType::FLOAT_32_BIT) {
-        mBed.gather(static_cast<const float*>(buffer), mBedFrames.data(), frameCount);
-    } else {
-        mBed.gather(static_cast<const int16_t*>(buffer), mBedFrames.data(), frameCount);
-    }
+}
+
+// The bed's frames, to the sound card
+::android::status_t StreamOutSpeakers::play(size_t frameCount) {
     mBed.toCorners(mBedFrames.data(), mCornerFrames.data(), frameCount);
     applySurround(frameCount);
     mRouter.route(mCornerFrames.data(), mSpeakerFrames.data(), frameCount, currentRouting());
@@ -325,6 +324,32 @@ Routing StreamOutSpeakers::currentRouting() const {
     if (pcm_writei(mPcm, mBuffer.data(), static_cast<unsigned int>(frameCount)) < 0) {
         LOG(WARNING) << __func__ << ": write failed: " << pcm_get_error(mPcm);
         return ::android::INVALID_OPERATION;
+    }
+    return ::android::OK;
+}
+
+::android::status_t StreamOutSpeakers::transfer(void* buffer, size_t frameCount,
+                                                size_t* actualFrameCount, int32_t* latencyMs) {
+    if (mDiscard) {
+        usleep(static_cast<useconds_t>(frameCount * MICROS_PER_SECOND / mSampleRate));
+        *actualFrameCount = frameCount;
+        *latencyMs = StreamDescriptor::LATENCY_UNKNOWN;
+        return ::android::OK;
+    }
+    if (mPcm == nullptr) {
+        LOG(ERROR) << __func__ << ": the stream is not started";
+        return ::android::NO_INIT;
+    }
+
+    reserve(frameCount);
+    applyHwVolume();
+    if (getContext().getFormat().pcm == PcmType::FLOAT_32_BIT) {
+        mBed.gather(static_cast<const float*>(buffer), mBedFrames.data(), frameCount);
+    } else {
+        mBed.gather(static_cast<const int16_t*>(buffer), mBedFrames.data(), frameCount);
+    }
+    if (const ::android::status_t status = play(frameCount); status != ::android::OK) {
+        return status;
     }
     *actualFrameCount = frameCount;
     *latencyMs = static_cast<int32_t>((pcm_get_buffer_size(mPcm) + processingLatencyFrames()) *

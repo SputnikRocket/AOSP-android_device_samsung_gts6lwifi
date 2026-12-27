@@ -22,7 +22,7 @@ system                                             /system              ext4   r
 vendor                                             /vendor              erofs  ro                                                                                                     wait,logical,first_stage_mount
 /dev/block/by-name/cache                           /metadata            ext4   noatime,nosuid,nodev,discard,data=journal,commit=1                                                     wait,formattable,first_stage_mount,check
 /dev/block/by-name/userdata                        /data                f2fs   nodev,noatime,nosuid,discard,inlinecrypt,reserve_root=32768,resgid=1065,fsync_mode=nobarrier           latemount,wait,formattable,fileencryption=aes-256-xts:aes-256-cts:v2+inlinecrypt_optimized,keydirectory=/metadata/vold/metadata_encryption,quota,reservedsize=128M,check,fscompress
-/dev/block/by-name/userdata                        /data                ext4   discard,noatime,noauto_da_alloc,data=ordered,user_xattr,barrier=1,inlinecrypt                          latemount,wait,formattable,fileencryption=aes-256-xts:aes-256-cts:v2+inlinecrypt_optimized,keydirectory=/metadata/vold/metadata_encryption,quota,reservedsize=128M,check
+/dev/block/by-name/userdata                        /data                ext4   nosuid,nodev,discard,noatime,noauto_da_alloc,data=ordered,user_xattr,barrier=1,inlinecrypt             latemount,wait,formattable,fileencryption=aes-256-xts:aes-256-cts:v2+inlinecrypt_optimized,keydirectory=/metadata/vold/metadata_encryption,quota,reservedsize=128M,check
 # The bootloader message (BCB): init writes "boot-recovery" there for a
 # restart into recovery, and gives up the restart if it cannot
 /dev/block/by-name/misc                            /misc                emmc   defaults                                                                                               defaults
@@ -39,7 +39,7 @@ vendor                                             /vendor              erofs  r
 /dev/block/by-name/apnhlos                         /vendor/firmware_mnt vfat   ro,shortname=lower,uid=0,gid=1000,dmask=227,fmask=337,context=u:object_r:gts6lwifi_apnhlos_file:s0     wait
 # The sensors' registry, read-only and without replaying the journal: never
 # written
-/dev/block/by-name/persist                         /mnt/vendor/persist  ext4   ro,nosuid,nodev,noatime,noload,context=u:object_r:gts6lwifi_persist_file:s0                             wait
+/dev/block/by-name/persist                         /mnt/vendor/persist  ext4   ro,nosuid,nodev,noexec,noatime,noload,context=u:object_r:gts6lwifi_persist_file:s0                      wait
 # Samsung's /efs, the same way: the speakers' calibration (cirrus/), which
 # the audio HAL reads. Its owners and modes are stock's, so the HAL
 # (audioserver) can't read the rest. Named after the partition:

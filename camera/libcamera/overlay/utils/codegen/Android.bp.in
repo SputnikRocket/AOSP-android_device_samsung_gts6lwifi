@@ -1,5 +1,5 @@
-// libcamera's code generators for controls, properties and formats, as
-// Soong host tools (setup.sh installs this as utils/codegen/Android.bp)
+// libcamera's code generators for controls, properties, formats and shaders,
+// as Soong host tools (setup.sh installs this as utils/codegen/Android.bp)
 
 python_library_host {
     name: "libcamera_controls_lib",
@@ -25,4 +25,10 @@ python_binary_host {
         "py-jinja",
         "pyyaml",
     ],
+}
+
+python_binary_host {
+    name: "libcamera_gen_shader_header",
+    main: "gen-shader-header.py",
+    srcs: ["gen-shader-header.py"],
 }

@@ -8,3 +8,6 @@ binder_use(hal_graphics_composer_default)
 allow hal_graphics_composer_default sysfs_gts6lwifi_backlight:dir r_dir_perms;
 allow hal_graphics_composer_default sysfs_gts6lwifi_backlight:lnk_file read;
 allow hal_graphics_composer_default sysfs_gts6lwifi_backlight:file rw_file_perms;
+
+# It switches the panel's colour mode, too (device.mk)
+allow hal_graphics_composer_default sysfs_gts6lwifi_panel_color_mode:file w_file_perms;

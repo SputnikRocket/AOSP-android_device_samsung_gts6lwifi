@@ -6,16 +6,19 @@ get_prop(surfaceflinger, vendor_mesa_prop)
 get_prop(system_server, vendor_mesa_prop)
 get_prop(hal_graphics_composer_default, vendor_mesa_prop)
 get_prop(mediacodec, vendor_mesa_prop)
+get_prop(hal_camera_default, vendor_mesa_prop)
 
-# The video codecs' service converts pictures on the GPU. EGL's loader looks up
-# the driver that is chosen in gpuservice (persist.graphics.egl), and Mesa a
-# vendor name that isn't set here (drm.gpu.vendor_name).
+# The video codecs' service and the camera HAL process pictures on the GPU.
+# EGL's loader looks up the driver that is chosen in gpuservice
+# (persist.graphics.egl), and Mesa a vendor name that isn't set here
+# (drm.gpu.vendor_name).
 get_prop(mediacodec, graphics_config_writable_prop)
-dontaudit mediacodec default_prop:file { getattr map open read };
+dontaudit { mediacodec hal_camera_default } default_prop:file { getattr map open read };
 
 # minigbm's option (vendor.minigbm.debug), which minigbm_msm/minigbm_debug.te
-# lets most processes read: also the media codecs', which map graphics
-# buffers too
+# lets most processes read: also the media codecs' and the camera HAL, which map
+# graphics buffers too
 get_prop(mediaswcodec, vendor_minigbm_debug_prop)
 get_prop(mediaserver, vendor_minigbm_debug_prop)
 get_prop(mediacodec, vendor_minigbm_debug_prop)
+get_prop(hal_camera_default, vendor_minigbm_debug_prop)

@@ -1,0 +1,76 @@
+//
+// Copyright (C) 2026 The Android Open Source Project
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+
+package {
+    default_applicable_licenses: ["device_samsung_gts6lwifi_license"],
+}
+
+// The GNSS HAL, over the location service of the modem's firmware: see
+// LocProtocol.h and LocClient.h
+cc_defaults {
+    name: "gts6lwifi_gnss_defaults",
+    shared_libs: [
+        "android.hardware.gnss-V7-ndk",
+        "libbase",
+        "libbinder_ndk",
+        "liblog",
+    ],
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wthread-safety",
+    ],
+}
+
+cc_binary {
+    name: "android.hardware.gnss-service.gts6lwifi",
+    defaults: ["gts6lwifi_gnss_defaults"],
+    relative_install_path: "hw",
+    vendor: true,
+    init_rc: ["android.hardware.gnss-service.gts6lwifi.rc"],
+    vintf_fragments: ["android.hardware.gnss-service.gts6lwifi.xml"],
+    srcs: [
+        "Conversions.cpp",
+        "Gnss.cpp",
+        "GnssBatching.cpp",
+        "GnssConfiguration.cpp",
+        "GnssDebug.cpp",
+        "GnssGeofence.cpp",
+        "GnssMeasurementInterface.cpp",
+        "GnssPsds.cpp",
+        "LocBatching.cpp",
+        "LocClient.cpp",
+        "LocEngine.cpp",
+        "LocGeofences.cpp",
+        "LocProtocol.cpp",
+        "QmiMessage.cpp",
+        "service.cpp",
+    ],
+}
+
+cc_test {
+    name: "gts6lwifi_gnss_test",
+    defaults: ["gts6lwifi_gnss_defaults"],
+    host_supported: true,
+    srcs: [
+        "Conversions.cpp",
+        "ConversionsTest.cpp",
+        "LocProtocol.cpp",
+        "LocProtocolTest.cpp",
+        "QmiMessage.cpp",
+    ],
+}
