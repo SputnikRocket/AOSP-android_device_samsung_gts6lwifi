@@ -165,6 +165,23 @@ cc_test {
     ],
 }
 
+// The microphones' tuning: the levels, the noise reduction and the limiter
+cc_test {
+    name: "gts6lwifi_mic_tuning_test",
+    host_supported: true,
+    srcs: [
+        "MicTuning.cpp",
+        "MicTuningTest.cpp",
+        "SpeakerDsp.cpp",
+        "SpeakerTuning.cpp",
+    ],
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+}
+
 // The surround sound: what it does to voices, the sides, the ambience and the
 // loudness, and how it is turned on and off
 cc_test {
