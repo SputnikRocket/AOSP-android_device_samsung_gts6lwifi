@@ -247,3 +247,16 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-27 `10d1dff` **power, thermal: Slow the CPU and the GPU for the skin's heat, as stock**
   Only the charger was slowed for it, so a long load could heat the tablet's
   surface well past stock's. Not run on the tablet yet.
+
+- 2026-12-27 `ae92186` **thermal: Drop the power amplifier's temperature**
+  Its thermistor has read -20 degrees, the end of its table, in every boot, as
+  if nothing were connected, and this model's skin temperature doesn't use it.
+  The kernel drops its zone, too, and the HAL doesn't start if a zone of its
+  configuration is missing: this change has to come first.
+
+- 2026-12-27 `53e241b` **thermal: Set all of the skin's thresholds, as Android's tests want**
+  VTS's SkinTemperatureThresholdsTest wants each one, from light to shutdown.
+  From 38 degrees on, apps and Android's job scheduler are now told, too: it
+  holds back the least important background jobs. The limits at 38 degrees
+  worked on the tablet with a sensor of their own; not run on the tablet with
+  the skin's yet.
