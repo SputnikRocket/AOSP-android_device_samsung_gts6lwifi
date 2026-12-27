@@ -1,0 +1,36 @@
+drm_hwcomposer: Offer readback only if the CRTC can drive both encoders
+
+Readback attaches a writeback connector to the CRTC that drives the display.
+The composer offered it if a writeback connector's encoder could use that
+CRTC, but not whether that works along with the display's encoder. Where it
+doesn't, as on Qualcomm's SM8150, the kernel refuses each commit with
+readback: with EINVAL in the present, and in the clean-up after it.
+
+KMS says which encoders can share a CRTC: check that they can be clones.
+
+Test: VtsHalGraphicsComposer3_TargetTest
+      --gtest_filter=*GraphicsCompositionTest.ClientComposition*
+
+---
+diff --git a/drm/DrmDisplayPipeline.cpp b/drm/DrmDisplayPipeline.cpp
+index 50afbd6..42150b3 100644
+--- a/drm/DrmDisplayPipeline.cpp
++++ b/drm/DrmDisplayPipeline.cpp
+@@ -175,10 +175,14 @@ auto DrmDisplayPipeline::GetUsablePlanes() const -> UsablePlanes {
+ }
+ 
+ DrmConnector *DrmDisplayPipeline::FindWritebackConnectorForPipeline() const {
++  auto *display_encoder = encoder->Get();
+   for (const auto &wb_connector : device->GetWritebackConnectors()) {
+-    for (const auto &encoder : device->GetEncoders()) {
+-      if (wb_connector->SupportsEncoder(*encoder) &&
+-          encoder->SupportsCrtc(*(crtc->Get()))) {
++    for (const auto &wb_encoder : device->GetEncoders()) {
++      // The CRTC goes on driving the display as well, which takes encoders
++      // that can be clones of each other.
++      if (wb_connector->SupportsEncoder(*wb_encoder) &&
++          wb_encoder->SupportsCrtc(*(crtc->Get())) &&
++          wb_encoder->CanClone(*display_encoder)) {
+         return wb_connector.get();
+       }
+     }
