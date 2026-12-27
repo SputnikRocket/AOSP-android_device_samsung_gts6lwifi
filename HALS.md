@@ -35,7 +35,7 @@ device uses AOSP's, on the mainline drivers.
 | `android.hardware.gnss@2.1` (Qualcomm's), `vendor.samsung.hardware.gnss@2.0` | The modem's location engine, through Qualcomm's location stack | `android.hardware.gnss`: this device's ([`gnss`](gnss)), a QMI client of the modem's location service |
 | `android.hardware.vibrator` (AIDL, sysfs), `vendor.samsung.hardware.vibrator@2.2` | The downstream motor driver (msm_vibrator: a coin motor on a regulator) | `android.hardware.vibrator`: this device's ([`vibrator`](vibrator)), over mainline's regulator-haptic input device |
 | `vendor.samsung.hardware.light` | | Not needed: drm_hwcomposer sets the backlight |
-| `android.hardware.usb@1.3` | Samsung's CCIC driver's sysfs | `android.hardware.usb`: AOSP's example service, over the kernel's Type-C port (`/sys/class/typec`), for Settings' USB preferences; init sets up the USB gadget |
+| `android.hardware.usb@1.3` | Samsung's CCIC driver's sysfs | `android.hardware.usb`: this tablet's (`usb/`), over the kernel's Type-C port (`/sys/class/typec`) and its two chips' attributes, for Settings' USB preferences, turning USB data off, and moisture warnings; init sets up the USB gadget |
 | `vendor.samsung.hardware.biometrics.fingerprint@3.0` | The sensor's trusted app, through qseecom | None |
 | `android.hardware.memtrack@1.0` | kgsl | Not needed (optional) |
 | `android.hardware.configstore@1.1`, `android.hardware.atrace@1.0`, `android.hardware.dumpstate@1.1`, `android.hardware.neuralnetworks@1.3` | | Not needed: deprecated, or optional |
