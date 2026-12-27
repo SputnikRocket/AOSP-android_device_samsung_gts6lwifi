@@ -9,6 +9,11 @@ inputs:
     description: A token that can read this repository's artifacts
     required: true
 
+outputs:
+  setup:
+    description: The build's name, also if it was the newest one
+    value: ${{ steps.load.outputs.setup }}
+
 runs:
   using: composite
   steps:
@@ -17,6 +22,7 @@ runs:
       run: .github/android/ci.sh prepare
 
     - name: Load the build's setup and host
+      id: load
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.token }}

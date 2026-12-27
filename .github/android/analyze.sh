@@ -14,13 +14,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-# Has Android's build system write its ninja files, without building anything,
-# then plans who builds what. Runs in the host container, at the top of the
-# source tree. Leaves out/ci:
+# Has Android's build system write its ninja files, without building anything.
+# Runs in the host container, at the top of the source tree. Leaves out/ci:
 #
-#   env          the environment the build system gives ninja
-#   build.ninja  its ninja files, and a target for each shard (ci-<shard>)
-#   plan.json    the shards
+#   env    the environment the build system gives ninja
+#   ninja  a copy of ninja, for plan.sh to read the files without the sources
 
 set -eo pipefail
 
@@ -37,8 +35,8 @@ read -ra goals <<<"$GOALS"
 # In place of the build: a ninja file that has the goals write down what
 # environment they run in
 {
-	printf 'builddir = out/ci\nrule env\n  command = env -0 >out/ci/env\nbuild ci-env: env\n'
-	printf 'build %s: phony ci-env\n' "${goals[@]}"
+	printf 'builddir = out/ci\nrule env\n  command = env -0 >$out\nbuild out/ci/env: env\n'
+	printf 'build %s: phony out/ci/env\n' "${goals[@]}"
 } >out/ci/env.ninja
 
 # Soong needs over 50 GB at Go's default, which lets its heap double before it
@@ -56,11 +54,6 @@ NINJA_ARGS="-f out/ci/env.ninja" m "${goals[@]}"
 kill "$monitor"
 [ -s out/ci/env ]
 
-# The build's own ninja file, the one place that names all others
-combined=(out/combined*.ninja)
-[ ${#combined[@]} -eq 1 ] || { echo "Which one of ${combined[*]}?" >&2; exit 1; }
-ulimit -s unlimited
-prebuilts/build-tools/linux-x86/bin/ninja -f "${combined[0]}" -t graph "${goals[@]}" >/tmp/graph
-ls -lh /tmp/graph
-python3 -I /ci/plan_build.py --shards "$SHARDS" --timings "$TIMINGS" --private "$PRIVATE" \
-	--include "${combined[0]}" --ninja-file out/ci/build.ninja --plan out/ci/plan.json </tmp/graph
+mkdir -p out/ci/ninja/bin
+cp -a prebuilts/build-tools/linux-x86/bin/ninja out/ci/ninja/bin/
+cp -a prebuilts/build-tools/linux-x86/lib64 out/ci/ninja/

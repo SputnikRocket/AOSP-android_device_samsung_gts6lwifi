@@ -149,8 +149,8 @@ prepare() {
 		sudo apt-get install -yqq squashfs-tools >/dev/null
 	fi
 
-	# Soong's analysis needs several times the runner's memory. What is swapped out is
-	# compressed first, and mostly stays in memory.
+	# Soong's analysis needs several times the runner's memory. What is swapped
+	# out is compressed first, and part of it stays in memory.
 	sudo fallocate -l "${SWAP_GB:-12}G" "$WORK/swap"
 	sudo chmod 600 "$WORK/swap"
 	sudo mkswap "$WORK/swap" >/dev/null
@@ -435,11 +435,10 @@ fetch_firmware() {
 
 # Has Soong and Kati write the ninja files, and makes the plan from them
 analyze() {
-	local tree analysis plan layers
+	local tree analysis layers
 	tree=$(tree_layer)
 	analysis=$(shard_layer analysis)
-	plan=$(plan_file)
-	if have "$tree" && have "$analysis" && have "$plan"; then
+	if have "$tree" && have "$analysis"; then
 		note "Analysis" "$analysis is there already"
 		return
 	fi
@@ -452,24 +451,42 @@ analyze() {
 
 	mount_tree "${layers[@]}" "$tree"
 	fetch_firmware
-	mkdir -p "$WORK/timings"
-	! have build-timings.json || fetch build-timings.json "$WORK/timings"
 	in_host --network none \
-		-e "LUNCH=$(setting lunch)" -e "GOALS=$(setting goals)" -e "SHARDS=$(setting shards)" \
+		-e "LUNCH=$(setting lunch)" -e "GOALS=$(setting goals)" \
 		-e "BUILD_DATETIME=$(setting date)" -e "BUILD_NUMBER=$(setting id)" \
-		-e "TIMINGS=$WORK/timings/build-timings.json" -e "PRIVATE=$BLOBS/" \
 		-e "CLANG=$(grep -oE '<project [^>]*path="prebuilts/clang/host/linux-x86"[^>]*' "$WORK/setup/pinned.xml" |
 			grep -oE '[0-9a-f]{40}')" \
 		-- /ci/analyze.sh
-	# The room is needed for the results
+	# The results need the room
 	sudo swapoff "$WORK/swap"
 	sudo truncate -s 0 "$WORK/swap"
-	cp "$TOP/out/ci/plan.json" "$WORK/result/$plan"
 	sudo umount "$TOP"
 	mv "$WORK/layers/$tree" "$WORK/result/"
 	output tree "$WORK/result/$tree"
-	output plan "$WORK/result/$plan"
 	pack_out "$analysis"
+}
+
+plan() {
+	local analysis layer plan
+	analysis=$(shard_layer analysis)
+	layer=$(shard_layer plan)
+	plan=$(plan_file)
+	if have "$layer" && have "$plan"; then
+		note "Plan" "$plan is there already"
+		return
+	fi
+	fetch "$analysis" "$WORK/layers"
+	mount_tree "$analysis"
+	mkdir -p "$WORK/timings"
+	! have build-timings.json || fetch build-timings.json "$WORK/timings"
+	in_host --network none \
+		-e "GOALS=$(setting goals)" -e "SHARDS=$(setting shards)" \
+		-e "TIMINGS=$WORK/timings/build-timings.json" -e "PRIVATE=$BLOBS/" \
+		-- /ci/plan.sh
+	cp "$TOP/out/ci/plan.json" "$WORK/result/$plan"
+	output plan "$WORK/result/$plan"
+	sudo umount "$TOP"
+	pack_out "$layer"
 	jq -r '"### Plan", "",
 		"\(.steps) steps, about \(.cost / 3600 | round) CPU hours", "",
 		"| Shard | Steps | CPU hours |", "| --- | --- | --- |",
@@ -508,8 +525,8 @@ build() {
 		note "Going on" "where an earlier run of $shard stopped"
 		before+=("$partial")
 	fi
-	fetch_all "$WORK/layers" "${layers[@]}" "$(tree_layer)" "$analysis" "${before[@]}"
-	layers+=("$(tree_layer)" "$analysis" "${before[@]}")
+	fetch_all "$WORK/layers" "${layers[@]}" "$(tree_layer)" "$analysis" "$(shard_layer plan)" "${before[@]}"
+	layers+=("$(tree_layer)" "$analysis" "$(shard_layer plan)" "${before[@]}")
 
 	mount_tree "${layers[@]}"
 	[ "$wave" != package ] || fetch_firmware
@@ -609,7 +626,7 @@ finish() {
 
 command=${1:-}
 case $command in
-init | prepare | load_host | load_setup | host | setup | parts | source_part | analyze | shards | compile | package | finish)
+init | prepare | load_host | load_setup | host | setup | parts | source_part | analyze | plan | shards | compile | package | finish)
 	shift
 	"$command" "$@"
 	;;

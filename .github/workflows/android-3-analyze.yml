@@ -32,6 +32,8 @@ jobs:
     env:
       # Soong runs out of memory with 16 GB and 35 GB of swap
       SWAP_GB: 56
+    outputs:
+      setup: ${{ steps.runner.outputs.setup }}
     steps:
       - name: Checkout the workflow's scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -63,21 +65,56 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Keep the plan
-        if: steps.analyze.outputs.plan != ''
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          path: ${{ steps.analyze.outputs.plan }}
-          archive: false
-          overwrite: true
-          if-no-files-found: error
-          retention-days: 7
-
       - name: Keep the ninja files
         if: steps.analyze.outputs.upload != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: ${{ steps.analyze.outputs.upload }}
+          archive: false
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 7
+
+  plan:
+    name: Plan
+    needs: analyze
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      SWAP_GB: 32
+    steps:
+      - name: Checkout the workflow's scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare the runner
+        uses: ./.github/actions/android-runner
+        with:
+          setup: ${{ needs.analyze.outputs.setup }}
+          token: ${{ github.token }}
+
+      - name: Plan
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/android/ci.sh plan
+
+      - name: Keep the plan
+        if: steps.plan.outputs.plan != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ steps.plan.outputs.plan }}
+          archive: false
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Keep the shards' ninja file
+        if: steps.plan.outputs.upload != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ steps.plan.outputs.upload }}
           archive: false
           overwrite: true
           if-no-files-found: error

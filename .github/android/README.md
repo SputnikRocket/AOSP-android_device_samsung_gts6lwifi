@@ -9,7 +9,7 @@ input can be left empty.
 | --- | --- | --- |
 | Android 1: Set up | 1 | Pins every AOSP project, this tree and the kernel to a commit, makes the host container, and splits the download |
 | Android 2: Download the sources | 6 | Each downloads a part of AOSP, toolchains included, and packs it |
-| Android 3: Analyze and plan | 1 | Soong and Kati write the ninja files for all of the build; `plan_build.py` splits it |
+| Android 3: Analyze and plan | 1 | Soong and Kati write the ninja files for all of the build, in about 2.5 hours; then a second job splits it with `plan_build.py` |
 | Android 4: Compile | up to 12 | One wave of the plan (`base`, then `compile`, then `link`), a shard on each runner |
 | Android 5: Package | 1 | Puts the results together, builds what is left, and makes the images |
 
