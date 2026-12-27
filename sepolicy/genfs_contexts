@@ -60,6 +60,10 @@ genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0049/
 genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c94000.i2c/i2c-5/5-0033/power_supply	u:object_r:sysfs_batteryinfo:s0
 genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c94000.i2c/i2c-5/5-0033/power_supply/s2mm005-typec/wakeup	u:object_r:sysfs_wakeup:s0
 genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c94000.i2c/i2c-5/5-0033/wakeup	u:object_r:sysfs_wakeup:s0
+# Whether the port may carry USB data, which the USB HAL sets: its SuperSpeed
+# lines (the S2MM005's), and D+ and D- (the SM5705's MUIC, on I2C4)
+genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c94000.i2c/i2c-5/5-0033/usb_data_enabled	u:object_r:sysfs_gts6lwifi_usb_data:s0
+genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0025/usb_data_enabled	u:object_r:sysfs_gts6lwifi_usb_data:s0
 # The kernel's firmware search path, which tqftpserv reads
 genfscon sysfs   /module/firmware_class/parameters/path				u:object_r:sysfs_gts6lwifi_fw_path:s0
 # The power key's and volume keys' wakeup source
