@@ -70,8 +70,9 @@ HardwareBuffer toHardwareBuffer(const C2Handle* handle) {
     return HardwareBuffer(status == 0 ? buffer : nullptr);
 }
 
-// A surface's pictures are RGB if their format is the implementation's choice
-bool isRgb(uint32_t format) {
+// Those that are RGB, or may be: the format of a surface's pictures is the
+// implementation's choice
+bool maybeRgb(uint32_t format) {
     return format == AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM ||
            format == AHARDWAREBUFFER_FORMAT_R8G8B8X8_UNORM ||
            format == AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM ||
@@ -84,10 +85,21 @@ std::optional<C2ConstGraphicBlock> rgbPicture(const C2Work& work) {
     if (data.type() != C2BufferData::GRAPHIC) return std::nullopt;
     const std::vector<C2ConstGraphicBlock> blocks = data.graphicBlocks();
     if (blocks.size() != 1 ||
-        !isRgb(android::ExtractFormatFromCodec2GrallocHandle(blocks.front().handle()))) {
+        !maybeRgb(android::ExtractFormatFromCodec2GrallocHandle(blocks.front().handle()))) {
         return std::nullopt;
     }
     return blocks.front();
+}
+
+// Gralloc's choice is RGB for what the GPU draws, but NV12 for a camera's
+// pictures, which the video encoder takes as they are
+bool isNv12(const C2ConstGraphicBlock& block) {
+    if (android::ExtractFormatFromCodec2GrallocHandle(block.handle()) !=
+        AHARDWAREBUFFER_FORMAT_IMPLEMENTATION_DEFINED) {
+        return false;
+    }
+    const C2GraphicView view = block.map().get();
+    return view.error() == C2_OK && view.layout().type == C2PlanarLayout::TYPE_YUV;
 }
 
 }  // namespace
@@ -114,15 +126,20 @@ class Encoder::Converter {
   public:
     explicit Converter(std::shared_ptr<State> state) : mState(std::move(state)) {}
 
-    // Whether it converts, once the first RGB picture has shown it: the
-    // component takes the format of its first picture for all
+    // Whether it converts, once the first picture has shown it: the component
+    // takes the format of its first picture for all
     std::optional<bool> converts() const { return mConverts; }
 
     // Replaces a work's picture with an NV12 one if it is RGB, for which one
     // has to be free. Returns false if the component can't be given it.
     bool convert(C2Work* work) {
+        if (mConverts == false) return true;
         const std::optional<C2ConstGraphicBlock> rgb = rgbPicture(*work);
-        if (!rgb || mConverts == false) return true;
+        if (!rgb) return true;
+        if (!mConverts && isNv12(*rgb)) {
+            mConverts = false;
+            return true;
+        }
         const bool converted = convertPicture(work, *rgb);
         if (mConverts) return converted;
         LOG(INFO) << (converted ? "The GPU converts" : "Leaving to the CPU")

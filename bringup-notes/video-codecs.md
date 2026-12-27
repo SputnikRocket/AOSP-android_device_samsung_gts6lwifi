@@ -152,3 +152,19 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-26 `5ec3e90` **sepolicy: Quieten all of the video codecs' lookup of a missing property**
   One message each per start.
+
+- 2026-12-27 `96e12ae` **media: Leave a camera's pictures as they are**
+  Video from the camera HAL was about to go through the GPU for nothing, and
+  wrongly. To be tested on the tablet, as the three below.
+
+- 2026-12-27 `bae3c28` **media: Convert to BT.709 above standard definition**
+  The test checks both, by size.
+
+- 2026-12-27 `d5d668e` **media: Only offer the sizes the decoders take**
+  Stock's 8K decoding would need v4l2_codec2 and the driver to take it: no use on
+  a screen of 2560x1600.
+
+- 2026-12-27 `293bde8` **patches: v4l2_codec2: Tell the driver the decoder's frame rate**
+  Some apps ask for thousands of frames per second, to be done as soon as
+  possible: only rates of up to 480 count. The setting was tried in a host build
+  of v4l2_codec2's interface, the rest only read.

@@ -20,6 +20,7 @@
 
 #include <endian.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <linux/qrtr.h>
 #include <poll.h>
 #include <sys/socket.h>
@@ -63,11 +64,12 @@ constexpr uint8_t kTlvResult = 0x02;
 constexpr uint8_t kTlvResponse = 0x11;
 constexpr uint8_t kTlvEvents = 0x02;
 
-// The request's client configuration: the application processor, and
-// delivery that wakes it. The other delivery (1) holds events while the
-// processor sleeps, and depends on the sensor core seeing it suspend.
+// The request's client configuration: the application processor's
 constexpr uint32_t kProcessorApps = 1;
-constexpr uint32_t kDeliveryWakeup = 0;
+
+// The kernel's SMP2P sleep state device, once its driver has it
+constexpr char kSleepStateDevice[] =
+        "/sys/bus/platform/drivers/qcom_smp2p_sleepstate/slpi-sleepstate";
 
 uint16_t Le16(const char* p) {
     return static_cast<uint16_t>(static_cast<uint8_t>(p[0]) | static_cast<uint8_t>(p[1]) << 8);
@@ -381,7 +383,7 @@ bool SscClient::Open() {
 }
 
 bool SscClient::Send(const Suid& suid, uint32_t msg_id, std::string_view payload,
-                     uint32_t batch_period_us) {
+                     uint32_t batch_period_us, SscDelivery delivery) {
     ProtoWriter std_request;
     if (batch_period_us > 0) std_request.Bytes(1, ProtoWriter().Fixed32(1, batch_period_us).data());
     std_request.Bytes(2, payload);
@@ -391,7 +393,7 @@ bool SscClient::Send(const Suid& suid, uint32_t msg_id, std::string_view payload
                                   .Fixed32(2, msg_id)
                                   .Bytes(3, ProtoWriter()
                                                     .Varint(1, kProcessorApps)
-                                                    .Varint(2, kDeliveryWakeup)
+                                                    .Varint(2, static_cast<uint32_t>(delivery))
                                                     .data())
                                   .Bytes(4, std_request.data())
                                   .data();
@@ -613,6 +615,10 @@ void SscSample::Decode(std::string_view payload) {
         if (i == field_count_) field_count_++;
         all_.insert(all_.end(), values.begin() + static_cast<ptrdiff_t>(before), values.end());
     }
+}
+
+bool SleepStateShared() {
+    return faccessat(AT_FDCWD, kSleepStateDevice, F_OK, AT_SYMLINK_NOFOLLOW) == 0;
 }
 
 int64_t BoottimeNs() {
