@@ -108,18 +108,18 @@ BOARD_KERNEL_CMDLINE += sec_log=0x200000@0xC1600000
 # bootloader") after a warm reset: PSCI SYSTEM_RESET2, not mainline's cold
 # SYSTEM_RESET
 BOARD_KERNEL_CMDLINE += reboot=warm
-# From GKI's own command line, which the kernel ignores for this one (it has
-# CONFIG_CMDLINE_FROM_BOOTLOADER): no pressure accounting for each cgroup, as
+# From GKI's own command line, of which the kernel only keeps
+# arm64.no32bit_el0: no pressure accounting for each cgroup, as
 # Android only reads the whole system's, and no memory for the stack traces of
 # debugging options that are off
 BOARD_KERNEL_CMDLINE += cgroup_disable=pressure stack_depot_disable=on
 # Where init restarts to when it can't go on: TWRP, with adb and one step from
 # the next boot, rather than the bootloader, which is Samsung's download mode
 BOARD_KERNEL_CMDLINE += androidboot.init_fatal_reboot_target=recovery
-# SELinux logs what it would deny, on userdebug and eng builds: a user build
-# ignores this, and enforces. TARGET_SELINUX_PERMISSIVE=false enforces on all
+# SELinux enforces its policy. TARGET_SELINUX_PERMISSIVE=true has it only log
+# what it would deny, on userdebug and eng builds: a user build ignores this
 # (see README.md).
-TARGET_SELINUX_PERMISSIVE ?= true
+TARGET_SELINUX_PERMISSIVE ?= false
 ifeq ($(TARGET_SELINUX_PERMISSIVE),true)
 BOARD_KERNEL_CMDLINE += androidboot.selinux=permissive
 endif

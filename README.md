@@ -13,7 +13,7 @@ Everything for this hardware is on the vendor partition (see [GSI](#gsi)).
 
 ## Status
 
-**Bring-up.** The tablet boots Android 17. SELinux is still permissive (see
+**Bring-up.** The tablet boots Android 17. SELinux enforces its policy (see
 [Security](#security)). Each feature's history, commit by commit, is in [bringup-notes](bringup-notes/README.md),
 and the kernel tree has its own.
 
@@ -591,22 +591,21 @@ persist.dbg.keep_debugfs_mounted 1`, then a restart, keeps it).
   `NET_ADMIN`, tqftpserv with none, and the power HAL, which schedules other
   processes' threads, with `SYS_NICE`; wpa_supplicant starts as root, and
   becomes `wifi`. The video codecs' service has a seccomp filter as well.
-* **SELinux** is permissive on `userdebug` and `eng` builds
-  (`androidboot.selinux=permissive`): it logs what it would deny. The policy
-  compiles with all of AOSP's neverallow rules, and is meant to be enforced. To
-  find out if something is missing, use the tablet for a while, then read the
-  denials:
+* **SELinux** enforces its policy, which compiles with all of AOSP's neverallow
+  rules. If something doesn't work, see if it was denied:
 
   ```bash
   adb root
   adb logcat -d -b all | grep "avc: "
   ```
 
-  `adb shell setenforce 1` enforces the policy until the next restart, which is
-  the way to try it. `TARGET_SELINUX_PERMISSIVE=false` builds a `boot.img` that
-  enforces it from the start.
+  `adb shell setenforce 0` only logs denials until the next restart, on
+  `userdebug` and `eng` builds. `TARGET_SELINUX_PERMISSIVE=true` builds a
+  `boot.img` that does so from the start (`androidboot.selinux=permissive`),
+  for a tablet that doesn't start otherwise.
 * **The kernel** runs 64-bit programs alone, and only loads modules signed by
-  its own build.
+  its own build. It is always at the same address (no KASLR): the bootloader
+  gives it no random seed, and the SoC has no instruction for one.
 * **Data** is encrypted: files with their own keys, and the file system's
   metadata, by the UFS controller. The keys are protected by software KeyMint
   and Gatekeeper, as the mainline kernel has no driver for Qualcomm's TEE: this

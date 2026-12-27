@@ -61,6 +61,8 @@ genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0049/
 genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c94000.i2c/i2c-5/5-0033/power_supply	u:object_r:sysfs_batteryinfo:s0
 genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c94000.i2c/i2c-5/5-0033/power_supply/s2mm005-typec/wakeup	u:object_r:sysfs_wakeup:s0
 genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c94000.i2c/i2c-5/5-0033/wakeup	u:object_r:sysfs_wakeup:s0
+# What is plugged into it, as the MUIC sees it, which system_server reads
+genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0025/extcon	u:object_r:sysfs_extcon:s0
 # Whether the port may carry USB data, which the USB HAL sets: its SuperSpeed
 # lines (the S2MM005's), and D+ and D- (the SM5705's MUIC, on I2C4)
 genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c94000.i2c/i2c-5/5-0033/usb_data_enabled	u:object_r:sysfs_gts6lwifi_usb_data:s0
@@ -87,3 +89,7 @@ genfscon sysfs   /devices/platform/soc@0/ac4b000.cci					u:object_r:sysfs_gts6lw
 # The wakeup source of the SLPI's sleep state, through which it announces a
 # sensor's event that wakes the tablet
 genfscon sysfs   /devices/platform/slpi-sleepstate/wakeup				u:object_r:sysfs_wakeup:s0
+# The processor's and the charger's thermistors, on the PMICs' ADCs: IIO
+# devices, as the grip sensors are
+genfscon sysfs   /devices/platform/thermal-sensor-ap					u:object_r:sysfs_gts6lwifi_thermistor:s0
+genfscon sysfs   /devices/platform/thermal-sensor-charger				u:object_r:sysfs_gts6lwifi_thermistor:s0

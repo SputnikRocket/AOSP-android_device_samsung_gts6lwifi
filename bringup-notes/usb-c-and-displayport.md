@@ -98,3 +98,6 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   policies and Advanced Protection ask for: a computer reached the kernel's USB
   code all the same. This one does, with the kernel's new attributes. It also
   reports moisture and bad cables, and only tells the framework of changes.
+
+- 2026-12-27 `3c5a895` **sepolicy: Label the USB port's extcon device**
+  system_server was denied its state and its cables' names.

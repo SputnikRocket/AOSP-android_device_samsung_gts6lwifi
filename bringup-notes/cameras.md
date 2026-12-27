@@ -121,3 +121,8 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-27 `f385656` **camera: Wait for a dropped session to let go of the camera**
   From the VTS results of build 163. Tested on a PC with simulated cameras:
   a new test failed in all 20 rounds without it, and passes with it.
+
+- 2026-12-27 `080e022` **sepolicy: Let the camera service map graphics buffers**
+  Seen on the tablet, with the policy permissive: cameraserver may not look
+  into /dev/dri, where minigbm finds the GPU. Enforced, the camera app takes no
+  photo, as build 163 confirmed. The rule itself hasn't run on the tablet yet.

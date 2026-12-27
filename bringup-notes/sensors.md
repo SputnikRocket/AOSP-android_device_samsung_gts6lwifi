@@ -310,3 +310,9 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   direct channels, with the sub-HAL's index cleared from the handle. One for
   a grip sensor would have been taken for the accelerometer or the
   gyroscope, rather than refused as VTS' direct channel tests expect.
+
+- 2026-12-27 `41e7510` **sepolicy: Quieten the sensors HAL on the charger's thermistor**
+  Another IIO device whose name the grip sensors' sub-HAL reads and needn't.
+
+- 2026-12-27 `594740f` **sepolicy: Quieten the sensors HAL on the processor's thermistor too**
+  The logs of build 163 name it, those of build 161 only the charger's.
