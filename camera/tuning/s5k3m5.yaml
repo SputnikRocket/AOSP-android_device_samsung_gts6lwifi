@@ -320,6 +320,7 @@ algorithms:
   - Agc:
   - Af:
       defaultPosition: 299
-      coarseStep: 64
-      fineStep: 16
+      maxPosition: 399
+      coarseStep: 32
+      fineStep: 8
 ...
