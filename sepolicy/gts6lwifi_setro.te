@@ -1,0 +1,24 @@
+# Makes the partitions with the factory's data read-only in the kernel, before
+# anything mounts them: toybox's blockdev, from init.gts6lwifi.rc
+type gts6lwifi_setro, domain;
+domain_trans(init, vendor_toolbox_exec, gts6lwifi_setro)
+
+allow gts6lwifi_setro block_device:dir search;
+allow gts6lwifi_setro {
+  gts6lwifi_efs_block_device
+  gts6lwifi_persist_block_device
+  gts6lwifi_vendor_efs_block_device
+}:blk_file r_file_perms;
+allowxperm gts6lwifi_setro {
+  gts6lwifi_efs_block_device
+  gts6lwifi_persist_block_device
+  gts6lwifi_vendor_efs_block_device
+}:blk_file ioctl BLKROSET;
+allow gts6lwifi_setro self:global_capability_class_set sys_admin;
+
+# Nothing may write to them: no fsck, for one
+neverallow { domain -init -kernel -recovery } {
+  gts6lwifi_efs_block_device
+  gts6lwifi_persist_block_device
+  gts6lwifi_vendor_efs_block_device
+}:blk_file { append write };
