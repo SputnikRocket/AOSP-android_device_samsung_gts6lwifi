@@ -293,7 +293,8 @@ PRODUCT_PACKAGES += \
 # Power and thermal: the Pixel HALs (pixel/, as AOSP last released them),
 # configured for this tablet. Power: libperfmgr's, which raises and caps the
 # CPU and GPU frequencies for Android's hints (power/powerhint.json, with
-# Google's SM8150 values) and boosts the threads of hint sessions (ADPF).
+# Google's SM8150 values) and boosts the threads of hint sessions (ADPF), and
+# caps them for the skin's heat, as the thermal HAL tells it.
 # Thermal: the kernel's thermal zones, and the skin temperature estimated from
 # the board's thermistors (thermal/thermal_info_config.json). No power
 # statistics HAL: AOSP's only reports made-up rails.
