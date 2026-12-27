@@ -97,3 +97,7 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   keyboard on USB-C or Bluetooth LE didn't reach any app, nor did the USB MIDI
   mode in Settings. The kernel has the USB drivers for both ends. Stock
   declares it too, by LineageOS's tree.
+
+- 2026-12-27 `af8044f` **sepolicy: Label the Bluetooth UART's wakeup source**
+  The kernel lets the controller wake the tablet, to be tested; system_suspend
+  reads its wakeup source.
