@@ -224,3 +224,9 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-27 `e0f0c3d` **BoardConfig: Two of GKI's kernel options**
   Less accounting on each task switch, and a few MB of memory.
+
+- 2026-12-27 `71ee20b` **thermal: Take the skin temperature's weights from this tablet's stock**
+  They were LineageOS's for the LTE model, with the Wi-Fi power amplifier's
+  thermistor among them. This model's stock has its own in
+  /vendor/etc/mercury.json, for the front and the back, from the AP's, the
+  battery's and the charger's temperatures. Not run on the tablet yet.
