@@ -27,6 +27,9 @@ type gts6lwifi_vendor_efs_block_device, dev_type;
 # FastRPC, to the DSPs
 type gts6lwifi_fastrpc_device, dev_type;
 
+# The kernel's switch for radios, which the Bluetooth HAL sets
+type gts6lwifi_rfkill_device, dev_type;
+
 # The battery's charge cycles, counted by the health HAL (health/)
 type gts6lwifi_health_data_file, file_type, data_file_type;
 
