@@ -69,7 +69,7 @@ V2_1::SensorInfo MakeInfo(int32_t handle, const std::string& label) {
     info.typeAsString = wifi ? "com.abov.sensor.grip_wifi" : "com.abov.sensor.grip";
     info.maxRange = 1;
     info.resolution = 1;
-    info.power = 0.1f;  // not known
+    info.power = 0.75f;  // mA, as in stock's sensors.grip.so
     info.flags = static_cast<uint32_t>(SensorFlagBits::ON_CHANGE_MODE);
     return info;
 }
