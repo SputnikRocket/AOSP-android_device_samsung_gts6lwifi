@@ -19,9 +19,9 @@ instead, for the HALs that will use the [secure world](secure-world.md).
 | [Audio](audio.md) | 60 |
 | [USB-C and DisplayPort](usb-c-and-displayport.md) | 13 |
 | [Battery and charging](battery-and-charging.md) | 23 |
-| [Wi-Fi](wifi.md) | 20 |
-| [Bluetooth](bluetooth.md) | 13 |
-| [Remote processors](remote-processors.md) | 10 |
+| [Wi-Fi](wifi.md) | 21 |
+| [Bluetooth](bluetooth.md) | 14 |
+| [Remote processors](remote-processors.md) | 12 |
 | [Location](location.md) | 11 |
 | [Sensors](sensors.md) | 31 |
 | [Secure world](secure-world.md) | 3 |

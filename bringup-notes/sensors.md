@@ -15,6 +15,20 @@ steps don't wake it, and are all counted once it wakes; lift to wake still
 turns the screen on. "dumpsys sensorservice" says of each stream whether it
 wakes the tablet.
 
+What stock's grip library (sensors.grip.so) does, next to `sensors/grip`:
+- Its sensors are com.samsung.sensor.grip (type 65560) and
+  com.samsung.sensor.grip_wifi (type 65575), for Samsung's framework. Nothing
+  in AOSP asks for them, so ours keep types of their own.
+- Its events have, for each electrode, 0 for near and 5 for far, in data[0]
+  and data[1]. Ours have 1 for near and 0 for far.
+- data[2] is which hand holds the device, which stock's driver for this chip
+  never reports.
+- data[3] and data[4] are 300 while an electrode's state isn't to be trusted
+  after a reset, and 1 otherwise. Stock's driver only enters that state once
+  its noti_enable is written, which the library doesn't do, and its Wi-Fi
+  counterpart has no such state.
+- Its sensors wake the tablet. Ours don't, on purpose, for the battery.
+
 See also: the kernel tree's bringup-notes/sensors.md, for the other tree's side, where it has one.
 
 ## Changelog
@@ -228,3 +242,7 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-27 `db7d26f` **sepolicy: Quieten two harmless denials**
   The grip sensors' sub-HAL reads the names of all IIO devices, among them the
   PMICs' ADCs, which it may not and needn't.
+
+- 2026-12-27 `931b00f` **sensors: Give the grip sensors the power stock's library has**
+  The power was a guess. Stock's sensors.grip.so gives 0.75 mA for each of
+  the A96T3X6's two sensors.

@@ -47,10 +47,6 @@ on late-fs
 on post-fs-data
     # rmtfs and tqftpserv serve the modem (which also runs the WLAN firmware)
     mkdir /data/vendor/tmp
-    mkdir /data/vendor/readwrite
-    mkdir /data/vendor/readonly
-    mkdir /data/vendor/readonly/firmware
-    mkdir /data/vendor/readonly/firmware/image
     start tqftpserv
     start rmtfs
 
