@@ -12,6 +12,9 @@ allow hal_sensors_default iio_device:chr_file r_file_perms;
 # the wakeup sources on it: not the grip sensors', so it needn't read them
 dontaudit hal_sensors_default sysfs_wakeup:dir search;
 dontaudit hal_sensors_default sysfs_wakeup:file r_file_perms;
+# Nor the charger's temperature sensor
+dontaudit hal_sensors_default sysfs_gts6lwifi_charger_therm:dir search;
+dontaudit hal_sensors_default sysfs_gts6lwifi_charger_therm:file r_file_perms;
 # The cover's switch, to have them calibrate themselves when it closes
 allow hal_sensors_default input_device:dir r_dir_perms;
 allow hal_sensors_default input_device:chr_file r_file_perms;

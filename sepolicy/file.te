@@ -84,3 +84,6 @@ type sysfs_gts6lwifi_camera, sysfs_type, fs_type;
 
 # The grip sensors, which the sensors HAL reads and sets (sensors/grip)
 type sysfs_gts6lwifi_grip, sysfs_type, fs_type;
+
+# The charger's temperature sensor
+type sysfs_gts6lwifi_charger_therm, sysfs_type, fs_type;
