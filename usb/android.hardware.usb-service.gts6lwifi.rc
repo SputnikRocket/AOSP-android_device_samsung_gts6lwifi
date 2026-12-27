@@ -1,0 +1,4 @@
+service vendor.usb-gts6lwifi /vendor/bin/hw/android.hardware.usb-service.gts6lwifi
+    class hal
+    user system
+    group system

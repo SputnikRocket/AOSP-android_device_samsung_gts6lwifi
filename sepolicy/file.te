@@ -56,6 +56,9 @@ type sysfs_gts6lwifi_touch_wakeup, sysfs_type, fs_type;
 # front (power/powerhint.json)
 type sysfs_gts6lwifi_touch_game_mode, sysfs_type, fs_type;
 
+# Whether the USB-C port may carry USB data, which the USB HAL sets
+type sysfs_gts6lwifi_usb_data, sysfs_type, fs_type;
+
 # The kernel's swappiness and console log level, which init sets
 # (init.gts6lwifi.rc)
 type proc_gts6lwifi_swappiness, proc_type, fs_type;
