@@ -32,9 +32,7 @@ namespace aidl::android::hardware::audio::core::gts6lwifi {
 // bandAttackMs, bandReleaseMs, quietBoostDb, compressorEnabled,
 // compressorGainDb, compressorCeilingDb, compressorAttackMs,
 // compressorReleaseMs, limiterDb, outputGainDb. At step 0 the engine mutes
-// its output. Not stock's: the limiter of steps 14 and 15 is at -3 dB rather
-// than 0 dB, as with the equalizer's bass the speakers rattled from step 14
-// here, where they play clean to step 15 without it.
+// its output.
 // clang-format off
 const std::array<VolumeStepTuning, kVolumeSteps> kVolumeStepTuning = {{
         // Step 0: silence
@@ -141,14 +139,14 @@ const std::array<VolumeStepTuning, kVolumeSteps> kVolumeStepTuning = {{
          {-12, -12, -16, -14, -13, -13, -13, -13, -13, -7, -7, -7},
          {25, 10, 10, 10, 25, 25, 25, 25, 25, 25, 25, 25},
          {250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250},
-         3, true, 2, -4, 10, 100, -3, 0},
+         3, true, 2, -4, 10, 100, 0, 0},
         // Step 15
         {true,
          {1, 3, 2, -1, -3, -1, 0, -1, 0, 1, 2, 3},
          {-12, -12, -16, -14, -13, -13, -13, -13, -13, -7, -7, -7},
          {25, 10, 10, 10, 25, 25, 25, 25, 25, 25, 25, 25},
          {250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250},
-         3, true, 2, -4, 10, 100, -3, 0},
+         3, true, 2, -4, 10, 100, 0, 0},
 }};
 
 // For each speaker: its filters' centre (Hz), bandwidth (Hz) and gain (dB).
