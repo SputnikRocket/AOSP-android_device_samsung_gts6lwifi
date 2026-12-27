@@ -21,7 +21,8 @@
  * stereo. The codec's routing, filter and gains are stock's (its mixer paths,
  * for the CS48L32 family): ASP1's first channel is the sub microphone and its
  * second the main one, as stock's stereo paths have them, and mono is the
- * main microphone, as stock's.
+ * main microphone, as stock's. Recordings have stock's processing as well
+ * (MicTuning.h).
  */
 
 #define LOG_TAG "AHAL_StreamInMics"
@@ -35,6 +36,7 @@
 
 #include <aidl/android/media/audio/common/AudioSource.h>
 #include <android-base/logging.h>
+#include <android-base/properties.h>
 #include <audio_utils/clock.h>
 #include <tinyalsa/mixer.h>
 #include <tinyalsa/pcm.h>
@@ -54,12 +56,15 @@ namespace aidl::android::hardware::audio::core::gts6lwifi {
 
 namespace {
 
+// Set to false to record without the microphones' tuning, from the next
+// start: for comparison
+constexpr char kTuningProperty[] = "vendor.audio.mic_tuning";
+
 // The sound card's second PCM: the ADSP's MultiMedia2 stream
 constexpr unsigned int kCard = 0;
 constexpr unsigned int kDevice = 1;
 
-constexpr unsigned int kPcmChannels = 2;  // sub, main
-constexpr unsigned int kMainChannel = 1;
+constexpr unsigned int kPcmChannels = kMicCount;
 
 // Stock's gains: 15 dB, but 11 dB for stereo recording, and 16 dB more,
 // digitally, for voice recognition
@@ -95,6 +100,17 @@ MicGains gainsFor(const SinkMetadata& metadata, size_t channels) {
         return kVoiceRecognitionGains;
     }
     return channels == 2 ? kStereoGains : kGains;
+}
+
+// Whether a stream is a plain recording, which stock processes. The other
+// sources need the microphones as they are: Android's own processing for
+// calls, speech recognizers, and the apps that ask for unprocessed sound.
+bool isRecording(const SinkMetadata& metadata) {
+    return !metadata.tracks.empty() &&
+           std::all_of(metadata.tracks.begin(), metadata.tracks.end(), [](const auto& track) {
+               return track.source == AudioSource::DEFAULT || track.source == AudioSource::MIC ||
+                      track.source == AudioSource::CAMCORDER;
+           });
 }
 
 bool setValue(struct mixer* mixer, const char* name, int value) {
@@ -157,7 +173,8 @@ StreamInMics::StreamInMics(StreamContext&& context, const SinkMetadata& sinkMeta
       StreamCommonImpl(&mContextInstance, sinkMetadata),
       mSampleRate(getContext().getSampleRate()),
       mChannels(channelCount(getContext())),
-      mGains(gainsFor(sinkMetadata, mChannels)) {}
+      mGains(gainsFor(sinkMetadata, mChannels)),
+      mRecording(isRecording(sinkMetadata)) {}
 
 StreamInMics::~StreamInMics() {
     cleanupWorker();
@@ -195,6 +212,11 @@ StreamInMics::~StreamInMics() {
 ::android::status_t StreamInMics::start() {
     if (mPcm != nullptr || mSilence) {
         return ::android::OK;  // resuming after a pause
+    }
+
+    mTuner.reset();
+    if (mRecording && ::android::base::GetBoolProperty(kTuningProperty, true)) {
+        mTuner.emplace(mSampleRate, mChannels);
     }
 
     struct pcm_config config = {};
@@ -244,19 +266,23 @@ StreamInMics::~StreamInMics() {
         LOG(WARNING) << __func__ << ": read failed: " << pcm_get_error(mPcm);
         return ::android::INVALID_OPERATION;
     }
-    if (mChannels == kPcmChannels) {
+    if (mTuner.has_value()) {
+        mTuner->process(mBuffer.data(), out, frameCount);
+    } else if (mChannels == kPcmChannels) {
         std::copy(mBuffer.begin(), mBuffer.begin() + frameCount * kPcmChannels, out);
     } else {
         for (size_t i = 0; i < frameCount; i++) {
-            out[i] = mBuffer[i * kPcmChannels + kMainChannel];
+            out[i] = mBuffer[i * kPcmChannels + kMainMic];
         }
     }
     *actualFrameCount = frameCount;
-    *latencyMs = static_cast<int32_t>(pcm_get_buffer_size(mPcm) * MILLIS_PER_SECOND / mSampleRate);
+    *latencyMs = static_cast<int32_t>((pcm_get_buffer_size(mPcm) + tuningLatencyFrames()) *
+                                      MILLIS_PER_SECOND / mSampleRate);
     return ::android::OK;
 }
 
-// The position counts the frames read: add those captured, not read yet.
+// The position counts the frames read: add those captured, not read yet, and
+// those that are still to come out of the tuning.
 ::android::status_t StreamInMics::refinePosition(StreamDescriptor::Position* position) {
     if (mPcm == nullptr) {
         return ::android::OK;
@@ -266,9 +292,13 @@ StreamInMics::~StreamInMics() {
     if (pcm_get_htimestamp(mPcm, &avail, &timestamp) != 0) {
         return ::android::OK;  // not running yet
     }
-    position->frames += avail;
+    position->frames += avail + tuningLatencyFrames();
     position->timeNs = audio_utils_ns_from_timespec(&timestamp);
     return ::android::OK;
+}
+
+size_t StreamInMics::tuningLatencyFrames() const {
+    return mTuner.has_value() ? mTuner->latencyFrames() : 0;
 }
 
 void StreamInMics::closePcm() {
