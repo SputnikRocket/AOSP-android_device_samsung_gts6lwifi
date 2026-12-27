@@ -39,9 +39,9 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  src/libcamera/pipeline/simple/simple.cpp           |  13 +
  src/libcamera/software_isp/software_isp.cpp        |  16 +-
  src/libcamera/software_isp/swstats_cpu.cpp         |  60 +++-
- test/ipa/libipa/af_contrast.cpp                    | 161 ++++++++++
+ test/ipa/libipa/af_contrast.cpp                    | 181 +++++++++++
  test/ipa/libipa/meson.build                        |   1 +
- 17 files changed, 1035 insertions(+), 6 deletions(-)
+ 17 files changed, 1055 insertions(+), 6 deletions(-)
  create mode 100644 src/ipa/libipa/af_contrast.cpp
  create mode 100644 src/ipa/libipa/af_contrast.h
  create mode 100644 src/ipa/softisp/algorithms/af.cpp
@@ -123,10 +123,10 @@ index 65d826f..cb94db0 100644
  
  } /* namespace libcamera */
 diff --git a/include/libcamera/internal/software_isp/swstats_cpu.h b/include/libcamera/internal/software_isp/swstats_cpu.h
-index 5518709..ce00867 100644
+index 57a29b3..8b772f0 100644
 --- a/include/libcamera/internal/software_isp/swstats_cpu.h
 +++ b/include/libcamera/internal/software_isp/swstats_cpu.h
-@@ -67,7 +67,7 @@ public:
+@@ -68,7 +68,7 @@ public:
  		    y >= (window_.y + window_.height))
  			return;
  
@@ -135,7 +135,7 @@ index 5518709..ce00867 100644
  	}
  
  	void processLine2(uint32_t frame, unsigned int y, const uint8_t *src[], unsigned int statsBufferIndex = 0)
-@@ -88,6 +88,14 @@ private:
+@@ -89,6 +89,14 @@ private:
  	using statsProcessFn = void (SwStatsCpu::*)(const uint8_t *src[], SwIspStats &stats);
  	using processFrameFn = void (SwStatsCpu::*)(MappedFrameBuffer &in);
  
@@ -150,7 +150,7 @@ index 5518709..ce00867 100644
  	int setupStandardBayerOrder(BayerFormat::Order order);
  	/* Bayer 8 bpp unpacked */
  	void statsBGGR8Line0(const uint8_t *src[], SwIspStats &stats);
-@@ -102,6 +110,10 @@ private:
+@@ -103,6 +111,10 @@ private:
  	void statsBGGR12PLine0(const uint8_t *src[], SwIspStats &stats);
  	void statsGBRG12PLine0(const uint8_t *src[], SwIspStats &stats);
  
@@ -161,7 +161,7 @@ index 5518709..ce00867 100644
  	void processBayerFrame2(MappedFrameBuffer &in);
  
  	processFrameFn processFrame_;
-@@ -109,12 +121,21 @@ private:
+@@ -110,12 +122,21 @@ private:
  	/* Variables set by configure(), used every line */
  	statsProcessFn stats0_;
  	statsProcessFn stats2_;
@@ -1177,7 +1177,7 @@ index 627625b..1372e0c 100644
  	debayer_->moveToThread(&ispWorkerThread_);
  }
 diff --git a/src/libcamera/software_isp/swstats_cpu.cpp b/src/libcamera/software_isp/swstats_cpu.cpp
-index 7463381..9755b3e 100644
+index a46fec7..aa5e91f 100644
 --- a/src/libcamera/software_isp/swstats_cpu.cpp
 +++ b/src/libcamera/software_isp/swstats_cpu.cpp
 @@ -157,6 +157,19 @@ namespace libcamera {
@@ -1259,7 +1259,7 @@ index 7463381..9755b3e 100644
  	}
  
  	sharedStats_->valid = valid;
-@@ -494,6 +537,10 @@ int SwStatsCpu::configure(const StreamConfiguration &inputCfg, unsigned int stat
+@@ -508,6 +551,10 @@ int SwStatsCpu::configure(const StreamConfiguration &inputCfg, unsigned int stat
  	if (bayerFormat.packing == BayerFormat::Packing::None &&
  	    setupStandardBayerOrder(bayerFormat.order) == 0) {
  		processFrame_ = &SwStatsCpu::processBayerFrame2;
@@ -1270,7 +1270,7 @@ index 7463381..9755b3e 100644
  		switch (bayerFormat.bitDepth) {
  		case 8:
  			stats0_ = &SwStatsCpu::statsBGGR8Line0;
-@@ -526,17 +573,21 @@ int SwStatsCpu::configure(const StreamConfiguration &inputCfg, unsigned int stat
+@@ -540,17 +587,21 @@ int SwStatsCpu::configure(const StreamConfiguration &inputCfg, unsigned int stat
  		xShift_ = 0;
  		sumShift_ = 0;
  		processFrame_ = &SwStatsCpu::processBayerFrame2;
@@ -1292,7 +1292,7 @@ index 7463381..9755b3e 100644
  			return 0;
  		default:
  			break;
-@@ -588,6 +639,13 @@ void SwStatsCpu::setWindow(const Rectangle &window)
+@@ -602,6 +653,13 @@ void SwStatsCpu::setWindow(const Rectangle &window)
  	window_.width = (window_.width > xShift_ ? window_.width - xShift_ : 0);
  	window_.width &= ~(patternSize_.width - 1);
  	window_.height &= ~(patternSize_.height - 1);
@@ -1306,7 +1306,7 @@ index 7463381..9755b3e 100644
  }
  
  void SwStatsCpu::processBayerFrame2(MappedFrameBuffer &in)
-@@ -607,7 +665,7 @@ void SwStatsCpu::processBayerFrame2(MappedFrameBuffer &in)
+@@ -621,7 +679,7 @@ void SwStatsCpu::processBayerFrame2(MappedFrameBuffer &in)
  		/* linePointers[0] is not used by any stats0_ functions */
  		linePointers[1] = src;
  		linePointers[2] = src + stride_;
@@ -1317,10 +1317,10 @@ index 7463381..9755b3e 100644
  }
 diff --git a/test/ipa/libipa/af_contrast.cpp b/test/ipa/libipa/af_contrast.cpp
 new file mode 100644
-index 0000000..0f28f45
+index 0000000..f52c0b0
 --- /dev/null
 +++ b/test/ipa/libipa/af_contrast.cpp
-@@ -0,0 +1,161 @@
+@@ -0,0 +1,181 @@
 +/* SPDX-License-Identifier: GPL-2.0-or-later */
 +/*
 + * Contrast detection autofocus tests
@@ -1469,6 +1469,26 @@ index 0000000..0f28f45
 +
 +		af.pause(AfContrast::Pause::Resume);
 +		ASSERT_EQ(af.pauseState() == AfContrast::PauseState::Running, true);
++
++		/* The tuning can keep the scan to a part of the lens' range */
++		ValueNode limited;
++		limited.add("defaultPosition", std::make_unique<ValueNode>(299));
++		limited.add("maxPosition", std::make_unique<ValueNode>(399));
++		limited.add("coarseStep", std::make_unique<ValueNode>(32));
++		limited.add("fineStep", std::make_unique<ValueNode>(8));
++
++		AfContrast ranged;
++		ASSERT_EQ(ranged.init(limited, 0, 1023), 0);
++		ranged.setMode(AfContrast::Mode::Auto);
++		for (int peak : { 0, 37, 299, 399 }) {
++			ranged.trigger();
++			ASSERT_EQ(run(ranged, Scene(peak, 9.0)) > 0, true);
++			ASSERT_EQ(ranged.state() == AfContrast::State::Focused, true);
++			ASSERT_NEAR(ranged.position(), peak, 8);
++		}
++		ranged.trigger();
++		ASSERT_EQ(run(ranged, Scene(500, 9.0)) > 0, true);
++		ASSERT_EQ(ranged.position(), 399);
 +
 +		/* Invalid tuning data */
 +		ValueNode invalid;

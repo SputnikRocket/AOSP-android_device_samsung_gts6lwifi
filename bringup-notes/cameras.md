@@ -110,3 +110,10 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   An open camera that nobody takes pictures with stops after three seconds.
   Tested on a PC with simulated cameras, with the locks held over the pause;
   how long the sensors take to start again is for the tablet to show.
+
+- 2026-12-27 `514017d` **camera: Tell libcamera the sensors' delays**
+  From stock's sensor data. Built, with libcamera's tests; not run on the
+  tablet yet.
+
+- 2026-12-27 `9afebbf` **camera: Search for the focus where stock does**
+  From stock's autofocus tuning. Tested with simulated contrast curves only.

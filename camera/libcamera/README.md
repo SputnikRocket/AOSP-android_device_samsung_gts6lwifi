@@ -73,6 +73,9 @@ Device specifics:
   [`25-agc-flicker.patch`](../../patches/external/libcamera-upstream/25-agc-flicker.patch)
   adds `AeFlickerMode` and `AeFlickerPeriod`, against the flicker of lamps
   on 50 and 60 Hz mains.
+  [`15-sensor-properties.patch`](../../patches/external/libcamera-upstream/15-sensor-properties.patch)
+  tells libcamera how many frames the three sensors take to apply their
+  exposure, gain and frame length: two, from stock's sensor data.
 * **Errors.** [`40-debayer-egl-error.patch`](../../patches/external/libcamera-upstream/40-debayer-egl-error.patch)
   gives a frame back that the GPU couldn't process, marked as failed, instead
   of keeping its buffers.
