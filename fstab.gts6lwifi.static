@@ -16,3 +16,4 @@
 /dev/block/by-name/sec_efs                         /mnt/vendor/sec_efs  ext4   ro,nosuid,nodev,noexec,noatime,noload,context=u:object_r:gts6lwifi_efs_file:s0                       wait,nofail
 /dev/block/by-name/efs                             /mnt/vendor/efs      ext4   ro,nosuid,nodev,noexec,noatime,noload,context=u:object_r:gts6lwifi_vendor_efs_file:s0                wait,nofail
 /devices/platform/soc@0/8804000.mmc/mmc_host/mmc*  auto                 auto   defaults                                                                                               voldmanaged=sdcard1:auto,encryptable=userdata
+/devices/platform/soc@0/a6f8800.usb/a600000.usb/xhci-hcd.*.auto/usb* auto             auto   defaults                                                                                               voldmanaged=usb:auto

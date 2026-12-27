@@ -52,3 +52,5 @@ vendor                                             /vendor              erofs  r
 # when it is portable storage: without it, it is mounted for the system
 # only
 /devices/platform/soc@0/8804000.mmc/mmc_host/mmc*  auto                 auto   defaults                                                                                               voldmanaged=sdcard1:auto,encryptable=userdata
+# USB sticks, card readers and drives, on the USB-C port: portable storage only
+/devices/platform/soc@0/a6f8800.usb/a600000.usb/xhci-hcd.*.auto/usb* auto             auto   defaults                                                                                               voldmanaged=usb:auto
