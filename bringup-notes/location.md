@@ -46,6 +46,8 @@ As stock does it:
   read only here, so it may need the file again after each boot. The servers'
   files differ, and the modem refuses some with "invalid parameter" after the
   last part: the HAL then has the framework try the next server, twice at most.
+  On 2026-12-27 it was always the first server's file (about 27400 bytes), and
+  the next server's was taken within 0.6 s.
 * Raw measurements can be asked for with full tracking, for which the receiver
   stays on between them.
 * Satellites, or whole systems, can be blocklisted, and the engine then does
@@ -78,11 +80,11 @@ To check:
   modem is up, and a line for each request the modem refuses. A start of
   Android fills the log and pushes these lines out: `adb shell stop
   vendor.gnss-gts6lwifi` and `start` bring them back.
-* Whether the modem takes the blocklist (0x00b6) and full tracking (field 0x1a
-  of 0x0022). Its own list of what it supports has neither, and ends at
-  0x00aa. That list isn't exact, as it has 0x0035, which the modem refuses. A
-  "Request 0x00b6: QMI error" line after such a restart would settle it: then
-  the HAL shouldn't declare the blocklist.
+* With the sky in view, whether blocklisted satellites stay out of the fix, and
+  whether full tracking (field 0x1a of 0x0022) keeps the carrier's phase
+  continuous. The modem accepts the blocklist (0x00b6). Its own list of
+  supported messages and fields has neither, but isn't reliable: it also has
+  0x0035, which the modem refuses.
 * `adb shell dumpsys location` has the HAL's capabilities, and what the engine
   last reported; the first fix needs the open sky, and may take minutes
   without the orbits.
