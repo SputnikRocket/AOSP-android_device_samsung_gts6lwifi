@@ -260,8 +260,12 @@ with the files from the new run.
   then sets up the logical partitions from the table in the stock `system`
   partition (`androidboot.super_partition`), and mounts `system` and
   `vendor`.
-* **`on fs`** mounts the rest of the fstab, the firmware partition
-  (`apnhlos`) included. `/vendor/firmware/qcom/sm8150/samsung/gts6lwifi`
+* **`on fs`** first makes `persist`, `sec_efs` and `efs`, with the factory's
+  data, read-only in the kernel, and mounts them
+  ([`init.gts6lwifi.rc`](init.gts6lwifi.rc)). They aren't in the fstab, as
+  init writes to an ext4 partition that is, read-only or not, if it wasn't
+  cleanly unmounted. Then it mounts the rest of the fstab, the firmware
+  partition (`apnhlos`) included. `/vendor/firmware/qcom/sm8150/samsung/gts6lwifi`
   is a link to its `image/` directory.
 * **`on post-fs`** loads the kernel modules, the drivers that load firmware
   from `/vendor/firmware` (`firmware_class.path`) when they probe; built

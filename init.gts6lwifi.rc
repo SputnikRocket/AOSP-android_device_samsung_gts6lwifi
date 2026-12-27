@@ -22,6 +22,22 @@ on early-fs
     mkdir /mnt/vendor/persist 0755 root root
 
 on fs
+    # The factory's data, on three of stock's partitions, never to be written.
+    # The kernel refuses writes to them from here on, root's too. Not in the
+    # fstab, whose ext4 partitions init mounts writable first, and has checked,
+    # if they weren't cleanly unmounted. noload leaves the journal alone, and
+    # doesn't mind one that would have to be replayed.
+    exec u:r:gts6lwifi_setro:s0 -- /vendor/bin/blockdev --setro /dev/block/by-name/persist /dev/block/by-name/sec_efs /dev/block/by-name/efs
+    # The sensors' registry
+    mount ext4 /dev/block/by-name/persist /mnt/vendor/persist ro nosuid nodev noexec noatime noload,context=u:object_r:gts6lwifi_persist_file:s0
+    # Samsung's /efs: the speakers' calibration (cirrus/), which the audio HAL
+    # reads. Its owners and modes are stock's, so the HAL (audioserver) can't
+    # read the rest. Named after the partition: /mnt/vendor/efs is another one.
+    mount ext4 /dev/block/by-name/sec_efs /mnt/vendor/sec_efs ro nosuid nodev noexec noatime noload,context=u:object_r:gts6lwifi_efs_file:s0
+    # Stock's /mnt/vendor/efs: the factory's Bluetooth address (bluetooth/),
+    # which set_bdaddr.sh reads, and Wi-Fi address (wifi/), below
+    mount ext4 /dev/block/by-name/efs /mnt/vendor/efs ro nosuid nodev noexec noatime noload,context=u:object_r:gts6lwifi_vendor_efs_file:s0
+
     mount_all /vendor/etc/fstab.${ro.hardware} --early
 
 on post-fs
