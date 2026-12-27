@@ -1,0 +1,18 @@
+Let upstream libcamera's checkout use libyaml
+
+Only external/libcamera, ChromeOS's libcamera, may. This tablet builds
+upstream's, in external/libcamera-upstream.
+
+--- a/Android.bp
++++ b/Android.bp
+@@ -1,6 +1,9 @@
+ cc_library_static {
+     name: "libyaml",
+-    visibility: ["//external/libcamera"],
++    visibility: [
++        "//external/libcamera",
++        "//external/libcamera-upstream",
++    ],
+ 
+     export_include_dirs: [
+         "include",
