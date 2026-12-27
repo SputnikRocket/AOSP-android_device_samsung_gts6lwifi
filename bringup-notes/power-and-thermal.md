@@ -221,3 +221,6 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-27 `05a15e3` **power: Let background tasks use all four small cores, as stock**
 
 - 2026-12-27 `160249f` **power: Read one page at a time from the compressed swap, as stock**
+
+- 2026-12-27 `e0f0c3d` **BoardConfig: Two of GKI's kernel options**
+  Less accounting on each task switch, and a few MB of memory.
