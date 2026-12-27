@@ -43,6 +43,7 @@
 #include <errno.h>
 #include <inttypes.h>
 #include <stddef.h>
+#include <string.h>
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
 #include <sys/mman.h>
@@ -817,11 +818,8 @@ void SensorsSubHal::StopDirectLocked(DirectChannel* channel, int32_t sensor_hand
 Return<void> SensorsSubHal::registerDirectChannel(
         const V1_0::SharedMemInfo& mem, V2_0::ISensors::registerDirectChannel_cb _hidl_cb) {
     const native_handle_t* handle = mem.memoryHandle.getNativeHandle();
-    if (mem.type != V1_0::SharedMemType::ASHMEM) {
-        _hidl_cb(Result::INVALID_OPERATION, -1);
-        return Void();
-    }
-    if (mem.format != V1_0::SharedMemFormat::SENSORS_EVENT || mem.size < sizeof(DirectEvent) ||
+    if (mem.type != V1_0::SharedMemType::ASHMEM ||
+        mem.format != V1_0::SharedMemFormat::SENSORS_EVENT || mem.size < sizeof(DirectEvent) ||
         !handle || handle->numFds < 1) {
         _hidl_cb(Result::BAD_VALUE, -1);
         return Void();
@@ -834,6 +832,8 @@ Return<void> SensorsSubHal::registerDirectChannel(
         _hidl_cb(Result::NO_MEMORY, -1);
         return Void();
     }
+    // The reader knows an event by its counter: none yet
+    memset(base, 0, mem.size);
 
     auto channel = std::make_unique<DirectChannel>();
     channel->base = base;
@@ -849,11 +849,13 @@ Return<void> SensorsSubHal::registerDirectChannel(
     return Void();
 }
 
+// A channel that isn't there is as good as unregistered: the interface only
+// has an error for sensors without direct reports
 Return<Result> SensorsSubHal::unregisterDirectChannel(int32_t channelHandle) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto it = std::find_if(channels_.begin(), channels_.end(),
                            [&](const auto& channel) { return channel->handle == channelHandle; });
-    if (it == channels_.end()) return Result::BAD_VALUE;
+    if (it == channels_.end()) return Result::OK;
     StopDirectLocked(it->get(), -1);
     channels_.erase(it);
     return Result::OK;
