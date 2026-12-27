@@ -7,20 +7,24 @@ The modem's location service (QMI service 16, over QRTR) controls it.
 
 This device's GNSS HAL ([`gnss`](../gnss)) is a client of that service, as
 Qualcomm's stack on stock is (`libloc_api_v02`). It has none of Qualcomm's
-code: the messages are those in the copies of `location_service_v02.h` that AOSP
-published for the Nexus 5X and Code Aurora with Android 9, older versions of
-the same service.
+code. Most messages are those in the copies of `location_service_v02.h` that
+AOSP published for the Nexus 5X and Code Aurora with Android 9, older versions
+of the same service. What came later is from stock's library itself (version
+2.0x81), which has tables of every message's fields and their types; what the
+fields are for is from what its code puts in them.
 
 **Untested on the tablet** so far. What isn't known until it has run there:
 
 * whether this modem starts the location service with mainline's boot: stock's
   modem is up before its framework too, but nothing here has asked it yet;
-* whether it keeps to those older versions of the messages. New fields have types
-  of their own, so it should;
 * whether a position wakes the tablet from suspend: mainline's link to the
   modem has no wakeup source as stock's has. While it's awake, the HAL holds
   it so until a position is handed on. Geofences and full batches only help a
   sleeping tablet if they do wake it;
+* whether this model's antenna and receiver take a second band, such as L5.
+  If they do, `adb shell dumpsys location` and apps for raw measurements have
+  satellites at 1176.45 MHz too, and `gnssSetSignalTypeCapabilitiesCb` in
+  [`Gnss.cpp`](../gnss/Gnss.cpp) should say so;
 * whether it fills in the carrier's phase, and with which sign: it's taken to
   grow with the distance, like the pseudorange, so it should change at the
   rate of `PseudorangeRateMetersPerSecond`. Stock's open source HAL doesn't
@@ -40,6 +44,12 @@ As stock does it:
   are in [`gnss/gps_debug.conf`](../gnss/gps_debug.conf): without them, there
   is no download, and a first fix takes longer. The modem's file system is
   read only here, so it may need the file again after each boot.
+* Raw measurements can be asked for with full tracking, for which the receiver
+  stays on between them.
+* Satellites, or whole systems, can be blocklisted, and the engine then does
+  without them. It can't do without GPS's.
+* The signals' strength is the engine's figure plus 5 dB for what's lost
+  between the antenna and it.
 
 The modem also works by itself while the tablet sleeps, if Android asks:
 
@@ -51,16 +61,11 @@ The modem also works by itself while the tablet sleeps, if Android asks:
 
 Not there, and why:
 
-* **Navigation messages, signals other than L1's, and full tracking on
-  request**: the published versions of the service (the later one is Android
-  9's, 2.0x4A) have no message for them, and nor do they say how a later one
-  would ask. It would take what stock's `libloc_api_v02` sends, captured on
-  the tablet or read from the library. Whether this model's antenna and
-  receiver take L5 at all isn't known either. `GnssData.isFullTracking` is
-  always false, which one VTS test minds.
-* **A satellite blocklist**: likewise. The published messages can only clear
-  the engine's own list. Hiding a satellite from the reports would be no
-  replacement, as positions would still be made with it.
+* **Navigation messages**: Android wants the bits as the satellites send them,
+  and the service doesn't pass those on. It only has what it read from them:
+  stock's library, whose tables have all the messages it knows, has the orbits
+  and clocks of the satellites as numbers. Putting messages together from
+  those would be to make them up.
 * **Assistance over the mobile network (SUPL)**: the messages are known, but
   the modem reaches the server over its own mobile data connection, which this
   model doesn't have. The predicted orbits do the job over Wi-Fi.
@@ -102,3 +107,24 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-26 `38fb630` **gnss: Add geofences and batching in the modem**
   The modem watches geofences and gathers positions by itself while the tablet
   sleeps.
+
+- 2026-12-26 `aad7b9b` **gnss: Correct the GLONASS channels**
+  They were one too high, and so were the carrier frequencies: the published
+  header has the wrong offset.
+
+- 2026-12-26 `c0ea7e6` **gnss: Report the signals' strength at the antenna**
+  With the 5 dB that stock adds for the losses on the way from it.
+
+- 2026-12-26 `703d7ec` **gnss: Add full tracking**
+  Raw measurements with the receiver on all the time, for those who ask.
+
+- 2026-12-26 `82b7825` **gnss: Tell the signals of a satellite apart**
+  Satellites, those in use and raw measurements for each signal, such as L1 and
+  L5, if the receiver takes more than one.
+
+- 2026-12-26 `44322f3` **gnss: Add the satellite blocklist**
+  The engine does without the satellites that Android blocklists.
+
+- 2026-12-26 `de49b8f` **gnss: Stop the engine before what it reports to**
+  The HAL's parts went in the wrong order if it was ever destroyed, which only
+  tests do.
