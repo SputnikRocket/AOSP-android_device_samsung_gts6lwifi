@@ -40,6 +40,18 @@ wide-gamut content is on the screen, `srgb` otherwise (with Natural or Boosted).
 `dumpsys display` lists the plugin, with `mHdrBoostOff=true` at full brightness
 with the sunlight boost on.
 
+On the tablet, with kernel build 161 (2026-12-27), the HDR types and colour
+modes are listed, the panel goes to `auto` for HDR10 and HLG videos and back,
+the plugin is loaded, and the brightness and 20 switches off and on are right.
+Wide-gamut content, and HDR with the sunlight boost on, are still to be tested.
+Of the composer's VTS (`VtsHalGraphicsComposer3_TargetTest`), only
+`GraphicsCompositionTest.ClientComposition` failed: the composer offered to read
+the screen's picture back, which the display controller can't do while it drives
+the panel. A patch has it no longer offer that (to be tested). When the
+composer's client goes away, as after each of these tests, the log has fence
+timeouts of 500 ms: the composer clears its colour matrix then, for which the
+kernel restarts the panel. Switching the screen on and off doesn't do that.
+
 The tablet draws up to 60 frames per second, Android's default, also in Battery
 Saver, where Android's limit is 60, too. When it is critically hot, from 45
 degrees at the skin on, the display's configuration limits it to 30.
@@ -282,3 +294,7 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-26 `a999746` **display: Keep the interface's brightness under HDR with the sunlight boost**
   Android dimmed it from 500 to 360 nits, as it doesn't know of the boost.
+
+- 2026-12-27 `d656249` **graphics: Don't offer readback that the display controller can't do**
+  The kernel refused the frames that were to be read back, which failed a test
+  of the composer's VTS.
