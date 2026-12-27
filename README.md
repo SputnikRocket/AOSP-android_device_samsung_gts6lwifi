@@ -759,13 +759,10 @@ depended on, and the AIDL HALs that replace them here.
   the display gets two lanes, and one whose native mode needs four gets a
   smaller mode, which Android may stretch to correct for non-square pixels.
   Android remembers the resolution last chosen for a display, and goes back
-  to it a few seconds after each connection. drm_hwcomposer gives the
-  tablet's backlight to an external display as well, so that Android may
-  take its brightness for the display's (not patched here); with automatic
-  brightness off, the slider sets the tablet's only. A 5120x1440 display
-  drops the connection after some seconds. The launcher or System UI may
-  crash and restart as a display is plugged in or out, or mirroring is
-  switched: they set up or take down the display's taskbar and status bar at
+  to it a few seconds after each connection. A 5120x1440 display drops the
+  connection after some seconds. The launcher or System UI may crash and
+  restart as a display is plugged in or out, or mirroring is switched: they
+  set up or take down the display's taskbar and status bar at
   the wrong time (AOSP's own, not patched here).
 * **Untested on the tablet** so far: fast charging, the charge limit, the
   ageing compensation, heat throttling of the charging, wake on WLAN,
