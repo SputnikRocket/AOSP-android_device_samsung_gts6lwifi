@@ -15,6 +15,17 @@ steps don't wake it, and are all counted once it wakes; lift to wake still
 turns the screen on. "dumpsys sensorservice" says of each stream whether it
 wakes the tablet.
 
+'Android rotates the screen by Samsung's `auto_rotation` algorithm on the SLPI,
+as on stock, rather than by the accelerometer. **To be tested**: turn the
+tablet to each of its four sides, with auto-rotate on, and see that the
+screen follows. "dumpsys window" names the sensor (`mSensorType`), and the
+log has "auto_rotation: streaming" and its first event. The number of the
+field for the rate in its request, and that its values are Android's in the
+sensor core's frame, are inferred: `sensors.ssc.so` has the messages' fields
+in another library, `libsnsapi.so`. If the screen doesn't follow, take the
+`auto_rotation` line out of `kStandard` in `SensorsSubHal.cpp`: Android then
+goes back to the accelerometer.
+
 See also: the kernel tree's bringup-notes/sensors.md, for the other tree's side, where it has one.
 
 ## Changelog
@@ -228,3 +239,25 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-27 `db7d26f` **sepolicy: Quieten two harmless denials**
   The grip sensors' sub-HAL reads the names of all IIO devices, among them the
   PMICs' ADCs, which it may not and needn't.
+
+- 2026-12-27 `c3fecdd` **sensors: Ask for stock's algorithms as stock does**
+  Samsung's motion algorithms on the SLPI (flat, putdown, movement, free
+  fall, the activity tracker and others) don't take the requests of
+  Qualcomm's sensors. As stock's sensors.ssc.so has it, theirs has an ID of
+  its own, with the rate that the algorithm runs at, which is fixed for
+  each. Their events have a byte for each value, which were read as floats.
+
+- 2026-12-27 `c1d5c54` **sensors: Find the tilt detector, and take linear acceleration from the SLPI**
+  The tilt detector's data type is tilt_ss on stock. And the sensor core has
+  no sensor for linear acceleration: it comes after gravity, in the events
+  of that sensor. Android computed it on the processor instead.
+
+- 2026-12-27 `2bb4451` **sensors: Let the SLPI tell the screen's orientation**
+  Android rotates the screen by the accelerometer, whose events it goes
+  through on the processor for as long as the screen is on. Samsung's
+  auto_rotation algorithm does that on the SLPI, and has an event only when
+  the tablet is turned. Report it as Android's device orientation sensor, as
+  stock's HAL does, which Android then uses instead.
+
+  Its values count quarter turns in the sensor core's frame, which is a
+  quarter turn from Android's here.
