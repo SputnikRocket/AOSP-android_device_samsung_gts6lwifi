@@ -120,13 +120,6 @@
             "Multiplier": 0.001
         },
         {
-            "Name": "pa-thermal",
-            "Type": "POWER_AMPLIFIER",
-            "HotThreshold": ["NAN", "NAN", "NAN", "NAN", "NAN", "NAN", "NAN"],
-            "VrThreshold": "NAN",
-            "Multiplier": 0.001
-        },
-        {
             "Name": "charger-thermal",
             "Type": "UNKNOWN",
             "Hidden": true,
