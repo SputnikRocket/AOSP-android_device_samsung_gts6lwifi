@@ -18,6 +18,7 @@
 
 #include "LocClient.h"
 
+#include <endian.h>
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
 #include <sys/socket.h>

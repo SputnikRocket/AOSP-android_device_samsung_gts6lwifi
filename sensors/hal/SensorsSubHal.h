@@ -126,7 +126,7 @@ struct Sensor {
 struct DirectChannel {
     struct Report {
         int level = 0;
-        int64_t last_ns = 0;  // the last event written's time
+        int64_t last_ns = 0;  // the last event written's time, at first the report's start
     };
 
     ~DirectChannel();

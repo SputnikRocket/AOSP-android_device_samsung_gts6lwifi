@@ -19,7 +19,7 @@
 # unconfigured until one is set. Give it the one Samsung's factory assigned
 # to the tablet, as stock does.
 
-# As stock names it: on the partition efs, mounted read-only (the fstab)
+# As stock names it: on the partition efs, mounted read-only (init.gts6lwifi.rc)
 factory_file=/mnt/vendor/efs/bluetooth/bt_addr
 
 # Print the factory's address. Fails if there is none, or not a usable one.

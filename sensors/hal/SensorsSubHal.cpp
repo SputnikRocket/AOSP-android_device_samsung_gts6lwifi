@@ -43,6 +43,7 @@
 #include <errno.h>
 #include <inttypes.h>
 #include <stddef.h>
+#include <string.h>
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
 #include <sys/mman.h>
@@ -297,6 +298,10 @@ const SscSensorInfo* FindInfo(const std::vector<SscSensorInfo>& found, const cha
     for (const SscSensorInfo& info : found)
         if (info.data_type == type) return &info;
     return nullptr;
+}
+
+bool IsContinuous(const Sensor& sensor) {
+    return (sensor.info.flags & kModeMask) == kContinuous;
 }
 
 bool IsOnChange(const Sensor& sensor) {
@@ -813,11 +818,8 @@ void SensorsSubHal::StopDirectLocked(DirectChannel* channel, int32_t sensor_hand
 Return<void> SensorsSubHal::registerDirectChannel(
         const V1_0::SharedMemInfo& mem, V2_0::ISensors::registerDirectChannel_cb _hidl_cb) {
     const native_handle_t* handle = mem.memoryHandle.getNativeHandle();
-    if (mem.type != V1_0::SharedMemType::ASHMEM) {
-        _hidl_cb(Result::INVALID_OPERATION, -1);
-        return Void();
-    }
-    if (mem.format != V1_0::SharedMemFormat::SENSORS_EVENT || mem.size < sizeof(DirectEvent) ||
+    if (mem.type != V1_0::SharedMemType::ASHMEM ||
+        mem.format != V1_0::SharedMemFormat::SENSORS_EVENT || mem.size < sizeof(DirectEvent) ||
         !handle || handle->numFds < 1) {
         _hidl_cb(Result::BAD_VALUE, -1);
         return Void();
@@ -830,6 +832,8 @@ Return<void> SensorsSubHal::registerDirectChannel(
         _hidl_cb(Result::NO_MEMORY, -1);
         return Void();
     }
+    // The reader knows an event by its counter: none yet
+    memset(base, 0, mem.size);
 
     auto channel = std::make_unique<DirectChannel>();
     channel->base = base;
@@ -845,11 +849,13 @@ Return<void> SensorsSubHal::registerDirectChannel(
     return Void();
 }
 
+// A channel that isn't there is as good as unregistered: the interface only
+// has an error for sensors without direct reports
 Return<Result> SensorsSubHal::unregisterDirectChannel(int32_t channelHandle) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto it = std::find_if(channels_.begin(), channels_.end(),
                            [&](const auto& channel) { return channel->handle == channelHandle; });
-    if (it == channels_.end()) return Result::BAD_VALUE;
+    if (it == channels_.end()) return Result::OK;
     StopDirectLocked(it->get(), -1);
     channels_.erase(it);
     return Result::OK;
@@ -876,7 +882,7 @@ Return<void> SensorsSubHal::configDirectReport(int32_t sensorHandle, int32_t cha
             auto [report, added] = channel->reports.try_emplace(sensorHandle);
             if (added) sensor->direct_reports++;
             report->second.level = level;
-            report->second.last_ns = 0;
+            report->second.last_ns = BoottimeNs();
             UpdateStreamLocked(sensor->stream);
             if (sensor->calibration) UpdateStreamLocked(sensor->calibration);
             token = sensorHandle;
@@ -1297,6 +1303,11 @@ void SensorsSubHal::MakeEventLocked(Sensor* sensor, const SscEvent& event, const
     if (sensor->direct_reports) WriteDirectLocked(sensor, e);
     if (!sensor->enabled) return;
 
+    // Measured before the sensor was activated: the sensor core can still
+    // have events from the last time. Sensors that report changes do report
+    // an older state.
+    if (IsContinuous(*sensor) && e.timestamp < sensor->activated_ns) return;
+
     // A gesture's state as it starts isn't one: it would wake the tablet
     // as soon as the screen turned off
     if (IsOneShot(*sensor) && e.timestamp < sensor->activated_ns + kGestureSettleNs) return;
@@ -1329,7 +1340,7 @@ void SensorsSubHal::WriteDirectLocked(Sensor* sensor, const V2_1::Event& e) {
         if (it == channel->reports.end() || channel->slots == 0) continue;
         DirectChannel::Report& report = it->second;
         int64_t period_ns = static_cast<int64_t>(1e9f / kDirectRates[report.level]);
-        if (report.last_ns && e.timestamp - report.last_ns < period_ns * 9 / 10) continue;
+        if (e.timestamp - report.last_ns < period_ns * 9 / 10) continue;
         report.last_ns = e.timestamp;
 
         // The event, then its counter, which tells the reader it's there

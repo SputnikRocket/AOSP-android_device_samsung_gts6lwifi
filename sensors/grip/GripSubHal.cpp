@@ -58,6 +58,11 @@ namespace {
 constexpr int32_t kTypeBase = static_cast<int32_t>(SensorType::DEVICE_PRIVATE_BASE) + 0x100;
 constexpr char kWifiLabel[] = "proximity-wifi";
 
+// The multi-HAL gives every sensor's direct report requests, without the
+// sub-HAL's index in the handle, to the one sub-HAL with direct channels
+// (sensors/hal). These handles are none of its, so that it refuses them.
+constexpr int32_t kFirstHandle = 0x101;
+
 V2_1::SensorInfo MakeInfo(int32_t handle, const std::string& label) {
     const bool wifi = label == kWifiLabel;
     V2_1::SensorInfo info = {};
@@ -99,7 +104,7 @@ unique_fd OpenLid() {
 
 GripSubHal::GripSubHal() {
     for (GripSensor& grip : GripSensor::FindAll()) {
-        const int32_t handle = static_cast<int32_t>(sensors_.size() + 1);
+        const int32_t handle = kFirstHandle + static_cast<int32_t>(sensors_.size());
         V2_1::SensorInfo info = MakeInfo(handle, grip.label());
         sensors_.push_back({std::move(info), std::move(grip)});
     }
@@ -124,8 +129,9 @@ GripSubHal::~GripSubHal() {
 }
 
 GripSubHal::Sensor* GripSubHal::FindSensor(int32_t handle) {
-    if (handle < 1 || static_cast<size_t>(handle) > sensors_.size()) return nullptr;
-    return &sensors_[handle - 1];
+    if (handle < kFirstHandle) return nullptr;
+    const size_t index = static_cast<size_t>(handle - kFirstHandle);
+    return index < sensors_.size() ? &sensors_[index] : nullptr;
 }
 
 Return<void> GripSubHal::getSensorsList_2_1(V2_1::ISensors::getSensorsList_2_1_cb _hidl_cb) {
