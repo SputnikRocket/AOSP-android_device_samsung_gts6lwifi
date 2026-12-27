@@ -221,3 +221,9 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-27 `05a15e3` **power: Let background tasks use all four small cores, as stock**
 
 - 2026-12-27 `160249f` **power: Read one page at a time from the compressed swap, as stock**
+
+- 2026-12-27 `71ee20b` **thermal: Take the skin temperature's weights from this tablet's stock**
+  They were LineageOS's for the LTE model, with the Wi-Fi power amplifier's
+  thermistor among them. This model's stock has its own in
+  /vendor/etc/mercury.json, for the front and the back, from the AP's, the
+  battery's and the charger's temperatures. Not run on the tablet yet.
