@@ -70,6 +70,6 @@ genrule {
     srcs: ["generators/libcamera_templates/*.tmpl"],
     tools: ["libcamera_mojom_precompile"],
     cmd: "$(location libcamera_mojom_precompile) $(out) " +
-        "$$(dirname $(location generators/libcamera_templates/core_ipa_interface.h.tmpl))",
+        "$$(dirname $(in) | head -n 1)",
     out: ["libcamera_templates.zip"],
 }
