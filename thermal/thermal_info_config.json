@@ -144,7 +144,7 @@
         {
             "Name": "sm5705-fuel-gauge",
             "Type": "BATTERY",
-            "HotThreshold": ["NAN", "NAN", "NAN", 80.0, "NAN", "NAN", 90.0],
+            "HotThreshold": ["NAN", "NAN", "NAN", 50.0, "NAN", "NAN", 80.0],
             "VrThreshold": "NAN",
             "Multiplier": 0.001
         },
