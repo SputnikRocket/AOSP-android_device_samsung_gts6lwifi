@@ -3,9 +3,13 @@
 [tqftpserv](https://github.com/linux-msm/tqftpserv) at
 eb4b9a04ff92d2753ededf32cc3b6ed287f6e29b (2026-10-27): the TFTP server the
 modem fetches files from, and writes files to, over QRTR. Only the files
-the Android build needs, with one change: `log_info()` flushes stdout,
-which it writes to, rather than stderr, so that its lines reach the kernel
-log (`stdio_to_kmsg`) as they happen.
+the Android build needs, with these changes:
+
+* `log_info()` flushes stdout, which it writes to, rather than stderr, so
+  that its lines reach the kernel log (`stdio_to_kmsg`) as they happen;
+* `translate_readonly()` doesn't use the firmware search path uninitialized
+  when it can't be read, write one byte past a buffer when a firmware name
+  fills it, or leak a copy of the name for each remote processor.
 
 db845c's copy (`device/linaro/dragonboard/shared/utils/tqftpserv`) dates
 from 2020. Since then, upstream has fixed what this modem's firmware

@@ -25,7 +25,7 @@ and the kernel tree has its own.
 | GPU (Adreno 640) | Works: upstream Mesa's main branch, built with the tree. The interface is drawn with Vulkan, so that the display controller can compose apps in portrait, too; the home screen there still takes the GPU, as its wallpaper has to be rotated | [GPU](bringup-notes/gpu.md) |
 | Touchscreen | Works, double tap to wake included, and stock's game mode (faster reports) while a game is in front. After most boots it sensed nothing until the screen had been off and on: the kernel now sends the panel's setting for it again once the panel is on, and it has worked after each boot since | [touchscreen](bringup-notes/touchscreen.md) |
 | Wi-Fi (WCN3998) | Station (Passpoint included), hotspot (2.4 and 5 GHz, WPA3) and Wi-Fi Direct, through wpa_supplicant and hostapd over nl80211, with AOSP's Wi-Fi HAL and this device's library for it, which also keeps the tablet connected while it sleeps (wake on WLAN: for its own traffic, a disconnection or a magic packet). See [Known issues](#known-issues) | [Wi-Fi](bringup-notes/wifi.md) |
-| Bluetooth (WCN3998) | Works, A2DP included: the default Bluetooth HAL over the kernel's HCI user channel | [Bluetooth](bringup-notes/bluetooth.md) |
+| Bluetooth (WCN3998) | Works, A2DP included: the default Bluetooth HAL over the kernel's HCI user channel. The controller's data wakes the tablet from suspend (to be tested) | [Bluetooth](bringup-notes/bluetooth.md) |
 | Speakers (four CS35L41) | Stereo on all four, following the screen's rotation, with stock's speaker protection, calibration, volume steps and Sound Booster tuning, on a fast output for low-latency apps and a deep buffer one for media (see [Audio](#audio)). Sound with more channels (4.0 to 7.1.4) plays unmixed, each speaker its own part of it, with the same tuning. Compressed offload is for a display's speakers only: on the tablet's, it would skip their routing and tuning. A surround sound of the HAL's own, for media, on the four speakers with a channel each and for Bluetooth, turned on in Settings | [audio](bringup-notes/audio.md) |
 | Microphones (CS48L33) | Work: the main microphone for mono, both for stereo, with stock's routing, filter and gains | [audio](bringup-notes/audio.md) |
 | Video codecs (Venus) | The hardware decoders (H.264, HEVC, VP8, VP9) and encoders (H.264, VP8), through v4l2_codec2, with stock's limits, ahead of the software ones; the GPU converts screen recordings' RGB for the encoders ([`Encoder.h`](media/Encoder.h)), or the CPU if it can't. H.264, HEVC, VP8 and VP9 play, with seeking, HEVC at up to 2160p60, and screen recording works. The encoder's firmware lists no RGB input. At the full size, the GPU takes 3.3 ms for a picture, and a recording has 59 to 60 frames per second, with the codecs' service at 63 % of a core instead of 97 % with the CPU's conversion; in desktop mode, where the GPU composes the windows as well, 52 to 53 (`gts6lwifi_gpu_converter_test` checks the result, and says how long it takes). To be tested: BT.709 colours for recordings above 720x576, and the decoder's clock by the video's frame rate (needs [`patches/`](patches)). The first video after a restart may stay black in Gallery until it is opened again | [video codecs](bringup-notes/video-codecs.md) |
@@ -737,11 +737,12 @@ depended on, and the AIDL HALs that replace them here.
   the wrong time (AOSP's own, not patched here).
 * **Untested on the tablet** so far: fast charging, the charge limit, the
   ageing compensation, heat throttling of the charging, wake on WLAN,
+  a Bluetooth keyboard or mouse waking the tablet, a random MAC address
+  for each Wi-Fi network,
   sensor batching and direct channels, Lift to wake, the grip sensors, HDR
   and wide colour, the speakers of a display on USB-C, music decoded by the
   ADSP for them, and USB headphones. The fast audio output (touch sounds,
   notifications, games) was silent: fixed, to be tested.
-* **Bluetooth** can't wake the tablet from suspend.
 * No fingerprint sensor yet, and the S Pen, the cameras and location are to be
   tested.
 
