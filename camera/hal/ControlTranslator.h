@@ -50,7 +50,7 @@ class ControlTranslator {
     void focusControls(const CameraMetadata& settings, libcamera::ControlList* controls);
     uint8_t exposureState(const CameraMetadata& settings);
     uint8_t whiteBalanceState(const CameraMetadata& settings);
-    uint8_t focusState(const CameraMetadata& settings) const;
+    uint8_t focusState(const CameraMetadata& settings);
 
     // A value is settled once it hasn't changed much for some frames
     class Settling {
@@ -78,6 +78,9 @@ class ControlTranslator {
     int64_t mFrameDurationNs = 0;
     int32_t mAfState = 0;
     int32_t mAfPauseState = 0;
+    uint8_t mResultFocusMode = 0;
+    // Whether there was a trigger in this focus mode, not cancelled since
+    bool mFocusTriggered = false;
     Settling mExposure;
     Settling mRedGain;
     Settling mBlueGain;

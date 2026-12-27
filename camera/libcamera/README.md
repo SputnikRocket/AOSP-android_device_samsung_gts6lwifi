@@ -73,6 +73,9 @@ Device specifics:
   [`25-agc-flicker.patch`](../../patches/external/libcamera-upstream/25-agc-flicker.patch)
   adds `AeFlickerMode` and `AeFlickerPeriod`, against the flicker of lamps
   on 50 and 60 Hz mains.
+* **Errors.** [`40-debayer-egl-error.patch`](../../patches/external/libcamera-upstream/40-debayer-egl-error.patch)
+  gives a frame back that the GPU couldn't process, marked as failed, instead
+  of keeping its buffers.
 * **White balance.** [`27-awb-hold.patch`](../../patches/external/libcamera-upstream/27-awb-hold.patch)
   has `AwbEnable` keep the last values when it is turned off, for Android's
   lock.

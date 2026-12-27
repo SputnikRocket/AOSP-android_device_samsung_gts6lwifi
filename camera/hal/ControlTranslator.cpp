@@ -283,8 +283,20 @@ uint8_t ControlTranslator::whiteBalanceState(const CameraMetadata& settings) {
                                                      : ANDROID_CONTROL_AWB_STATE_SEARCHING;
 }
 
-uint8_t ControlTranslator::focusState(const CameraMetadata& settings) const {
+uint8_t ControlTranslator::focusState(const CameraMetadata& settings) {
     const uint8_t mode = byteOf(settings, ANDROID_CONTROL_AF_MODE, ANDROID_CONTROL_AF_MODE_OFF);
+    if (mode != mResultFocusMode) mFocusTriggered = false;
+    mResultFocusMode = mode;
+    switch (byteOf(settings, ANDROID_CONTROL_AF_TRIGGER, ANDROID_CONTROL_AF_TRIGGER_IDLE)) {
+        case ANDROID_CONTROL_AF_TRIGGER_START:
+            mFocusTriggered = true;
+            break;
+        case ANDROID_CONTROL_AF_TRIGGER_CANCEL:
+            mFocusTriggered = false;
+            break;
+        default:
+            break;
+    }
     if (mode == ANDROID_CONTROL_AF_MODE_OFF) return ANDROID_CONTROL_AF_STATE_INACTIVE;
 
     if (isContinuous(mode)) {
@@ -305,6 +317,9 @@ uint8_t ControlTranslator::focusState(const CameraMetadata& settings) const {
         }
     }
 
+    // libcamera keeps the last scan's result, and may already have the state of
+    // a trigger that comes with a later frame
+    if (!mFocusTriggered) return ANDROID_CONTROL_AF_STATE_INACTIVE;
     switch (mAfState) {
         case controls::AfStateScanning:
             return ANDROID_CONTROL_AF_STATE_ACTIVE_SCAN;

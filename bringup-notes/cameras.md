@@ -89,3 +89,24 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   With SELinux enforcing, the HAL couldn't have listed /dev/dri, where Mesa
   looks for the GPU, and would have had no pictures. Found by checking what it
   opens against the compiled policy.
+
+- 2026-12-27 `5f7a8a5` **camera: Keep each frame long enough for its exposure**
+  Only the frames with new statistics, every fourth, were long enough for a
+  long exposure, so in the dark the others would have been cut to 1/30 s.
+  Checked with exposures of up to 9000 lines.
+
+- 2026-12-27 `b81e720` **camera: Complete the frames that the GPU couldn't process**
+  libcamera kept their buffers, and the HAL gave the camera up after five
+  seconds. Now only the frame is lost.
+
+- 2026-12-27 `b89224e` **camera: Leave the buffers alone that aren't free yet**
+  The HAL wrote into buffers whose fence took more than a second, and didn't
+  give back the fences that it hadn't waited for.
+
+- 2026-12-27 `1f37e5f` **camera: Report no focus once an app cancelled it**
+  In the automatic mode, a cancelled focus still read as locked.
+
+- 2026-12-27 `68e7339` **camera: Stop the camera while no requests come**
+  An open camera that nobody takes pictures with stops after three seconds.
+  Tested on a PC with simulated cameras, with the locks held over the pause;
+  how long the sensors take to start again is for the tablet to show.
