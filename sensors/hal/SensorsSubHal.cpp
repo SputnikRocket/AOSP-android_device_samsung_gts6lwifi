@@ -131,6 +131,7 @@ struct Mapping {
     const char* calibration;  // the data type of its calibration, if any
     uint32_t mode;
     bool wakeup;
+    const char* permission = "";  // that a vendor sensor's apps need, if any
 };
 
 namespace {
@@ -196,59 +197,68 @@ const Mapping kStandard[] = {
 // The device orientation (device_orient) stays a vendor sensor: Android's
 // type for it would replace the accelerometer for rotating the screen, and
 // its values' meaning isn't known.
-const char* const kVendor[] = {
+//
+// Android asks apps for the permissions of the types it knows. Those that
+// tell the same of the user, under a type of their own, name it here.
+constexpr char kActivityPermission[] = "android.permission.ACTIVITY_RECOGNITION";
+constexpr char kHeartRatePermission[] = "android.permission.health.READ_HEART_RATE";
+struct VendorSensor {
+    const char* data_type;
+    const char* permission = "";
+};
+const VendorSensor kVendor[] = {
         // Qualcomm's
-        "accel_cal",
-        "sensor_temperature",
-        "rgb",
-        "ultra_violet",
-        "hall",
-        "sar",
-        "ppg",
-        "heart_rate",
-        "thermopile",
-        "amd",
-        "rmd",
-        "device_orient",
-        "facing",
-        "basic_gestures",
-        "multishake",
-        "bring_to_ear",
-        "fmv",
-        "dpc",
-        "cmc",
-        "distance_bound",
-        "offbody_detect",
-        "pedometer_wrist",
-        "psmd",
-        "motion_detect",
+        {"accel_cal"},
+        {"sensor_temperature"},
+        {"rgb"},
+        {"ultra_violet"},
+        {"hall"},
+        {"sar"},
+        {"ppg", kHeartRatePermission},
+        {"heart_rate", kHeartRatePermission},
+        {"thermopile"},
+        {"amd"},
+        {"rmd"},
+        {"device_orient"},
+        {"facing"},
+        {"basic_gestures"},
+        {"multishake"},
+        {"bring_to_ear"},
+        {"fmv"},
+        {"dpc"},
+        {"cmc"},
+        {"distance_bound"},
+        {"offbody_detect"},
+        {"pedometer_wrist", kActivityPermission},
+        {"psmd"},
+        {"motion_detect"},
         // Stock's
-        "auto_rotation",
-        "light_cct",
-        "flicker",
-        "device_position",
-        "putdown",
-        "flat",
-        "movement",
-        "free_fall",
-        "call_gesture",
-        "pocket_mode",
-        "led_cover_event",
-        "wireless_charging_detection",
-        "sar_backoff_motion",
-        "step_count_alert",
-        "any_motion_detector",
-        "interrupt_gyro",
-        "activity_tracker",
-        "change_location_trigger",
+        {"auto_rotation"},
+        {"light_cct"},
+        {"flicker"},
+        {"device_position"},
+        {"putdown"},
+        {"flat"},
+        {"movement"},
+        {"free_fall"},
+        {"call_gesture"},
+        {"pocket_mode"},
+        {"led_cover_event"},
+        {"wireless_charging_detection"},
+        {"sar_backoff_motion"},
+        {"step_count_alert", kActivityPermission},
+        {"any_motion_detector"},
+        {"interrupt_gyro"},
+        {"activity_tracker", kActivityPermission},
+        {"change_location_trigger"},
 };
 
 std::vector<Mapping> AllMappings() {
     std::vector<Mapping> mappings(std::begin(kStandard), std::end(kStandard));
     int32_t type = static_cast<int32_t>(SensorType::DEVICE_PRIVATE_BASE);
-    for (const char* data_type : kVendor)
-        mappings.push_back({data_type, static_cast<SensorType>(type++), nullptr, Kind::kRaw,
-                            nullptr, kModeOfStream, false});
+    for (const VendorSensor& v : kVendor)
+        mappings.push_back({v.data_type, static_cast<SensorType>(type++), nullptr, Kind::kRaw,
+                            nullptr, kModeOfStream, false, v.permission});
     return mappings;
 }
 
@@ -510,7 +520,7 @@ void SensorsSubHal::BuildSensors(const std::vector<SscSensorInfo>& found) {
                 mode == kContinuous && info->fifo_size > 0
                         ? static_cast<uint32_t>(std::min<int64_t>(info->fifo_size, INT32_MAX))
                         : 0;
-        si.requiredPermission = "";
+        si.requiredPermission = m.permission;
         si.flags = mode | (wakeup ? kWakeUp : 0);
         // Direct report, at the rate levels its rates reach
         if (mode == kContinuous && m.kind != Kind::kRaw) {
