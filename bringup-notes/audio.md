@@ -426,3 +426,20 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   For plain recordings and videos only. To be tested: a voice at 1 and 3 m, a
   loud sound and the quiet after it, and wind, each next to a recording with
   `setprop vendor.audio.mic_tuning 0`.
+
+- 2026-12-27 `33ac835` **audio: Give each speaker its own equalizer, not the opposite one's**
+  Stock's tuning file has them as sets A to D, taken for FL, FR, RL and RR; its
+  engine, run on a PC, plays them the other way round: A on RR, D on FL.
+
+- 2026-12-27 `5137de4` **audio: Work the speakers' dynamics as stock's engine does**
+  Next to stock's engine, run on a PC, ours had up to 25 times its distortion
+  of full-scale bass (6.6 % at 75 Hz, against 0.26 %) and played it up to 2 dB
+  louder, which is likely what clicks at steps 14 and 15. Split and scale the
+  three lowest bands in time, as stock does, and match its levels: tones come
+  out within 0.4 dB of stock's, with its distortion. To be tested on the
+  tablet: loud, bass-heavy music at steps 13 to 15.
+
+- 2026-12-27 `d8bfa71` **audio: Stock's limiter at the top two volume steps again**
+  The -3 dB there was against the rattle, which the two changes above should
+  cure. If the speakers still rattle, `limiterDb` in `SpeakerTuning.cpp` is
+  where to turn it back.

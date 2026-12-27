@@ -489,9 +489,9 @@ off, to compare, from the next recording.
 Stock tunes the speakers with Samsung's Sound Booster, an effect in front of
 them that equalizes each speaker and, for media, compresses more as the
 volume rises. The HAL applies the same tuning, in its own processing
-([`SpeakerDsp.cpp`](audio/SpeakerDsp.cpp)), written from a static analysis
-of stock's engine (never run): its structure, curves, detectors and timing,
-and the tuning it is given for this tablet, which is in
+([`SpeakerDsp.cpp`](audio/SpeakerDsp.cpp)), written from an analysis of
+stock's engine and measurements of it, run on a PC: its structure, curves,
+detectors and timing, and the tuning it is given for this tablet, which is in
 [`SpeakerTuning.cpp`](audio/SpeakerTuning.cpp). Nothing of Samsung's is
 needed on the tablet for it. For each speaker, after the routing, in
 stock's order:
@@ -501,31 +501,28 @@ stock's order:
   again after them);
 * a slow boost of quiet passages (up to 3 dB, from the peak over the last
   second);
-* twelve bands' dynamics, on 512-point spectra (10.7 ms frames, every
-  5.3 ms): a gain at low levels and a level at full scale for each band,
-  from crossovers at 175, 376, 800 Hz (stock's low filter bank), then 655,
-  900, 1250, 1750, 3000, 5000, 7000, 9000 and 11000 Hz (its spectral bands);
+* the dynamics of twelve bands, a gain at low levels and a level at full
+  scale for each: the three lowest split by steep filters at 175, 376 and
+  800 Hz, and each scaled in time, so that loud bass stays clean; the nine
+  above, from 655, 900, 1250, 1750, 3000, 5000, 7000, 9000 and 11000 Hz,
+  measured on 512-point spectra and scaled by a filter that follows them;
 * a full-band RMS compressor, and a peak limiter, with a 5.3 ms lookahead.
 
 The dynamics follow the volume step: AudioFlinger gives the HAL each track's
 volume in the stream's metadata, and the step is the loudest track's, by
 stock's volume table. At steps 1 and 2 the bands do nothing; from step 3
 they hold loud sounds down, more at each step, and from step 4 they also
-lift quiet ones a little. One departure from stock, as this tablet's
-speakers strain with bass at the top steps where stock's protection holds
-them back: the limiter is at -3 dB at steps 14 and 15. The
-processing delays the speakers by 16 ms (768 frames, in the latency and the
-position the HAL reports). For the four speakers it takes about 90 million
-instructions per second of sound, counted on a PC: the four speakers'
-filters run side by side, two to a vector register, and the bands' spectra
-come from a real FFT, half the size of a complex one.
+lift quiet ones a little. The processing delays the speakers by 16 ms (768
+frames, in the latency and the position the HAL reports). For the four
+speakers it takes about 175 million instructions per second of sound, counted
+on a PC.
 `atest gts6lwifi_speaker_dsp_test` checks the filters, the curves, the
 bands and the limiter. `setprop vendor.audio.speaker_tuning 0` turns the
 tuning off, to compare.
 
-Where the analysis left a choice, it is ours: the spectral bands' overlap (a
-third of an octave each side of a crossover), and stock's low bands, which
-it splits with IIR filters, done on the same spectra.
+Next to stock's engine, on a PC, at the top step: tones from 60 Hz to 9 kHz
+come out within 0.4 dB of its level, and full-scale bass tones have its
+distortion (0.2 to 0.3 % from 75 to 240 Hz).
 
 ### Surround sound
 

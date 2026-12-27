@@ -49,6 +49,40 @@ float peak(const float* samples, size_t count) {
     return result;
 }
 
+// The level of a tone's RMS, in dB of its amplitude: 0 for a full-scale one
+float rmsDb(const float* samples, size_t count) {
+    double power = 0;
+    for (size_t i = 0; i < count; i++) power += static_cast<double>(samples[i]) * samples[i];
+    return db(std::sqrt(2 * power / static_cast<double>(count)));
+}
+
+// What a tone has besides itself, against the tone, over whole periods of it
+float distortionDb(const float* samples, size_t count, float frequencyHz) {
+    std::complex<double> bin;
+    double power = 0;
+    for (size_t n = 0; n < count; n++) {
+        const double x = samples[n];
+        bin += std::polar(x, -2 * std::numbers::pi * frequencyHz * static_cast<double>(n) / kRate);
+        power += x * x;
+    }
+    const double tone = 2 * std::norm(bin) / static_cast<double>(count);
+    return db(std::sqrt((power - tone) / tone));
+}
+
+// Plays the samples, in whole blocks
+template <class Stage>
+std::vector<float> play(Stage& stage, std::vector<float> samples) {
+    samples.resize(samples.size() / kBlock * kBlock);
+    for (size_t i = 0; i < samples.size(); i += kBlock) {
+        if constexpr (std::is_same_v<Stage, LowBands>) {
+            LowBands::process<1>({&stage}, {&samples[i]});
+        } else {
+            stage.process(&samples[i]);
+        }
+    }
+    return samples;
+}
+
 TEST(SpeakerDspTest, FftRoundTrip) {
     constexpr size_t kSize = 512;
     Fft fft(kSize);
@@ -167,9 +201,11 @@ TEST(SpeakerDspTest, BandCurve) {
     EXPECT_FLOAT_EQ(curve.outputDb(-10), -16.625);
     // No gain, full scale out: no change
     const GainCurve flat = bandCurve(0, 0);
-    for (float level : {-96.0f, -60.0f, -30.0f, -5.0f, 0.0f, 3.0f}) {
+    for (float level : {-96.0f, -60.0f, -30.0f, -5.0f, 0.0f}) {
         EXPECT_FLOAT_EQ(flat.gainDb(level), 0) << level;
     }
+    // Above the last point, the output stays at its level
+    EXPECT_FLOAT_EQ(curve.outputDb(6), -12);
 }
 
 TEST(SpeakerDspTest, StepTuning) {
@@ -180,8 +216,7 @@ TEST(SpeakerDspTest, StepTuning) {
         EXPECT_TRUE(tuning.bandsEnabled);
         EXPECT_TRUE(tuning.compressorEnabled);
         EXPECT_EQ(tuning.outputGainDb, 0);
-        // Stock's 0 dB, but -3 dB at the two top steps, where the speakers rattled
-        EXPECT_EQ(tuning.limiterDb, step >= 14 ? -3 : 0);
+        EXPECT_EQ(tuning.limiterDb, 0);
         for (size_t band = 0; band < kTuningBands; band++) {
             EXPECT_LE(tuning.bandFullScaleDb[band], 0);
             EXPECT_LE(tuning.bandFullScaleDb[band],
@@ -202,53 +237,111 @@ TEST(SpeakerDspTest, VolumeSteps) {
     EXPECT_EQ(volumeStepFor(2), 15);
 }
 
-// With no dynamics, the bands put the signal back together, a block late
-TEST(SpeakerDspTest, BandsReconstruct) {
-    MultibandCompressor bands(kRate);
+TEST(SpeakerDspTest, CrossoverSplits) {
+    // Steep each side of the cutoff, and all of the power between the two
+    for (const std::vector<double>& dampings :
+         {std::vector{0.2096, 0.6872}, std::vector{0.1194, 0.4052, 0.7768}}) {
+        for (float frequency : {200.0f, 400.0f, 800.0f}) {
+            Crossover crossover(kRate, 400, dampings);
+            std::vector<float> low = sine(frequency, 1, 48000);
+            std::vector<float> high(low.size());
+            Crossover::split<1>({&crossover}, {low.data()}, {high.data()}, low.size());
+            const float lowDb = rmsDb(&low[24000], 24000);
+            const float highDb = rmsDb(&high[24000], 24000);
+            if (frequency == 400) {
+                EXPECT_NEAR(lowDb, -3.01, 0.05);
+                EXPECT_NEAR(highDb, -3.01, 0.05);
+            } else {
+                EXPECT_NEAR(frequency < 400 ? lowDb : highDb, 0, 0.05);
+                EXPECT_LT(frequency < 400 ? highDb : lowDb, -40);
+            }
+        }
+    }
+}
+
+// With no dynamics, the low bands pass every frequency at its level
+TEST(SpeakerDspTest, LowBandsReconstruct) {
+    for (float frequency : {60.0f, 175.0f, 250.0f, 376.0f, 600.0f, 800.0f, 5000.0f}) {
+        LowBands bands(kRate);
+        bands.set(kVolumeStepTuning[1]);
+        const std::vector<float> tone = play(bands, sine(frequency, 0.5f, kBlock * 200));
+        EXPECT_NEAR(rmsDb(&tone[kBlock * 100], kBlock * 100), db(0.5), 0.15) << frequency;
+    }
+}
+
+// With no dynamics, the high bands' filter is only a delay of a block
+TEST(SpeakerDspTest, HighBandsReconstruct) {
+    HighBands bands(kRate);
     bands.set(kVolumeStepTuning[1]);
     std::vector<float> in(kBlock * 40);
     std::mt19937 random(2);
     std::uniform_real_distribution<float> uniform(-0.5, 0.5);
     for (float& x : in) x = uniform(random);
-    std::vector<float> out = in;
-    for (size_t i = 0; i < out.size(); i += kBlock) bands.process(&out[i]);
-    for (size_t n = 2 * kBlock; n < out.size(); n++) {
+    const std::vector<float> out = play(bands, in);
+    for (size_t n = kBlock; n < out.size(); n++) {
         ASSERT_NEAR(out[n], in[n - kBlock], 1e-4) << n;
     }
 }
 
-// At the top step, a full-scale tone comes out at its band's level
+// At the top step, a loud tone comes out at its band's level, and a quiet one
+// with its gain. The levels are RMS: a full-scale tone's is -3 dB.
 TEST(SpeakerDspTest, BandsCompress) {
     const VolumeStepTuning& top = kVolumeStepTuning[kVolumeSteps - 1];
-    MultibandCompressor bands(kRate);
-    bands.set(top);
-    std::vector<float> tone = sine(4000, 1, kBlock * 400);  // band 7: 3 to 5 kHz
-    for (size_t i = 0; i < tone.size(); i += kBlock) bands.process(&tone[i]);
-    const float outDb = db(peak(&tone[tone.size() - 4 * kBlock], 4 * kBlock));
-    EXPECT_NEAR(outDb, top.bandFullScaleDb[7], 0.5);
+    const auto settled = [&](auto&& bands, float frequency, float amplitude) {
+        bands.set(top);
+        const std::vector<float> out = play(bands, sine(frequency, amplitude, kBlock * 400));
+        return rmsDb(&out[kBlock * 300], kBlock * 100) - 3.01f;  // as RMS
+    };
+    // Band 1: 175 to 376 Hz; band 7: 3 to 5 kHz
+    EXPECT_NEAR(settled(LowBands(kRate), 250, std::sqrt(2.0f)), top.bandFullScaleDb[1], 0.3);
+    EXPECT_NEAR(settled(HighBands(kRate), 4000, std::sqrt(2.0f)), top.bandFullScaleDb[7], 0.3);
+    EXPECT_NEAR(settled(LowBands(kRate), 250, 0.001f), -63 + top.bandGainDb[1], 0.3);
+    EXPECT_NEAR(settled(HighBands(kRate), 4000, 0.001f), -63 + top.bandGainDb[7], 0.3);
 
-    // A quiet tone gets the band's gain
-    bands.reset();
-    std::vector<float> quiet = sine(4000, 0.001f, kBlock * 400);  // -60 dB
-    for (size_t i = 0; i < quiet.size(); i += kBlock) bands.process(&quiet[i]);
-    EXPECT_NEAR(db(peak(&quiet[quiet.size() - 4 * kBlock], 4 * kBlock)) + 60, top.bandGainDb[7],
-                0.5);
+    // At a crossover each band has half the power: both are held down further
+    LowBands low(kRate);
+    settled(low, 376, 1);
+    HighBands high(kRate);
+    settled(high, 3000, 1);
+    const float level = -6;
+    EXPECT_LT(level + low.gainsDb()[1], top.bandFullScaleDb[1]);
+    EXPECT_LT(level + low.gainsDb()[2], top.bandFullScaleDb[2]);
+    EXPECT_LT(level + high.gainsDb()[3], top.bandFullScaleDb[6]);
+    EXPECT_LT(level + high.gainsDb()[4], top.bandFullScaleDb[7]);
+}
 
-    // A tone at a crossover is read in full by the bands each side
-    bands.reset();
-    std::vector<float> edge = sine(3000, 1, kBlock * 400);
-    for (size_t i = 0; i < edge.size(); i += kBlock) bands.process(&edge[i]);
-    const std::vector<float> gains = bands.gainsDb();      // low bank (4), then high (10)
-    EXPECT_NEAR(gains[4 + 4], top.bandFullScaleDb[6], 1);  // band 6: 1.75 to 3 kHz
-    EXPECT_NEAR(gains[4 + 5], top.bandFullScaleDb[7], 1);
+// Loud bass stays clean at every step: the gains follow its level, not its
+// waveform. Stock's engine has less than 0.7 % of distortion on these.
+TEST(SpeakerDspTest, LoudBassIsClean) {
+    for (size_t step = 13; step < kVolumeSteps; step++) {
+        for (float frequency : {75.0f, 90.0f, 150.0f, 240.0f}) {
+            SpeakerChannel channel(kRate, kSpeakerEq[0]);
+            channel.set(kVolumeStepTuning[step]);
+            const std::vector<float> out = play(channel, sine(frequency, 1, 96000));
+            EXPECT_LT(distortionDb(&out[64000], 32000, frequency), -40)
+                    << "step " << step << ", " << frequency << " Hz";
+        }
+    }
+}
+
+// A held-down band's first loud block is not above full scale
+TEST(SpeakerDspTest, QuietBoostHoldsPeaks) {
+    Dynamics boost(Dynamics::Detector::kPeakHold, kRate, kBlock, false);
+    GainCurve curve;
+    curve.in = {-96, 0};
+    curve.out = {-93, 3};
+    boost.set(curve, 100, 500);
+    std::vector<float> samples = sine(1000, 0.01f, kBlock * 400);
+    const std::vector<float> loud = sine(1000, 1, kBlock * 4);
+    samples.insert(samples.end(), loud.begin(), loud.end());
+    samples = play(boost, samples);
+    EXPECT_NEAR(peak(&samples[kBlock * 390], kBlock * 10), 0.01 * std::pow(10, 0.15), 1e-3);
+    EXPECT_LE(peak(&samples[kBlock * 401], kBlock * 3), 1.0001f);
 }
 
 TEST(SpeakerDspTest, LimiterHoldsPeaks) {
     Dynamics limiter(Dynamics::Detector::kPeak, kRate, kBlock, true);
     GainCurve curve;
-    curve.in = {-96, 0, 6};
-    curve.out = {-96, 0, 0};
-    curve.count = 3;
     limiter.set(curve, 0, 50);
     std::vector<float> samples(kBlock * 200);
     std::mt19937 random(3);
