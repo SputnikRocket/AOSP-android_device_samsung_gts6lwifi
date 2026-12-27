@@ -18,6 +18,11 @@
     <!-- The WCN3998 is dual band (2.4 and 5 GHz, no 6 GHz) -->
     <bool translatable="false" name="config_wifi5ghzSupport">true</bool>
 
+    <!-- A random MAC address for each network, the same one every time, as
+         Android has by default for the access point: ath10k takes another
+         address whenever the interface is down -->
+    <bool translatable="false" name="config_wifi_connected_mac_randomization_supported">true</bool>
+
     <!-- ath10k's access point does 802.11ac (VHT) on 5 GHz -->
     <bool translatable="false" name="config_wifi_softap_ieee80211ac_supported">true</bool>
 

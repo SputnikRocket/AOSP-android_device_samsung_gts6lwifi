@@ -737,7 +737,8 @@ depended on, and the AIDL HALs that replace them here.
   the wrong time (AOSP's own, not patched here).
 * **Untested on the tablet** so far: fast charging, the charge limit, the
   ageing compensation, heat throttling of the charging, wake on WLAN,
-  a Bluetooth keyboard or mouse waking the tablet,
+  a Bluetooth keyboard or mouse waking the tablet, a random MAC address
+  for each Wi-Fi network,
   sensor batching and direct channels, Lift to wake, the grip sensors, HDR
   and wide colour, the speakers of a display on USB-C, music decoded by the
   ADSP for them, and USB headphones. The fast audio output (touch sounds,
