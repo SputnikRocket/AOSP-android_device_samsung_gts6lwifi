@@ -140,6 +140,12 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/init.gts6lwifi.usb.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.$(TARGET_HARDWARE).usb.rc \
     $(LOCAL_PATH)/ueventd.gts6lwifi.rc:$(TARGET_COPY_OUT_VENDOR)/etc/ueventd.rc
 
+# vold only mounts exFAT, which microSD cards above 32 GB and many USB sticks
+# come with, if it finds both of these
+PRODUCT_PACKAGES += \
+    fsck.exfat \
+    mkfs.exfat
+
 # Compressed swap (zram), half the size of the RAM, which Android's memory
 # management daemon sets up once the boot is complete. While the tablet is idle,
 # it compresses again, with zstd, what lz4 hardly could and what has not been

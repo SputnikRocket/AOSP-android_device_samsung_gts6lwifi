@@ -180,3 +180,10 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-27 `4278231` **fstab: No setuid files or device nodes on an ext4 /data**
   As f2fs, /data had nosuid and nodev already. persist is noexec now, like the
   efs partitions.
+
+- 2026-12-27 `01c00ad` **storage: Mount exFAT cards**
+  vold needs fsck.exfat and mkfs.exfat to take exFAT at all. Not seen on the
+  tablet yet.
+
+- 2026-12-27 `2f43b1d` **fstab: Mount USB sticks**
+  As portable storage. Not seen on the tablet yet.
