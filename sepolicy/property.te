@@ -7,7 +7,8 @@ vendor_public_prop(vendor_mesa_prop)
 # The WLAN firmware's and driver's versions, which the Wi-Fi HAL publishes
 vendor_internal_prop(vendor_gts6lwifi_wlan_version_prop)
 
-# The audio HAL's switch for the speakers' tuning (vendor.audio.speaker_tuning)
+# The audio HAL's switches for the speakers' tuning and the microphones'
+# (vendor.audio.speaker_tuning and vendor.audio.mic_tuning)
 vendor_internal_prop(vendor_gts6lwifi_audio_prop)
 
 # The camera HAL's setting for the mains' frequency

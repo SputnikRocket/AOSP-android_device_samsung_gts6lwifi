@@ -76,3 +76,11 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-25 `facc73d` **sepolicy: Three libraries and a directory that are needed after all**
   Labels that the cleanup of db845c's policy had taken out: apps couldn't have
   loaded Mesa with SELinux enforcing.
+
+- 2026-12-27 `4903a1b` **tqftpserv: Fix three memory errors in the firmware lookup**
+  An uninitialized path, a write one byte past a buffer and a leak, in the
+  lookup of each file that the modem reads.
+
+- 2026-12-27 `03b1ff7` **init: Drop the directories of db845c's tqftpserv**
+  Only the old copy of tqftpserv used /data/vendor/readonly and
+  /data/vendor/readwrite.

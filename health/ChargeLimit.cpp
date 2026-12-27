@@ -25,6 +25,8 @@
 #include <android-base/logging.h>
 #include <android-base/strings.h>
 
+#include "StateFile.h"
+
 namespace aidl::android::hardware::health::gts6lwifi {
 
 using ::android::base::ReadFileToString;
@@ -38,7 +40,7 @@ bool ChargeLimit::setEnabled(bool enabled) {
     std::lock_guard<std::mutex> lock(lock_);
 
     if (!loadLocked()) return false;
-    if (!WriteStringToFile(enabled ? "1\n" : "0\n", path_)) {
+    if (!WriteStateFile(path_, enabled ? "1\n" : "0\n")) {
         PLOG(ERROR) << "Cannot keep the charge limit setting in " << path_;
         return false;
     }

@@ -27,12 +27,13 @@
 #include <android-base/parseint.h>
 #include <android-base/strings.h>
 
+#include "StateFile.h"
+
 namespace aidl::android::hardware::health::gts6lwifi {
 
 using ::android::base::ParseInt;
 using ::android::base::ReadFileToString;
 using ::android::base::Trim;
-using ::android::base::WriteStringToFile;
 
 namespace {
 
@@ -99,7 +100,7 @@ void CapacityEstimator::finishLocked(int level, int designUah) {
     estimate_uah_ = estimate_uah_ > 0 ? (estimate_uah_ * 3 + full) / 4 : full;
     LOG(INFO) << "Measured a full charge of " << full << " uAh from " << start_level_ << " to "
               << level << " %; estimate " << estimate_uah_ << " uAh";
-    if (loaded_ && !WriteStringToFile(std::to_string(estimate_uah_) + "\n", path_)) {
+    if (loaded_ && !WriteStateFile(path_, std::to_string(estimate_uah_) + "\n")) {
         PLOG(ERROR) << "Cannot keep the full charge estimate in " << path_;
     }
 }

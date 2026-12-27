@@ -1,7 +1,11 @@
 # USB-C and DisplayPort
 
-AOSP's AIDL USB HAL, with the USB host feature and the sysfs ownership and
-labels it needs. A display's speakers over DisplayPort are an HDMI device. USB
+An AIDL USB HAL of the tablet's own (usb/), with the USB host feature and the
+sysfs ownership and labels it needs. It follows the kernel's Type-C port, swaps
+its roles, turns USB data off while charging goes on, and tells Android of
+moisture in the connector and of bad cables. The last three are untested. Not
+done: limiting the power (Android's limitPowerTransfer), power profiles, and
+reporting DisplayPort alternate mode's state. A display's speakers over DisplayPort are an HDMI device. USB
 headphones and DACs play through AOSP's USB audio module. USB tethering uses
 NCM, and works with a PC. Data role swaps need a USB PD partner, so with a PC
 they can't happen, as on stock.
@@ -88,3 +92,9 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   keyboard on USB-C or Bluetooth LE didn't reach any app, nor did the USB MIDI
   mode in Settings. The kernel has the USB drivers for both ends. Stock
   declares it too, by LineageOS's tree.
+
+- 2026-12-27 `ddddacb` **usb: A USB HAL that turns USB data off, and tells of moisture**
+  AOSP's example HAL has no way to turn the port's USB data off, which device
+  policies and Advanced Protection ask for: a computer reached the kernel's USB
+  code all the same. This one does, with the kernel's new attributes. It also
+  reports moisture and bad cables, and only tells the framework of changes.

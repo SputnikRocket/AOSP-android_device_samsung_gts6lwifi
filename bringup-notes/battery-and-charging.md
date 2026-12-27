@@ -153,3 +153,22 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   of those. Take stock's values, which LineageOS's tree has from the stock
   framework overlay, under Android 17's names: the CPU's are by cpufreq's
   policy now.
+
+- 2026-12-27 `2aeb151` **health: Keep the settings and the capacity through a power cut**
+  The charge limit's setting and the measured capacity were written in place, so
+  a power cut (a crash, or the power key held) at the wrong moment left an empty
+  file: the limit went off, and the capacity had to be measured again over
+  several charges. The charge cycles were safe already: write all three the same
+  way, to a new file that replaces the old one.
+
+- 2026-12-27 `c597c8d` **thermal: Call the battery hot from 50 degrees**
+  The configuration had the battery's severe heat at 80 degrees and its critical
+  one at 90. The charger stops charging it at 50, as stock's does, and
+  LineageOS's tree for the LTE model has 50 and 80. These are what the HAL
+  reports as the thresholds: Android itself shuts the tablet down for the
+  battery's heat, by the health HAL's temperature.
+
+- 2026-12-27 `6ef1e30` **sepolicy: Label the fuel gauge's own wakeup source**
+  The kernel now wakes the tablet for a low battery voltage, through a wakeup
+  source of the fuel gauge itself, next to its power supply's. system_suspend
+  reads its name.

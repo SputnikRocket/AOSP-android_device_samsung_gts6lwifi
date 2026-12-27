@@ -283,10 +283,12 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/gnss/gps_debug.conf:$(TARGET_COPY_OUT_VENDOR)/etc/gps_debug.conf \
     frameworks/native/data/etc/android.hardware.location.gps.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.location.gps.xml
 
-# USB-C: AOSP's USB HAL, which follows the kernel's Type-C port (the
-# S2MM005's) and switches its roles. The kernel does the host mode itself.
+# USB-C: this tablet's USB HAL (usb/), which follows the kernel's Type-C port
+# (the S2MM005's), switches its roles, turns USB data off when Android asks
+# for it, and tells of moisture in the connector. The kernel does the host
+# mode itself.
 PRODUCT_PACKAGES += \
-    android.hardware.usb-service.example
+    android.hardware.usb-service.gts6lwifi
 
 # Power and thermal: the Pixel HALs (pixel/, as AOSP last released them),
 # configured for this tablet. Power: libperfmgr's, which raises and caps the

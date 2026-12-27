@@ -18,8 +18,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
+#include "MicTuning.h"
 #include "core-impl/Stream.h"
 
 struct pcm;
@@ -61,15 +63,18 @@ class StreamInMics final : public StreamIn, public StreamCommonImpl {
     void onClose(StreamDescriptor::State) override { defaultOnClose(); }
 
     void closePcm();
+    size_t tuningLatencyFrames() const;
 
     const int mSampleRate;
     const size_t mChannels;  // 1 or 2
     const MicGains mGains;
+    const bool mRecording;  // one that has the microphones' tuning
 
     // Used on the worker thread only
     struct pcm* mPcm = nullptr;
     bool mSilence = false;  // no microphones: record silence, in real time
     std::vector<int16_t> mBuffer;
+    std::optional<MicTuner> mTuner;  // none if the stream isn't tuned
 };
 
 }  // namespace aidl::android::hardware::audio::core::gts6lwifi

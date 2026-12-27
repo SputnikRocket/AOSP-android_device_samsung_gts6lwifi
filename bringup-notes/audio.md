@@ -3,7 +3,8 @@
 The AIDL audio HAL with this device's primary module: the four speakers with
 stereo that follows the rotation, stock's Sound Booster tuning (reimplemented
 from its decoded values), the amplifiers' calibration and protection settings,
-and the two microphones; a fast output for low-latency tracks beside a deep
+and the two microphones, with stock's processing for recordings (written from
+measurements of its library; to be tested); a fast output for low-latency tracks beside a deep
 buffer one for music, and one for 4.0 to 7.1.4 unmixed, on the four corners of
 the screen; and a display's speakers over DisplayPort, with music to them
 decoded by the ADSP (compressed offload; both to be tested). Bluetooth and USB
@@ -415,3 +416,13 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   Android's privacy switches, which cut every app off from the microphones or
   the cameras, are off unless the device says it supports them. The framework
   does the work: no driver or HAL is involved.
+
+- 2026-12-27 `b0d2a22` **audio: Add stock's processing of recordings, for the microphones**
+  Stock's recordings are up to 30 dB louder in quiet, with less wind and hiss.
+  The same, written from measurements of its library (lib_SamsungRec), run on a
+  PC: the library itself isn't used.
+
+- 2026-12-27 `b67f08b` **audio: Record with the microphones' tuning**
+  For plain recordings and videos only. To be tested: a voice at 1 and 3 m, a
+  loud sound and the quiet after it, and wind, each next to a recording with
+  `setprop vendor.audio.mic_tuning 0`.

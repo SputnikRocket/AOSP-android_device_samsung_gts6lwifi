@@ -46,13 +46,16 @@ using V2_1::implementation::IHalProxyCallback;
 // How an Android sensor's events are made from its sensor core sensor's
 enum class Kind {
     kVec3,              // x, y, z, and their accuracy
+    kVec3Second,        // x, y, z, after three other values, and their accuracy
     kVec3Calibrated,    // x, y, z less its calibration's bias
     kVec3Uncalibrated,  // x, y, z, and its calibration's bias
     kScalar,            // one value
     kProximity,         // near or far
     kRotation,          // a quaternion, and the heading's accuracy
+    kOrientation,       // the quarter turns from the natural orientation
     kTrigger,           // each event is one occurrence
     kStepCounter,       // the steps since boot, while it was active
+    kBytes,             // a vendor sensor: the event's bytes as values
     kRaw,               // a vendor sensor: the values as they are
 };
 
@@ -73,6 +76,8 @@ struct Stream {
     // whether it is another's calibration
     std::vector<Sensor*> sensors;
     bool is_calibration = false;
+    // One of stock's algorithms: the rate it runs at, else 0
+    float algorithm_rate = 0;
     std::unique_ptr<SscClient> client;
     bool active = false;
     // One of its enabled sensors is a wake-up one
@@ -168,6 +173,7 @@ class SensorsSubHal : public V2_1::implementation::ISensorsSubHal {
     void BuildSensors(const std::vector<SscSensorInfo>& found);
     Sensor* FindSensor(int32_t handle);
     void UpdateStreamLocked(Stream* stream);
+    SscDelivery Delivery(const Stream& stream) const;
     bool PollStreamLocked(Stream* stream, int op);
     void HandleRefusalLocked(Stream* stream);
     void Rediscover();
