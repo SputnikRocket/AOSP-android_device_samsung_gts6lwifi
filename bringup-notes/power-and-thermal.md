@@ -7,6 +7,17 @@ and the charger slowed for heat. The skin temperature is moderate from 41
 degrees and severe from 43, as on stock, and critical from 45, two above severe
 as on the Pixel 4: the tablet then draws at most 30 frames per second.
 
+For the skin's heat, stock's policy (`res/raw/siop_gts6lwifi_sm8150p.xml` in
+its SamsungDeviceHealthManagerService.apk) keeps the big and prime cores at
+1.71 GHz and the GPU at 427 MHz from 38 degrees until below 35, but while an
+app starts. So does ours. Not as stock:
+
+* Stock lets games go a step faster between 38 and 40 degrees, and lifts the
+  limit for some other uses; ours has one limit for all.
+* Stock limits the charging to 1 A from 38 degrees, but only with the screen
+  on, which the thermal HAL doesn't know. Ours limits it in two steps, at 41
+  and 43 degrees, screen on or off.
+
 See also: the kernel tree's bringup-notes/power-and-thermal.md, for the other tree's side, where it has one.
 
 ## Changelog
@@ -230,3 +241,7 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   thermistor among them. This model's stock has its own in
   /vendor/etc/mercury.json, for the front and the back, from the AP's, the
   battery's and the charger's temperatures. Not run on the tablet yet.
+
+- 2026-12-27 `10d1dff` **power, thermal: Slow the CPU and the GPU for the skin's heat, as stock**
+  Only the charger was slowed for it, so a long load could heat the tablet's
+  surface well past stock's. Not run on the tablet yet.
