@@ -76,7 +76,8 @@ struct Stream {
     bool active = false;
     float rate = 0;
     uint32_t batch_us = 0;
-    // The sensor core refused its request with a batch period: none since
+    // The sensor core refused its request with a batch period: none since,
+    // until the SLPI restarts
     bool no_batching = false;
     std::vector<PendingFlush> flushes;
     // Its requests the sensor core refused since its last event

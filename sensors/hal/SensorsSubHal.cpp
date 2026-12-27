@@ -982,6 +982,9 @@ void SensorsSubHal::Loop() {
                             stream->client.reset();
                             stream->active = false;
                             stream->refusals = 0;
+                            // It refuses any request while it starts,
+                            // which says nothing of batch periods
+                            stream->no_batching = false;
                         }
                         polled.clear();
                         rediscover_ = true;
