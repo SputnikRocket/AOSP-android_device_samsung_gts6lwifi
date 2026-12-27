@@ -12,7 +12,7 @@ each. Commits that only edit the documentation are left out.
 | [S Pen](s-pen.md) | 0 |
 | [GPU](gpu.md) | 16 |
 | [Video codecs](video-codecs.md) | 29 |
-| [Cameras](cameras.md) | 22 |
+| [Cameras](cameras.md) | 23 |
 | [Audio](audio.md) | 60 |
 | [USB-C and DisplayPort](usb-c-and-displayport.md) | 13 |
 | [Battery and charging](battery-and-charging.md) | 27 |
