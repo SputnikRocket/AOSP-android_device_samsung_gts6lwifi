@@ -47,6 +47,7 @@ $(call gts6lwifi-check-patch,external/v4l2_codec2/v4l2/V4L2Device.cpp,supportsHE
 $(call gts6lwifi-check-patch,external/v4l2_codec2/v4l2/V4L2Decoder.cpp,YCBCR_P010)
 $(call gts6lwifi-check-patch,frameworks/native/opengl/libs/hooks.h,GL_EXTENSIONS 512)
 $(call gts6lwifi-check-patch,vendor/mesa3d/src/freedreno/vulkan/tu_knl_drm.cc,64 \* 1024)
+$(call gts6lwifi-check-patch,vendor/mesa3d/src/freedreno/vulkan/tu_image.cc,G10X6_B10X6R10X6_2PLANE_420)
 
 # /vendor/firmware_mnt, where init mounts the firmware partition (fstab), as
 # on stock: an empty directory in the vendor image, which no Soong module
