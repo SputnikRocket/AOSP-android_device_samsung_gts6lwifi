@@ -29,6 +29,7 @@
 #include <android-base/properties.h>
 #include <libcamera/control_ids.h>
 #include <libcamera/formats.h>
+#include <pthread.h>
 #include <sync/sync.h>
 #include <system/graphics.h>
 #include <time.h>
@@ -71,6 +72,9 @@ using namespace std::chrono_literals;
 // takes that, and the camera service closes it then.
 constexpr auto kFrameTimeout = 5s;
 constexpr int kFenceTimeoutMs = 1000;
+// Without requests, the sensor and the camera subsystem would go on taking
+// frames for nobody. Longer than the pauses that apps make between requests.
+constexpr auto kIdleTimeout = 3s;
 constexpr size_t kMetadataQueueSize = 256 * 1024;
 // One to compress while the next is taken
 constexpr size_t kMaxPhotoBuffers = 2;
@@ -183,6 +187,7 @@ CameraSession::CameraSession(const CameraInfo& info,
 CameraSession::~CameraSession() {
     // The camera service may have gone without closing it
     close();
+    if (mIdleThread.joinable()) mIdleThread.join();
 }
 
 bool CameraSession::initialize() {
@@ -195,12 +200,16 @@ bool CameraSession::initialize() {
 
     mProcessingThread.post([this] { mProcessor = GpuProcessor::create(); });
     mProcessingThread.sync();
-    return mProcessor != nullptr;
+    if (!mProcessor) return false;
+
+    mIdleThread = std::thread(&CameraSession::watchIdle, this);
+    return true;
 }
 
 ScopedAStatus CameraSession::close() {
     std::lock_guard lock(mLock);
     if (mClosed.exchange(true)) return ScopedAStatus::ok();
+    mRunningChanged.notify_all();
 
     releaseCamera();
     std::vector<std::pair<int32_t, int64_t>> keys;
@@ -380,6 +389,7 @@ bool CameraSession::startCamera() {
         return false;
     }
     mRunning = true;
+    mRunningChanged.notify_all();
     return true;
 }
 
@@ -391,6 +401,29 @@ void CameraSession::stopCamera() {
     }
     mProcessingThread.sync();
     mPhotoThread.sync();
+}
+
+void CameraSession::watchIdle() {
+    pthread_setname_np(pthread_self(), "CameraIdle");
+
+    std::unique_lock lock(mLock);
+    ::android::base::ScopedLockAssertion assumeLocked(mLock);
+    while (!mClosed) {
+        if (!mRunning) {
+            mRunningChanged.wait(lock);
+            continue;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        if (now < mLastRequest + kIdleTimeout) {
+            mRunningChanged.wait_until(lock, mLastRequest + kIdleTimeout);
+        } else if (!allSlotsFree()) {
+            mRunningChanged.wait_until(lock, now + kIdleTimeout);
+        } else {
+            // The next request starts it again, with the exposure, white
+            // balance and focus that it had: only configuring resets them
+            stopCamera();
+        }
+    }
 }
 
 void CameraSession::removeBuffers(const std::vector<std::pair<int32_t, int64_t>>& keys) {
@@ -480,6 +513,7 @@ CameraSession::Status CameraSession::processRequest(const CaptureRequest& reques
         notifyError(0, -1, ErrorCode::ERROR_DEVICE);
         return Status::INTERNAL_ERROR;
     }
+    mLastRequest = std::chrono::steady_clock::now();
     slot->capture = std::move(capture);
     slot->request->controls().merge(mTranslator->toControls(mSettings));
     if (!startCamera() || mCamera->queueRequest(slot->request.get()) != 0) {
@@ -580,6 +614,11 @@ bool CameraSession::waitForAllSlots() {
         }
     }
     return true;
+}
+
+bool CameraSession::allSlotsFree() {
+    std::lock_guard lock(mSlotLock);
+    return mFreeSlots.size() == mSlots.size();
 }
 
 void CameraSession::returnSlot(Slot* slot) {

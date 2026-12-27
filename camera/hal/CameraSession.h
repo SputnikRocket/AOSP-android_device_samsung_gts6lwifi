@@ -27,10 +27,12 @@
 #include <libcamera/framebuffer_allocator.h>
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -160,6 +162,8 @@ class CameraSession : public ::aidl::android::hardware::camera::device::BnCamera
     void stopCamera() REQUIRES(mLock);
     bool configureCamera(Size frameSize) REQUIRES(mLock);
     void releaseCamera() REQUIRES(mLock);
+    // On a thread of its own: stops the camera when no requests come
+    void watchIdle();
     void removeBuffers(const std::vector<std::pair<int32_t, int64_t>>& keys) REQUIRES(mLock);
     Status processRequest(const CaptureRequest& request) REQUIRES(mLock);
     Status takeSettings(const CaptureRequest& request) REQUIRES(mLock);
@@ -167,6 +171,7 @@ class CameraSession : public ::aidl::android::hardware::camera::device::BnCamera
 
     Slot* waitForSlot();
     bool waitForAllSlots();
+    bool allSlotsFree();
     void returnSlot(Slot* slot);
 
     // On libcamera's thread
@@ -208,6 +213,8 @@ class CameraSession : public ::aidl::android::hardware::camera::device::BnCamera
     std::unique_ptr<libcamera::CameraConfiguration> mConfiguration GUARDED_BY(mLock);
     std::unique_ptr<libcamera::FrameBufferAllocator> mAllocator GUARDED_BY(mLock);
     bool mRunning GUARDED_BY(mLock) = false;
+    std::chrono::steady_clock::time_point mLastRequest GUARDED_BY(mLock);
+    std::condition_variable mRunningChanged;  // or closed
 
     // These only change while no slot is in use
     Size mFrameSize;
@@ -229,6 +236,7 @@ class CameraSession : public ::aidl::android::hardware::camera::device::BnCamera
     // Last: their tasks use the others
     Worker mPhotoThread{"CameraPhoto"};
     Worker mProcessingThread{"CameraFrames"};
+    std::thread mIdleThread;
 };
 
 }  // namespace gts6lwifi
