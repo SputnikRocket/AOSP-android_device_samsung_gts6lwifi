@@ -426,10 +426,11 @@ Without the firmware, the amplifiers play unprotected, at their default
 gain, 17 dB lower, and the HAL's log says "no speaker protection".
 
 The HAL gives the amplifiers stock's other settings too, from its mixer
-paths: 0 dB of digital volume (`Digital PCM Volume` 817), a 0.5 ms ramp on
-volume changes (`PCM Soft Ramp`), and the brownout protection (`VPBR`
-controls), which turns their volume down while their supply is below
-2.687 V. The ADSP's routes from Android's streams to the speakers' TDM port
+paths and its device tree: 0 dB of digital volume (`Digital PCM Volume` 817),
+a 0.5 ms ramp on volume changes (`PCM Soft Ramp`), the noise gates (`HW Noise
+Gate` and `Aux Noise Gate` controls), which turn them down to nothing while
+they have nothing to play, and the brownout protection (`VPBR` controls),
+which turns their volume down while their supply is below 2.687 V. The ADSP's routes from Android's streams to the speakers' TDM port
 are the HAL's too (`SEC_TDM_RX_0 Audio Mixer MultiMedia1`, `MultiMedia4` for
 the deep buffer, and `MultiMedia6` for more channels), set before each stream.
 
@@ -563,6 +564,8 @@ persist.dbg.keep_debugfs_mounted 1`, then a restart, keeps it).
   `adb shell setenforce 1` enforces the policy until the next restart, which is
   the way to try it. `TARGET_SELINUX_PERMISSIVE=false` builds a `boot.img` that
   enforces it from the start.
+* **The kernel** runs 64-bit programs alone, and only loads modules signed by
+  its own build.
 * **Data** is encrypted: files with their own keys, and the file system's
   metadata, by the UFS controller. The keys are protected by software KeyMint
   and Gatekeeper, as the mainline kernel has no driver for Qualcomm's TEE: this

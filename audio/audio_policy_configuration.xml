@@ -36,10 +36,10 @@
              stereo. The tablet has no headphone jack. Its HDMI output is an
              external display's speakers, over DisplayPort on the USB-C
              port: Android has one type for both, and connects it from the
-             DisplayPort controller's jack while the display has audio. Music to the display can be
-             decoded by the ADSP (compressed offload), which lets the
-             processor sleep; music to the speakers is decoded by Android,
-             as their tuning runs on the processor. -->
+             DisplayPort controller's jack while the display has audio. Music
+             to the display can be decoded by the ADSP (compressed offload),
+             which lets the processor sleep; music to the speakers is decoded
+             by Android, as their tuning runs on the processor. -->
         <module name="primary" halVersion="3.0">
             <attachedDevices>
                 <item>Speaker</item>

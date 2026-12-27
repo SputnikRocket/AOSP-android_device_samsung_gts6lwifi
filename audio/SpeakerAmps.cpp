@@ -83,6 +83,21 @@ constexpr std::array<Setting, 7> kBrownout = {{
         {"VPBR Enable", "Enabled"},
 }};
 
+// Stock's settings for the noise gates, from its device tree: one for the
+// amplifier, and one for each output of its DSP. They turn it down to nothing
+// when it has nothing to play, which saves power and takes the hiss away.
+constexpr std::array<Setting, 9> kNoiseGates = {{
+        {"HW Noise Gate Delay", "2"},
+        {"HW Noise Gate Threshold", "6"},
+        {"HW Noise Gate Enable", "63"},  // the parts to turn off, as a mask: all
+        {"Aux Noise Gate CH1 Entry Delay", "2"},
+        {"Aux Noise Gate CH1 Threshold", "6"},
+        {"Aux Noise Gate CH1 Switch", "1"},
+        {"Aux Noise Gate CH2 Entry Delay", "2"},
+        {"Aux Noise Gate CH2 Threshold", "6"},
+        {"Aux Noise Gate CH2 Switch", "1"},
+}};
+
 std::string control(const Amp& amp, const std::string& name) {
     return std::string(amp.prefix) + " " + name;
 }
@@ -188,6 +203,7 @@ void applyStockSettings(struct mixer* mixer) {
     for (const Amp& amp : kAmps) {
         set(mixer, amp, kSoftRamp);
         setValue(mixer, control(amp, "Digital PCM Volume"), kDigitalVolume);
+        for (const Setting& setting : kNoiseGates) set(mixer, amp, setting);
         if (!brownout) continue;
         for (const Setting& setting : kBrownout) set(mixer, amp, setting);
     }
@@ -312,7 +328,8 @@ void SpeakerAmps::calibrate() {
             setWord(mMixer, control(kAmps[i], std::string(kCoefficientPrefix) + name), value);
         }
     }
-    logStatus("calibrated");
+    if (mLogsStart) logStatus("calibrated");
+    mLogsStart = false;
 }
 
 // The status coefficients are volatile too

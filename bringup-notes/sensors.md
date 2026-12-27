@@ -239,6 +239,10 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   system_suspend reads the names of all wakeup sources. This one is of the
   kernel's new qcom_smp2p_sleepstate device.
 
+- 2026-12-27 `db7d26f` **sepolicy: Quieten two harmless denials**
+  The grip sensors' sub-HAL reads the names of all IIO devices, among them the
+  PMICs' ADCs, which it may not and needn't.
+
 - 2026-12-27 `931b00f` **sensors: Give the grip sensors the power stock's library has**
   The power was a guess. Stock's sensors.grip.so gives 0.75 mA for each of
   the A96T3X6's two sensors.

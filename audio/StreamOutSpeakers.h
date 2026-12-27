@@ -93,6 +93,8 @@ class StreamOutSpeakers final : public StreamOut,
     Routing currentRouting() const;
     void applyHwVolume();
     void applySurround(size_t frameCount);
+    void reserve(size_t frameCount);
+    ::android::status_t play(size_t frameCount);
     size_t processingLatencyFrames() const {
         return (mTuningEnabled ? SpeakerTuner::kLatencyFrames : 0) +
                (mSurround != nullptr ? mSurround->latencyFrames() : 0);
