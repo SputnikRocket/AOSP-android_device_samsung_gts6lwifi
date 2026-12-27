@@ -292,15 +292,15 @@ with the files from the new run.
   which starts with `C0` and is the same at every boot.
 * **`on boot`** sets stock's swappiness, 130: unused apps' memory goes to
   zram sooner, rather than what would have to be read back from storage.
-* **Once boot completes**, the cpusets narrow (the Kryo 485's cores 0-3
-  are small, 4-6 big, 7 the prime core): background tasks on two small
-  cores; the system's background tasks, and those Android throttles with
-  the screen off, on the small cores, as on stock; foreground apps off the
-  prime core. Android's memory management daemon turns zram on (half the
-  RAM, lz4: `mmd.zram.*` in `device.mk`), and the kernel's console prints
-  critical messages only: it is behind Android's display from then on, and
-  drawing each message would only cost power. It shows again for a moment at
-  shutdown.
+* **Once boot completes**, the cpusets narrow (the Kryo 485's cores 0-3 are
+  small, 4-6 big, 7 the prime core): background tasks on two small cores; the
+  system's background tasks, and those Android throttles with the screen off,
+  on the small cores, as on stock; foreground apps off the prime core.
+  Android's memory management daemon turns zram on (half the RAM, lz4, and
+  zstd for what stays unused: `mmd.zram.*` in `device.mk`), and the kernel's
+  console prints critical messages only: it is behind Android's display from
+  then on, and drawing each message would only cost power. It shows again for
+  a moment at shutdown.
 * The kernel command line has `reboot=warm`: the bootloader acts on a
   restart reason (recovery, bootloader) only after a warm reset.
 * When init can't go on, it restarts into TWRP

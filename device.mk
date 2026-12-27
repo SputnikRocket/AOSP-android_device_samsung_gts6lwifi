@@ -141,10 +141,14 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/ueventd.gts6lwifi.rc:$(TARGET_COPY_OUT_VENDOR)/etc/ueventd.rc
 
 # Compressed swap (zram), half the size of the RAM, which Android's memory
-# management daemon sets up once the boot is complete
+# management daemon sets up once the boot is complete. While the tablet is idle,
+# it compresses again, with zstd, what lz4 hardly could and what has not been
+# used for hours: smaller, but slower to read back.
 PRODUCT_VENDOR_PROPERTIES += \
     mmd.zram.enabled=true \
-    mmd.zram.comp_algorithm=lz4
+    mmd.zram.comp_algorithm=lz4 \
+    mmd.zram.recompression.enabled=true \
+    mmd.zram.recompression.algorithm=zstd
 
 #
 # Graphics: Mesa freedreno (OpenGL ES 3.2) and turnip (Vulkan 1.3) on the MSM
