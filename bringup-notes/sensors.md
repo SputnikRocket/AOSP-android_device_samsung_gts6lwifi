@@ -285,3 +285,6 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   a flush said that they are. Android flushes a sensor as it starts it, so a
   batched sensor that isn't a wake-up one went back to waking the tablet.
   Stock has its flushes say the same as the sensor's request.
+
+- 2026-12-27 `41e7510` **sepolicy: Quieten the sensors HAL on the charger's thermistor**
+  Another IIO device whose name the grip sensors' sub-HAL reads and needn't.

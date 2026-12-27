@@ -117,3 +117,8 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-27 `9afebbf` **camera: Search for the focus where stock does**
   From stock's autofocus tuning. Tested with simulated contrast curves only.
+
+- 2026-12-27 `080e022` **sepolicy: Let the camera service map graphics buffers**
+  Seen on the tablet, with the policy permissive: cameraserver may not look
+  into /dev/dri, where minigbm finds the GPU. Enforced, the camera app would
+  probably have shown nothing. Not run on the tablet yet.
