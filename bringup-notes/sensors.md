@@ -21,14 +21,15 @@ wakes the tablet.
 
 Android rotates the screen by Samsung's `auto_rotation` algorithm on the SLPI,
 as on stock, rather than by the accelerometer. On the tablet, Android uses it
-and gets its first event. **To be tested**: turn the tablet to each of its four sides, with auto-rotate on, and see that the
-screen follows. "dumpsys window" names the sensor (`mSensorType`), and the
-log has "auto_rotation: streaming" and its first event. The request and the
-events are as in stock's `sensors.ssc.so` and `libsnsapi.so`. That the values
-are Android's, in the sensor core's frame, is inferred: if the screen turns to
-the wrong side, correct `ToAndroidOrientation()` in `SensorsSubHal.cpp`. If it
-doesn't turn at all, take the `auto_rotation` line out of `kStandard` there:
-Android then goes back to the accelerometer.
+and gets its first event. **To be tested**: turn the tablet to each of its
+four sides, with auto-rotate on, and see that the screen follows. "dumpsys
+window" names the sensor (`mSensorType`), and the log has "auto_rotation:
+streaming" and its first event. The request and the events are as in stock's
+`sensors.ssc.so` and `libsnsapi.so`. That the values are Android's, in the
+sensor core's frame, is inferred: if the screen turns to the wrong side,
+correct `ToAndroidOrientation()` in `SensorsSubHal.cpp`. If it doesn't turn at
+all, take the `auto_rotation` line out of `kStandard` there: Android then goes
+back to the accelerometer.
 
 What stock's grip library (sensors.grip.so) does, next to `sensors/grip`:
 - Its sensors are com.samsung.sensor.grip (type 65560) and
