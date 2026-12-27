@@ -175,3 +175,7 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   is close, or not. When the cover closes, the sub-HAL has them calibrate
   themselves, as stock's driver does. To check them on the tablet: "dumpsys
   sensorservice" lists both.
+
+- 2026-12-27 `db7d26f` **sepolicy: Quieten two harmless denials**
+  The grip sensors' sub-HAL reads the names of all IIO devices, among them the
+  PMICs' ADCs, which it may not and needn't.

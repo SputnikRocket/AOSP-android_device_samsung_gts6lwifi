@@ -79,3 +79,8 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-26 `4c71cf5` **camera: Build the camera HAL, and let it use the cameras**
   With its features, SELinux policy, device nodes, and the profiles that
   videos are recorded with, up to 1080p.
+
+- 2026-12-27 `5ff7b05` **sepolicy: Let the camera HAL find the GPU**
+  With SELinux enforcing, the HAL couldn't have listed /dev/dri, where Mesa
+  looks for the GPU, and would have had no pictures. Found by checking what it
+  opens against the compiled policy.
