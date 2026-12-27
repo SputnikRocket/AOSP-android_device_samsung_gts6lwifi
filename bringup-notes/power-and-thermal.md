@@ -199,3 +199,11 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-25 `40e456b` **sepolicy: Android 17's class for shared memory files**
   Most of the denials since launch level 37: shared memory between apps, the
   framework and the HALs. SELinux is permissive, so nothing had failed.
+
+- 2026-12-27 `21aa760` **storage: Compress long unused swap again, with zstd**
+  Unused apps' memory stays in the compressed swap, in RAM, for as long as
+  they are cached. Have Android's memory management daemon compress what has
+  not been used for 2 to 4 hours, and what lz4 hardly could, again with zstd,
+  which makes it smaller: more apps stay cached. It does so at most once an
+  hour, only while the tablet is idle and its battery isn't low. The kernel
+  has what it needs (CONFIG_ZRAM_MULTI_COMP, CONFIG_ZRAM_BACKEND_ZSTD).

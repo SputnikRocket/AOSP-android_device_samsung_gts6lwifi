@@ -145,3 +145,11 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-25 `af021dd` **settings: Run the tablet's settings app as itself, not as the system user**
   The settings app ran as the system user, for two things: the charging policy
   and three properties. It has a user ID and an SELinux domain of its own now.
+
+- 2026-12-27 `698e28e` **overlay: Give battery usage stock's currents**
+  The power profile was AOSP's default but for the battery's capacity: its
+  currents are placeholders, 0.1 mA for the screen and for a core at any
+  frequency. Android's battery usage, and what it blames on each app, came out
+  of those. Take stock's values, which LineageOS's tree has from the stock
+  framework overlay, under Android 17's names: the CPU's are by cpufreq's
+  policy now.

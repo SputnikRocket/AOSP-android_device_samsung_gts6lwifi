@@ -74,3 +74,8 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
   No key layout is needed: the kernel reports the keys with their standard
   codes, which AOSP's generic layout has.
+
+- 2026-12-27 `db433a4` **README: Copy the keyboard cover's modules too**
+  The loop that copies the kernel's modules left out samsung-ef-dt860 and
+  matrix-keymap, which BoardConfig.mk lists: a build that followed it had no
+  keyboard cover.
