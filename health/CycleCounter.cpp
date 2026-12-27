@@ -16,7 +16,6 @@
 
 #include "CycleCounter.h"
 
-#include <fcntl.h>
 #include <unistd.h>
 
 #include <cerrno>
@@ -26,14 +25,13 @@
 #include <android-base/file.h>
 #include <android-base/logging.h>
 #include <android-base/stringprintf.h>
-#include <android-base/unique_fd.h>
+
+#include "StateFile.h"
 
 namespace aidl::android::hardware::health::gts6lwifi {
 
 using ::android::base::ReadFileToString;
 using ::android::base::StringPrintf;
-using ::android::base::unique_fd;
-using ::android::base::WriteStringToFd;
 
 CycleCounter::CycleCounter(std::string path) : path_(std::move(path)) {}
 
@@ -102,19 +100,9 @@ bool CycleCounter::load() {
     return true;
 }
 
-// Replaces the file, so that a power cut leaves either the old count or the
-// new one
 bool CycleCounter::save() const {
-    const std::string temp = path_ + ".tmp";
-    unique_fd fd(
-            TEMP_FAILURE_RETRY(open(temp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600)));
-    if (fd < 0) return false;
-
-    const std::string content = StringPrintf("%lld %d\n", static_cast<long long>(charged_), level_);
-    if (!WriteStringToFd(content, fd) || fsync(fd)) return false;
-    fd.reset();
-
-    return rename(temp.c_str(), path_.c_str()) == 0;
+    return WriteStateFile(path_,
+                          StringPrintf("%lld %d\n", static_cast<long long>(charged_), level_));
 }
 
 }  // namespace aidl::android::hardware::health::gts6lwifi
