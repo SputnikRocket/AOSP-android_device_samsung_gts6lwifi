@@ -98,3 +98,7 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-26 `5ec3e90` **sepolicy: Quieten all of the video codecs' lookup of a missing property**
   One message each per start.
+
+- 2026-12-27 `e92f23e` **patches: mesa3d: Let turnip sample P010**
+  Linear pictures only, as the video codec gives them. To be tested on the
+  tablet.

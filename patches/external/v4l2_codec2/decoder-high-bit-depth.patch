@@ -1,0 +1,603 @@
+Decode HEVC Main 10 and VP9 profile 2 to P010
+
+The decoder only knew output formats with 8 bits per sample, so that HDR video
+lost two bits on the way, and showed bands in its gradients. Use P010 if the
+driver chooses it, which it does for streams with more bits, unless the client
+asked for YCBCR_420_888: the device converts the pictures then.
+
+Take the static HDR metadata from HEVC's SEI messages and attach it to the
+frames. The framework doesn't list the HDR10 profiles for an HEVC decoder that
+has no such parameter.
+
+---
+diff --git a/common/HEVCNalParser.cpp b/common/HEVCNalParser.cpp
+index 89c67f7..8c24c69 100644
+--- a/common/HEVCNalParser.cpp
++++ b/common/HEVCNalParser.cpp
+@@ -363,4 +363,72 @@ bool HEVCNalParser::findCodedColorAspects(ColorAspects* colorAspects) {
+     return false;  // The NAL unit doesn't contain color aspects info.
+ }
+ 
++bool HEVCNalParser::findHdrStaticInfo(HdrStaticInfo* info) {
++    ALOG_ASSERT(info);
++
++    *info = {};
++    bool found = false;
++    while (locateNextNal()) {
++        if (length() == 0) continue;
++        if (type() < kFirstNonVCLType) break;
++        if (type() == kPrefixSEIType && parseHdrStaticInfo(info)) found = true;
++    }
++    return found;
++}
++
++bool HEVCNalParser::parseHdrStaticInfo(HdrStaticInfo* info) const {
++    // Payload types and sizes, see D.2.28 and D.2.35 of ITU-T H.265.
++    constexpr uint32_t kMasteringDisplayColourVolume = 137;
++    constexpr uint32_t kMasteringDisplayColourVolumeSize = 24;
++    constexpr uint32_t kContentLightLevelInfo = 144;
++    constexpr uint32_t kContentLightLevelInfoSize = 4;
++
++    // Skip first 2 bytes for the NALU header.
++    if (length() <= 2) return false;
++    NALBitReader br(mCurrNalDataPos + 2, length() - 2);
++
++    // Types and sizes are sums of bytes, of which the first that isn't 0xff is the last.
++    auto readSum = [&br](uint32_t* sum) {
++        uint32_t byte;
++        *sum = 0;
++        do {
++            if (!br.getBitsGraceful(8, &byte)) return false;
++            *sum += byte;
++        } while (byte == 0xff);
++        return true;
++    };
++
++    bool found = false;
++    uint32_t payloadType, payloadSize;
++    // The bits that end the NAL unit are too few for a message, so that reading one fails there.
++    while (readSum(&payloadType) && readSum(&payloadSize)) {
++        if (payloadType == kMasteringDisplayColourVolume &&
++            payloadSize == kMasteringDisplayColourVolumeSize) {
++            HdrStaticInfo display = {};
++            for (auto* chromaticity :
++                 {&display.green, &display.blue, &display.red, &display.white}) {
++                if (!br.getBitsGraceful(16, &chromaticity->x)) return found;
++                if (!br.getBitsGraceful(16, &chromaticity->y)) return found;
++            }
++            if (!br.getBitsGraceful(32, &display.maxLuminance)) return found;
++            if (!br.getBitsGraceful(32, &display.minLuminance)) return found;
++            display.maxContentLightLevel = info->maxContentLightLevel;
++            display.maxFrameAverageLightLevel = info->maxFrameAverageLightLevel;
++            *info = display;
++            found = true;
++        } else if (payloadType == kContentLightLevelInfo &&
++                   payloadSize == kContentLightLevelInfoSize) {
++            uint32_t maxContentLightLevel, maxFrameAverageLightLevel;
++            if (!br.getBitsGraceful(16, &maxContentLightLevel)) return found;
++            if (!br.getBitsGraceful(16, &maxFrameAverageLightLevel)) return found;
++            info->maxContentLightLevel = maxContentLightLevel;
++            info->maxFrameAverageLightLevel = maxFrameAverageLightLevel;
++            found = true;
++        } else if (payloadSize > br.numBitsLeft() / 8 || !br.skipBits(payloadSize * 8)) {
++            return found;
++        }
++    }
++    return found;
++}
++
+ }  // namespace android
+diff --git a/common/VideoTypes.cpp b/common/VideoTypes.cpp
+index 61feb06..d818202 100644
+--- a/common/VideoTypes.cpp
++++ b/common/VideoTypes.cpp
+@@ -95,6 +95,8 @@ const char* HalPixelFormatToString(HalPixelFormat format) {
+         return "YV12";
+     case HalPixelFormat::NV12:
+         return "NV12";
++    case HalPixelFormat::YCBCR_P010:
++        return "YCBCR_P010";
+     }
+ }
+ 
+diff --git a/common/include/v4l2_codec2/common/HEVCNalParser.h b/common/include/v4l2_codec2/common/HEVCNalParser.h
+index 0f4574a..39ab060 100644
+--- a/common/include/v4l2_codec2/common/HEVCNalParser.h
++++ b/common/include/v4l2_codec2/common/HEVCNalParser.h
+@@ -14,9 +14,28 @@ namespace android {
+ // Helper class to parse HEVC NAL units from data.
+ class HEVCNalParser : public NalParser {
+ public:
++    // The mastering display and the content's light levels, all 0 where the stream has none.
++    // Chromaticities are in units of 0.00002, the display's luminances in units of 0.0001 cd/m2,
++    // and the content's light levels in cd/m2.
++    struct HdrStaticInfo {
++        struct Chromaticity {
++            uint32_t x;
++            uint32_t y;
++        };
++        Chromaticity red;
++        Chromaticity green;
++        Chromaticity blue;
++        Chromaticity white;
++        uint32_t maxLuminance;
++        uint32_t minLuminance;
++        uint32_t maxContentLightLevel;
++        uint32_t maxFrameAverageLightLevel;
++    };
++
+     // Type of a SPS NAL unit.
+     static constexpr uint8_t kIDRType = 19;  //IDR_W_RADL
+     static constexpr uint8_t kSPSType = 33;
++    static constexpr uint8_t kPrefixSEIType = 39;
+ 
+     HEVCNalParser(const uint8_t* data, size_t length);
+     ~HEVCNalParser() = default;
+@@ -30,6 +49,16 @@ public:
+ 
+     // Find the HEVC video's color aspects in the current SPS NAL.
+     bool findCodedColorAspects(ColorAspects* colorAspects) override;
++
++    // Find the static HDR metadata in the SEI messages ahead of the first slice.
++    bool findHdrStaticInfo(HdrStaticInfo* info);
++
++private:
++    // Types below this one are slices.
++    static constexpr uint8_t kFirstNonVCLType = 32;
++
++    // Read the static HDR metadata among the SEI messages of the current NAL.
++    bool parseHdrStaticInfo(HdrStaticInfo* info) const;
+ };
+ 
+ }  // namespace android
+diff --git a/common/include/v4l2_codec2/common/VideoTypes.h b/common/include/v4l2_codec2/common/VideoTypes.h
+index 54786e8..78f5214 100644
+--- a/common/include/v4l2_codec2/common/VideoTypes.h
++++ b/common/include/v4l2_codec2/common/VideoTypes.h
+@@ -36,6 +36,8 @@ enum class HalPixelFormat : int32_t {
+     YV12 = static_cast<int32_t>(HPixelFormat::YV12),
+     // NV12 is not defined at PixelFormat, follow the convention to use fourcc value.
+     NV12 = 0x3231564e,
++    // Only defined from V1_2 on: 10 bits per sample, in the upper bits of 16.
++    YCBCR_P010 = 0x36,
+ };
+ const char* HalPixelFormatToString(HalPixelFormat format);
+ 
+diff --git a/components/DecodeComponent.cpp b/components/DecodeComponent.cpp
+index 1dcfe03..c58fe81 100644
+--- a/components/DecodeComponent.cpp
++++ b/components/DecodeComponent.cpp
+@@ -12,6 +12,7 @@
+ #include <linux/videodev2.h>
+ #include <stdint.h>
+ 
++#include <algorithm>
+ #include <memory>
+ 
+ #include <C2.h>
+@@ -90,6 +91,31 @@ bool parseCodedColorAspects(const C2ConstLinearBlock& input, std::optional<Video
+     return true;
+ }
+ 
++bool parseHdrStaticInfo(const C2ConstLinearBlock& input, C2StreamHdrStaticInfo::output* hdrInfo) {
++    // The metadata is ahead of the first slice. Don't search all of a slice for what follows it.
++    constexpr uint32_t kMaxParsedSize = 4096;
++
++    C2ReadView view = input.map().get();
++    if (view.error() != C2_OK) return false;
++
++    HEVCNalParser parser(view.data(), std::min(view.capacity(), kMaxParsedSize));
++    HEVCNalParser::HdrStaticInfo info;
++    if (!parser.findHdrStaticInfo(&info)) return false;
++
++    auto toColorXy = [](const HEVCNalParser::HdrStaticInfo::Chromaticity& chromaticity) {
++        return C2ColorXyStruct{chromaticity.x * 0.00002f, chromaticity.y * 0.00002f};
++    };
++    hdrInfo->mastering.red = toColorXy(info.red);
++    hdrInfo->mastering.green = toColorXy(info.green);
++    hdrInfo->mastering.blue = toColorXy(info.blue);
++    hdrInfo->mastering.white = toColorXy(info.white);
++    hdrInfo->mastering.maxLuminance = info.maxLuminance * 0.0001f;
++    hdrInfo->mastering.minLuminance = info.minLuminance * 0.0001f;
++    hdrInfo->maxCll = info.maxContentLightLevel;
++    hdrInfo->maxFall = info.maxFrameAverageLightLevel;
++    return true;
++}
++
+ bool isWorkDone(const C2Work& work) {
+     const int32_t bitstreamId = frameIndexToBitstreamId(work.input.ordinal.frameIndex);
+ 
+@@ -271,6 +297,10 @@ void DecodeComponent::releaseTask() {
+     ALOGV("%s()", __func__);
+     ALOG_ASSERT(mDecoderTaskRunner->RunsTasksInCurrentSequence());
+ 
++    mIsHdr10 = false;
++    mCurrentHdrStaticInfo = nullptr;
++    mPendingHdrStaticInfo = nullptr;
++
+     mWeakThisFactory.InvalidateWeakPtrs();
+     mDecoder = nullptr;
+     mFrameRate = 0;
+@@ -447,6 +477,9 @@ void DecodeComponent::processCSDWork(const int32_t bitstreamId, const C2Work* wo
+             // buffers whose frame indices are not less than this one.
+             mPendingColorAspectsChange = true;
+             mPendingColorAspectsChangeFrameIndex = work->input.ordinal.frameIndex.peeku();
++
++            mIsHdr10 = mIntfImpl->getVideoCodec() == VideoCodec::HEVC &&
++                       codedAspects.transfer == C2Color::TRANSFER_ST2084;
+         }
+     }
+ 
+@@ -483,10 +516,29 @@ void DecodeComponent::processWorkBuffer(const int32_t bitstreamId,
+         reportError(C2_CORRUPTED);
+         return;
+     }
++    updateHdrStaticInfo(bitstreamId, linearBlock);
+     mDecoder->decode(std::move(buffer),
+                      ::base::BindOnce(&DecodeComponent::onDecodeDone, mWeakThis, bitstreamId));
+ }
+ 
++void DecodeComponent::updateHdrStaticInfo(const int32_t bitstreamId,
++                                          const C2ConstLinearBlock& linearBlock) {
++    ALOG_ASSERT(mDecoderTaskRunner->RunsTasksInCurrentSequence());
++
++    if (!mIsHdr10) return;
++
++    auto hdrStaticInfo = std::make_shared<C2StreamHdrStaticInfo::output>();
++    if (!parseHdrStaticInfo(linearBlock, hdrStaticInfo.get())) return;
++
++    // Streams repeat it at their key frames.
++    const auto& lastHdrStaticInfo =
++            mPendingHdrStaticInfo ? mPendingHdrStaticInfo : mCurrentHdrStaticInfo;
++    if (lastHdrStaticInfo && *lastHdrStaticInfo == *hdrStaticInfo) return;
++
++    mPendingHdrStaticInfo = std::move(hdrStaticInfo);
++    mPendingHdrStaticInfoBitstreamId = bitstreamId;
++}
++
+ void DecodeComponent::onDecodeDone(int32_t bitstreamId, VideoDecoder::DecodeStatus status) {
+     ATRACE_CALL();
+     ALOGV("%s(bitstreamId=%d, status=%s)", __func__, bitstreamId,
+@@ -548,6 +600,12 @@ void DecodeComponent::onOutputFrameReady(std::unique_ptr<VideoFrame> frame) {
+     if (mCurrentColorAspects) {
+         buffer->setInfo(mCurrentColorAspects);
+     }
++    if (mPendingHdrStaticInfo && bitstreamId >= mPendingHdrStaticInfoBitstreamId) {
++        mCurrentHdrStaticInfo = std::move(mPendingHdrStaticInfo);
++    }
++    if (mCurrentHdrStaticInfo) {
++        buffer->setInfo(mCurrentHdrStaticInfo);
++    }
+     work->worklets.front()->output.buffers.emplace_back(std::move(buffer));
+ 
+     // Check no-show frame by timestamps for VP8/VP9 cases before reporting the current work.
+diff --git a/components/DecodeInterface.cpp b/components/DecodeInterface.cpp
+index a8bfbe4..280746d 100644
+--- a/components/DecodeInterface.cpp
++++ b/components/DecodeInterface.cpp
+@@ -24,6 +24,9 @@ namespace {
+ 
+ constexpr size_t k1080pArea = 1920 * 1088;
+ constexpr size_t k4KArea = 3840 * 2160;
++// The highest values of the static HDR metadata in cd/m2, those that CTA-861.3 can carry.
++constexpr float kMaxLuminance = 65535.0;
++constexpr float kMaxMinLuminance = 6.5535;
+ // Input bitstream buffer size for up to 1080p streams.
+ // Set it to 2MB since it is possible for the encoded bitstream to exceed the size of 1MB
+ // when using higher bitrates, like 1Mb/s on slower devices. Also, this brings up compability
+@@ -69,6 +72,22 @@ C2R DecodeInterface::InputSizeSetter(bool /* mayBlock */,
+     return inputSize.F(inputSize.v.value).validatePossible(inputSize.v.value);
+ }
+ 
++// static
++C2R DecodeInterface::HdrStaticInfoSetter(bool /* mayBlock */,
++                                         C2P<C2StreamHdrStaticInfo::output>& info) {
++    auto& mastering = info.set().mastering;
++    for (auto* chromaticity :
++         {&mastering.red, &mastering.green, &mastering.blue, &mastering.white}) {
++        chromaticity->x = std::clamp(chromaticity->x, 0.0f, 1.0f);
++        chromaticity->y = std::clamp(chromaticity->y, 0.0f, 1.0f);
++    }
++    mastering.maxLuminance = std::clamp(mastering.maxLuminance, 0.0f, kMaxLuminance);
++    mastering.minLuminance = std::clamp(mastering.minLuminance, 0.0f, kMaxMinLuminance);
++    info.set().maxCll = std::clamp(info.v.maxCll, 0.0f, kMaxLuminance);
++    info.set().maxFall = std::clamp(info.v.maxFall, 0.0f, kMaxLuminance);
++    return C2R::Ok();
++}
++
+ // static
+ template <typename T>
+ C2R DecodeInterface::DefaultColorAspectsSetter(bool /* mayBlock */, C2P<T>& def) {
+@@ -270,6 +289,25 @@ DecodeInterface::DecodeInterface(const std::string& name,
+                          .withConstValue(
+                                  new C2StreamBufferTypeSetting::output(0u, C2BufferData::GRAPHIC))
+                          .build());
++
++    const bool has10BitProfile =
++            std::any_of(profiles.begin(), profiles.end(), [](const uint32_t profile) {
++                return profile == C2Config::PROFILE_HEVC_MAIN_10 ||
++                       profile == C2Config::PROFILE_VP9_2;
++            });
++    if (has10BitProfile) {
++        // The client sets IMPLEMENTATION_DEFINED for output to a surface.
++        const std::vector<uint32_t> pixelFormats = {
++                static_cast<uint32_t>(HalPixelFormat::YCBCR_420_888),
++                static_cast<uint32_t>(HalPixelFormat::YCBCR_P010),
++                static_cast<uint32_t>(HPixelFormat::IMPLEMENTATION_DEFINED),
++        };
++        addParameter(DefineParam(mPixelFormat, C2_PARAMKEY_PIXEL_FORMAT)
++                             .withDefault(new C2StreamPixelFormatInfo::output(0u, pixelFormats[0]))
++                             .withFields({C2F(mPixelFormat, value).oneOf(pixelFormats)})
++                             .withSetter(Setter<decltype(*mPixelFormat)>::StrictValueWithNoDeps)
++                             .build());
++    }
+     addParameter(
+             DefineParam(mOutputDelay, C2_PARAMKEY_OUTPUT_DELAY)
+                     .withConstValue(new C2PortDelayTuning::output(getOutputDelay(*mVideoCodec)))
+@@ -423,6 +461,32 @@ DecodeInterface::DecodeInterface(const std::string& name,
+                                          mCodedColorAspects)
+                              .build());
+     }
++
++    // The framework takes this parameter as a sign that the codec decodes HDR10. VP9 doesn't need
++    // it: its bitstream has no such metadata, and the framework passes on the container's.
++    if (mVideoCodec == VideoCodec::HEVC && has10BitProfile) {
++        helper->addStructDescriptors<C2MasteringDisplayColorVolumeStruct, C2ColorXyStruct>();
++        addParameter(
++                DefineParam(mHdrStaticInfo, C2_PARAMKEY_HDR_STATIC_INFO)
++                        .withDefault(new C2StreamHdrStaticInfo::output(
++                                0u, C2HdrStaticMetadataStruct()))
++                        .withFields({C2F(mHdrStaticInfo, mastering.red.x).inRange(0, 1),
++                                     C2F(mHdrStaticInfo, mastering.red.y).inRange(0, 1),
++                                     C2F(mHdrStaticInfo, mastering.green.x).inRange(0, 1),
++                                     C2F(mHdrStaticInfo, mastering.green.y).inRange(0, 1),
++                                     C2F(mHdrStaticInfo, mastering.blue.x).inRange(0, 1),
++                                     C2F(mHdrStaticInfo, mastering.blue.y).inRange(0, 1),
++                                     C2F(mHdrStaticInfo, mastering.white.x).inRange(0, 1),
++                                     C2F(mHdrStaticInfo, mastering.white.y).inRange(0, 1),
++                                     C2F(mHdrStaticInfo, mastering.maxLuminance)
++                                             .inRange(0, kMaxLuminance),
++                                     C2F(mHdrStaticInfo, mastering.minLuminance)
++                                             .inRange(0, kMaxMinLuminance),
++                                     C2F(mHdrStaticInfo, maxCll).inRange(0, kMaxLuminance),
++                                     C2F(mHdrStaticInfo, maxFall).inRange(0, kMaxLuminance)})
++                        .withSetter(HdrStaticInfoSetter)
++                        .build());
++    }
+ }
+ 
+ size_t DecodeInterface::getInputBufferSize() const {
+@@ -454,6 +518,13 @@ c2_status_t DecodeInterface::queryColorAspects(
+     return status;
+ }
+ 
++bool DecodeInterface::allows10BitOutput() const {
++    C2StreamPixelFormatInfo::output pixelFormat(0u, 0u);
++    if (query({&pixelFormat}, {}, C2_DONT_BLOCK, nullptr) != C2_OK) return false;
++
++    return pixelFormat.value != static_cast<uint32_t>(HalPixelFormat::YCBCR_420_888);
++}
++
+ uint32_t DecodeInterface::getOutputDelay(VideoCodec codec) {
+     switch (codec) {
+     case VideoCodec::H264:
+diff --git a/components/include/v4l2_codec2/components/DecodeComponent.h b/components/include/v4l2_codec2/components/DecodeComponent.h
+index f37166b..b6fbcfe 100644
+--- a/components/include/v4l2_codec2/components/DecodeComponent.h
++++ b/components/include/v4l2_codec2/components/DecodeComponent.h
+@@ -69,6 +69,10 @@ protected:
+     void processWork(const int32_t bitstreamId, const C2Work* work);
+     void processWorkBuffer(const int32_t bitstreamId, const C2ConstLinearBlock& linearBlock);
+ 
++    // Find the static HDR metadata of an HEVC stream in the input buffer |linearBlock|, for the
++    // frames from |bitstreamId| on.
++    void updateHdrStaticInfo(const int32_t bitstreamId, const C2ConstLinearBlock& linearBlock);
++
+     // Get the buffer pool.
+     std::unique_ptr<VideoFramePool> getVideoFramePool(const ui::Size& size,
+                                                       HalPixelFormat pixelFormat,
+@@ -140,6 +144,17 @@ protected:
+     // The record of frame index to update color aspects. Details as above.
+     uint64_t mPendingColorAspectsChangeFrameIndex;
+ 
++    // Whether the input stream is an HEVC one with the transfer function of HDR10, which is the one
++    // that static HDR metadata goes with.
++    bool mIsHdr10 = false;
++    // The static HDR metadata for current decoded output buffers, nullptr if the bitstream has
++    // none.
++    std::shared_ptr<C2StreamHdrStaticInfo::output> mCurrentHdrStaticInfo;
++    // The static HDR metadata found last in the input, until the output gets to the bitstream ID
++    // |mPendingHdrStaticInfoBitstreamId|. nullptr after that.
++    std::shared_ptr<C2StreamHdrStaticInfo::output> mPendingHdrStaticInfo;
++    int32_t mPendingHdrStaticInfoBitstreamId = 0;
++
+     // The device task runner and its sequence checker. We should interact with
+     // |mDevice| on this.
+     ::base::Thread mDecoderThread{"DecodeComponentDecoderThread"};
+diff --git a/components/include/v4l2_codec2/components/DecodeInterface.h b/components/include/v4l2_codec2/components/DecodeInterface.h
+index 817a851..3ce2034 100644
+--- a/components/include/v4l2_codec2/components/DecodeInterface.h
++++ b/components/include/v4l2_codec2/components/DecodeInterface.h
+@@ -38,6 +38,9 @@ public:
+     c2_status_t queryColorAspects(
+             std::shared_ptr<C2StreamColorAspectsInfo::output>* targetColorAspects);
+ 
++    // Whether the client takes frames with 10 bits per sample, for streams that have them.
++    bool allows10BitOutput() const;
++
+ private:
+     // Configurable parameter setters.
+     static C2R ProfileLevelSetter(bool mayBlock, C2P<C2StreamProfileLevelInfo::input>& info);
+@@ -47,6 +50,8 @@ private:
+                                             C2P<C2StreamMaxBufferSizeInfo::input>& me,
+                                             const C2P<C2StreamPictureSizeInfo::output>& size);
+ 
++    static C2R HdrStaticInfoSetter(bool mayBlock, C2P<C2StreamHdrStaticInfo::output>& info);
++
+     template <typename T>
+     static C2R DefaultColorAspectsSetter(bool mayBlock, C2P<T>& def);
+ 
+@@ -67,6 +72,9 @@ private:
+     std::shared_ptr<C2PortMediaTypeSetting::input> mInputMediaType;
+     // The MIME type of output port; should be MEDIA_MIMETYPE_VIDEO_RAW.
+     std::shared_ptr<C2PortMediaTypeSetting::output> mOutputMediaType;
++    // The pixel format of the output frames; only used if the codec has a profile with 10 bits per
++    // sample.
++    std::shared_ptr<C2StreamPixelFormatInfo::output> mPixelFormat;
+     // The number of additional output frames that might need to be generated before an output
+     // buffer can be released by the component; only used for H264 because H264 may reorder the
+     // output frames.
+@@ -105,6 +113,10 @@ private:
+     // former has higher priority. This parameter is used for component to provide color aspects
+     // as C2Info in decoded output buffers.
+     std::shared_ptr<C2StreamColorAspectsInfo::output> mColorAspects;
++    // The static HDR metadata specified by the client, usually from the container. The component
++    // provides what it finds in the bitstream as C2Info in decoded output buffers, and the client
++    // falls back to this one.
++    std::shared_ptr<C2StreamHdrStaticInfo::output> mHdrStaticInfo;
+ 
+     c2_status_t mInitStatus;
+     std::optional<VideoCodec> mVideoCodec;
+diff --git a/v4l2/V4L2DecodeComponent.cpp b/v4l2/V4L2DecodeComponent.cpp
+index 284b094..d9e00a9 100644
+--- a/v4l2/V4L2DecodeComponent.cpp
++++ b/v4l2/V4L2DecodeComponent.cpp
+@@ -106,7 +106,7 @@ void V4L2DecodeComponent::startTask(c2_status_t* status, ::base::WaitableEvent*
+                                                          ::base::Unretained(this)),
+                                    ::base::BindRepeating(&V4L2DecodeComponent::reportError,
+                                                          ::base::Unretained(this), C2_CORRUPTED),
+-                                   mDecoderTaskRunner, mIsSecure);
++                                   mDecoderTaskRunner, mIsSecure, mIntfImpl->allows10BitOutput());
+     if (!mDecoder) {
+         ALOGE("Failed to create V4L2Decoder for %s", VideoCodecToString(*codec));
+         return;
+diff --git a/v4l2/V4L2Decoder.cpp b/v4l2/V4L2Decoder.cpp
+index 21b7f3d..6a1c15a 100644
+--- a/v4l2/V4L2Decoder.cpp
++++ b/v4l2/V4L2Decoder.cpp
+@@ -67,11 +67,12 @@ bool waitForDRC(const C2ConstLinearBlock& input, std::optional<VideoCodec> codec
+ std::unique_ptr<VideoDecoder> V4L2Decoder::Create(
+         uint32_t debugStreamId, const VideoCodec& codec, const size_t inputBufferSize,
+         const size_t minNumOutputBuffers, GetPoolCB getPoolCb, OutputCB outputCb, ErrorCB errorCb,
+-        scoped_refptr<::base::SequencedTaskRunner> taskRunner, bool isSecure) {
++        scoped_refptr<::base::SequencedTaskRunner> taskRunner, bool isSecure,
++        bool allow10BitOutput) {
+     std::unique_ptr<V4L2Decoder> decoder =
+             ::base::WrapUnique<V4L2Decoder>(new V4L2Decoder(debugStreamId, taskRunner));
+     if (!decoder->start(codec, inputBufferSize, minNumOutputBuffers, std::move(getPoolCb),
+-                        std::move(outputCb), std::move(errorCb), isSecure)) {
++                        std::move(outputCb), std::move(errorCb), isSecure, allow10BitOutput)) {
+         return nullptr;
+     }
+     return decoder;
+@@ -113,7 +114,7 @@ V4L2Decoder::~V4L2Decoder() {
+ 
+ bool V4L2Decoder::start(const VideoCodec& codec, const size_t inputBufferSize,
+                         const size_t minNumOutputBuffers, GetPoolCB getPoolCb, OutputCB outputCb,
+-                        ErrorCB errorCb, bool isSecure) {
++                        ErrorCB errorCb, bool isSecure, bool allow10BitOutput) {
+     ATRACE_CALL();
+     ALOGV("%s(codec=%s, inputBufferSize=%zu, minNumOutputBuffers=%zu)", __func__,
+           VideoCodecToString(codec), inputBufferSize, minNumOutputBuffers);
+@@ -125,6 +126,7 @@ bool V4L2Decoder::start(const VideoCodec& codec, const size_t inputBufferSize,
+     mErrorCb = std::move(errorCb);
+     mCodec = codec;
+     mIsSecure = isSecure;
++    mAllow10BitOutput = allow10BitOutput;
+ 
+     if (mState == State::Error) {
+         ALOGE("Ignore due to error state.");
+@@ -297,7 +299,7 @@ bool V4L2Decoder::startOutputQueue(size_t minOutputBuffersCount, enum v4l2_memor
+     *numOutputBuffers = std::max(*numOutputBuffers, minOutputBuffersCount);
+ 
+     const ui::Size codedSize(format->fmt.pix_mp.width, format->fmt.pix_mp.height);
+-    if (!setupOutputFormat(codedSize)) {
++    if (!setupOutputFormat(format->fmt.pix_mp.pixelformat, codedSize)) {
+         return false;
+     }
+ 
+@@ -756,8 +758,7 @@ bool V4L2Decoder::changeResolution() {
+     // Release the previous VideoFramePool before getting a new one to guarantee only one pool
+     // exists at the same time.
+     mVideoFramePool.reset();
+-    // Always use flexible pixel 420 format YCBCR_420_888 in Android.
+-    mVideoFramePool = mGetPoolCb.Run(mCodedSize, HalPixelFormat::YCBCR_420_888,
++    mVideoFramePool = mGetPoolCb.Run(mCodedSize, mOutputPixelFormat,
+                                      mOutputQueue->allocatedBuffersCount());
+     if (!mVideoFramePool) {
+         ALOGE("Failed to get block pool with size: %s", toString(mCodedSize).c_str());
+@@ -768,7 +769,14 @@ bool V4L2Decoder::changeResolution() {
+     return true;
+ }
+ 
+-bool V4L2Decoder::setupOutputFormat(const ui::Size& size) {
++bool V4L2Decoder::setupOutputFormat(uint32_t streamPixelFormat, const ui::Size& size) {
++    if (mAllow10BitOutput && streamPixelFormat == V4L2_PIX_FMT_P010 &&
++        mOutputQueue->setFormat(streamPixelFormat, size, 0) != std::nullopt) {
++        mOutputPixelFormat = HalPixelFormat::YCBCR_P010;
++        return true;
++    }
++
++    mOutputPixelFormat = HalPixelFormat::YCBCR_420_888;
+     for (const uint32_t& pixfmt :
+          mDevice->enumerateSupportedPixelformats(V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE)) {
+         if (std::find(kSupportedOutputFourccs.begin(), kSupportedOutputFourccs.end(), pixfmt) ==
+diff --git a/v4l2/include/v4l2_codec2/v4l2/V4L2Decoder.h b/v4l2/include/v4l2_codec2/v4l2/V4L2Decoder.h
+index 697afea..9903f21 100644
+--- a/v4l2/include/v4l2_codec2/v4l2/V4L2Decoder.h
++++ b/v4l2/include/v4l2_codec2/v4l2/V4L2Decoder.h
+@@ -28,7 +28,7 @@
+ 
+ namespace android {
+ 
+-// Currently we only support flexible pixel 420 format YCBCR_420_888 in Android.
++// Pictures with 8 bits per sample use the flexible pixel 420 format YCBCR_420_888 in Android.
+ // Here is the list of flexible 420 format.
+ constexpr std::initializer_list<uint32_t> kSupportedOutputFourccs = {
+         Fourcc::YU12, Fourcc::YV12, Fourcc::YM12, Fourcc::YM21,
+@@ -40,7 +40,8 @@ public:
+     static std::unique_ptr<VideoDecoder> Create(
+             uint32_t debugStreamId, const VideoCodec& codec, const size_t inputBufferSize,
+             const size_t minNumOutputBuffers, GetPoolCB getPoolCB, OutputCB outputCb,
+-            ErrorCB errorCb, scoped_refptr<::base::SequencedTaskRunner> taskRunner, bool isSecure);
++            ErrorCB errorCb, scoped_refptr<::base::SequencedTaskRunner> taskRunner, bool isSecure,
++            bool allow10BitOutput);
+     ~V4L2Decoder() override;
+ 
+     void decode(std::unique_ptr<ConstBitstreamBuffer> buffer, DecodeCB decodeCb) override;
+@@ -72,7 +73,7 @@ private:
+     V4L2Decoder(uint32_t debugStreamId, scoped_refptr<::base::SequencedTaskRunner> taskRunner);
+     bool start(const VideoCodec& codec, const size_t inputBufferSize,
+                const size_t minNumOutputBuffers, GetPoolCB getPoolCb, OutputCB outputCb,
+-               ErrorCB errorCb, bool isSecure);
++               ErrorCB errorCb, bool isSecure, bool allow10BitOutput);
+     bool setupInputFormat(const uint32_t inputPixelFormat, const size_t inputBufferSize);
+ 
+     // Sets minimal resolution and allocates minimal amount of output buffers for
+@@ -88,7 +89,8 @@ private:
+     void serviceDeviceTask(bool event);
+     bool dequeueResolutionChangeEvent();
+     bool changeResolution();
+-    bool setupOutputFormat(const ui::Size& size);
++    // Set the output format for a stream that the driver chose |streamPixelFormat| for.
++    bool setupOutputFormat(uint32_t streamPixelFormat, const ui::Size& size);
+ 
+     void tryFetchVideoFrame();
+     void onVideoFrameReady(std::optional<VideoFramePool::FrameWithBlockId> frameWithBlockId);
+@@ -121,6 +123,8 @@ private:
+     // access frames in order to provide extra meta information (like checking
+     // for pending DRC).
+     bool mIsSecure;
++    // Whether the client takes frames with 10 bits per sample. If not, the device converts them.
++    bool mAllow10BitOutput = false;
+     VideoCodec mCodec;
+ 
+     // Tracks the last DMA buffer ID which was used for a given V4L2 input
+@@ -137,6 +141,7 @@ private:
+     DecodeCB mDrainCb;
+     ErrorCB mErrorCb;
+ 
++    HalPixelFormat mOutputPixelFormat = HalPixelFormat::YCBCR_420_888;
+     ui::Size mCodedSize;
+     Rect mVisibleRect;
+ 

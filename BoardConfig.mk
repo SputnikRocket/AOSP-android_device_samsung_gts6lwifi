@@ -108,6 +108,11 @@ BOARD_KERNEL_CMDLINE += sec_log=0x200000@0xC1600000
 # bootloader") after a warm reset: PSCI SYSTEM_RESET2, not mainline's cold
 # SYSTEM_RESET
 BOARD_KERNEL_CMDLINE += reboot=warm
+# From GKI's own command line, which the kernel ignores for this one (it has
+# CONFIG_CMDLINE_FROM_BOOTLOADER): no pressure accounting for each cgroup, as
+# Android only reads the whole system's, and no memory for the stack traces of
+# debugging options that are off
+BOARD_KERNEL_CMDLINE += cgroup_disable=pressure stack_depot_disable=on
 # Where init restarts to when it can't go on: TWRP, with adb and one step from
 # the next boot, rather than the bootloader, which is Samsung's download mode
 BOARD_KERNEL_CMDLINE += androidboot.init_fatal_reboot_target=recovery

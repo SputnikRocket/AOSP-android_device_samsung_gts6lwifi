@@ -7,7 +7,10 @@ recordings. The decoders don't know the allocator that a surface's buffers
 come from with an AIDL service, and stopped there: the service now presents
 the buffers as BufferQueue's, which they do know. H.264, HEVC, VP8 and VP9
 play, with seeking. The first video opened in Gallery after a restart may stay
-black until it is opened again (open).
+black until it is opened again (open). 10-bit HEVC and VP9 are decoded to P010
+and keep their HDR10 metadata, for the composer's and the GPU's tone mapping
+(to be tested; needs the patches to v4l2_codec2, minigbm and Mesa, and the
+kernel's HEVC controls).
 
 See also: the kernel tree's bringup-notes/video-codecs.md, for the other tree's side, where it has one.
 
@@ -168,3 +171,16 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   Some apps ask for thousands of frames per second, to be done as soon as
   possible: only rates of up to 480 count. The setting was tried in a host build
   of v4l2_codec2's interface, the rest only read.
+
+- 2026-12-27 `bfffd94` **patches: v4l2_codec2: Ask the driver for HEVC's levels, not VP9's**
+  Found by reading what the framework does with the levels. To be tested on
+  the tablet, as the two below.
+
+- 2026-12-27 `f90d2e1` **patches: v4l2_codec2: Decode 10-bit HEVC and VP9 to P010**
+  An app that asks for YCBCR_420_888 still gets 8 bits. The settings and the
+  reading of the SEI messages were tried in a host build, also with cut off and
+  random data, and the rest checked by the compiler against stubs of Android's
+  headers.
+
+- 2026-12-27 `f51a6e9` **patches: minigbm: Let the display scan out P010**
+  The GPU's import doesn't depend on it, the display's does.

@@ -1,0 +1,26 @@
+minigbm: msm: Let the display scan out P010
+
+Without it, buffers for video with 10 bits per sample can't be allocated for a
+SurfaceView, and the framework takes the format as missing altogether. The
+display controllers with the GPUs that this backend is for, from SDM845's on,
+have P010 on their video planes; only the SC7280 was given it, along with an
+encoder for it.
+
+---
+diff --git a/msm.c b/msm.c
+index 33198e5..7a7bf3f 100644
+--- a/msm.c
++++ b/msm.c
+@@ -269,9 +269,10 @@ static int msm_init(struct driver *drv)
+ 	/* Android CTS tests require this. */
+ 	drv_add_combination(drv, DRM_FORMAT_BGR888, &LINEAR_METADATA, BO_USE_SW_MASK);
+ 
++	/* The display takes the 10 bit pictures of HDR video as they are. */
++	drv_modify_combination(drv, DRM_FORMAT_P010, &LINEAR_METADATA, BO_USE_SCANOUT);
+ #ifdef SC_7280
+-	drv_modify_combination(drv, DRM_FORMAT_P010, &LINEAR_METADATA,
+-			       BO_USE_SCANOUT | BO_USE_HW_VIDEO_ENCODER);
++	drv_modify_combination(drv, DRM_FORMAT_P010, &LINEAR_METADATA, BO_USE_HW_VIDEO_ENCODER);
+ #endif
+ 
+ 	drv_modify_linear_combinations(drv);

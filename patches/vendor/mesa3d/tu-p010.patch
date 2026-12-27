@@ -1,0 +1,81 @@
+tu: Support VK_FORMAT_G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16
+
+It is P010, the format of decoded video with 10 bits per sample, which the
+hardware samples like NV12. freedreno has it, but turnip didn't, and Android
+draws its user interface with Vulkan: such a video in a TextureView, or a frame
+of one in a thumbnail, had an external format without any features.
+
+Only support linear images: how the hardware tiles and compresses the format
+isn't known.
+
+---
+diff --git a/src/freedreno/fdl/fd6_format_table.c b/src/freedreno/fdl/fd6_format_table.c
+index 9d72bb8..8a4785f 100644
+--- a/src/freedreno/fdl/fd6_format_table.c
++++ b/src/freedreno/fdl/fd6_format_table.c
+@@ -387,6 +387,7 @@ static const struct fd6_format formats[PIPE_FORMAT_COUNT] = {
+    _T_(G8_B8R8_420_UNORM, R8_G8B8_2PLANE_420_UNORM, WZYX), /* Vulkan NV12 */
+    _T_(G8_B8_R8_420_UNORM, R8_G8_B8_3PLANE_420_UNORM, WZYX),
+    _T_(X6R10_X6G10X6B10_420_UNORM, P010, WZYX), /* Gallium P010 */
++   _T_(X6G10_X6B10X6R10_420_UNORM, P010, WZYX), /* Vulkan P010 */
+ };
+ /* clang-format on */
+ 
+diff --git a/src/freedreno/fdl/fd6_view.cc b/src/freedreno/fdl/fd6_view.cc
+index 4e5fa9f..78f0186 100644
+--- a/src/freedreno/fdl/fd6_view.cc
++++ b/src/freedreno/fdl/fd6_view.cc
+@@ -45,6 +45,7 @@ fdl6_format_swiz(enum pipe_format format, bool has_z24uint_s8uint,
+    case PIPE_FORMAT_B8G8_R8G8_UNORM:
+    case PIPE_FORMAT_G8_B8R8_420_UNORM:
+    case PIPE_FORMAT_G8_B8_R8_420_UNORM:
++   case PIPE_FORMAT_X6G10_X6B10X6R10_420_UNORM:
+       /* These formats are currently only used for Vulkan, and border colors
+        * aren't allowed on these formats in Vulkan because, from the
+        * description of VkImageViewCreateInfo:
+diff --git a/src/freedreno/vulkan/tu_formats.cc b/src/freedreno/vulkan/tu_formats.cc
+index 4417f8b..782026c 100644
+--- a/src/freedreno/vulkan/tu_formats.cc
++++ b/src/freedreno/vulkan/tu_formats.cc
+@@ -337,10 +337,13 @@ tu_physical_device_get_format_properties(
+       optimal |= VK_FORMAT_FEATURE_2_DEPTH_STENCIL_ATTACHMENT_BIT;
+ 
+    if (!tiling_possible(vk_format) &&
+-       /* We don't actually support tiling for this format, but we need to
+-        * fake it as it's required by VK_KHR_sampler_ycbcr_conversion.
++       /* We don't actually support tiling for these formats, but we need to
++        * fake it: VK_KHR_sampler_ycbcr_conversion requires it for the first,
++        * and the features of an AHardwareBuffer's external format, which can
++        * be the second, are its optimal ones.
+         */
+-       vk_format != VK_FORMAT_G8_B8_R8_3PLANE_420_UNORM) {
++       vk_format != VK_FORMAT_G8_B8_R8_3PLANE_420_UNORM &&
++       vk_format != VK_FORMAT_G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16) {
+       optimal = 0;
+    }
+ 
+diff --git a/src/freedreno/vulkan/tu_image.cc b/src/freedreno/vulkan/tu_image.cc
+index 84d1fc4..7a81ace 100644
+--- a/src/freedreno/vulkan/tu_image.cc
++++ b/src/freedreno/vulkan/tu_image.cc
+@@ -60,6 +60,12 @@ tu6_plane_format(VkFormat format, uint32_t plane)
+       /* The 0'th plane of this format has a different UBWC compression */
+       return !plane ? PIPE_FORMAT_Y8_UNORM : PIPE_FORMAT_R8G8_UNORM;
+ 
++   case VK_FORMAT_G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16:
++      /* The hardware has no single-plane formats with padding bits. As the
++       * samples are in the upper bits, the 16-bit formats fit.
++       */
++      return !plane ? PIPE_FORMAT_R16_UNORM : PIPE_FORMAT_R16G16_UNORM;
++
+    default:
+       return vk_format_to_pipe_format(vk_format_get_plane_format(format, plane));
+    }
+@@ -309,6 +315,7 @@ bool
+ tiling_possible(VkFormat format)
+ {
+    if (format == VK_FORMAT_G8_B8_R8_3PLANE_420_UNORM ||
++       format == VK_FORMAT_G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16 ||
+        format == VK_FORMAT_G8B8G8R8_422_UNORM ||
+        format == VK_FORMAT_B8G8R8G8_422_UNORM)
+       return false;
