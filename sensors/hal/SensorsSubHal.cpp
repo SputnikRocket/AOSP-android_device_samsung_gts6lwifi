@@ -383,6 +383,9 @@ void SensorsSubHal::Discover() {
         return;
     }
     service_up_ = true;
+    sleep_state_shared_ = SleepStateShared();
+    if (!sleep_state_shared_)
+        ALOGW("The SLPI isn't told when the tablet sleeps: all sensors' events wake it");
 
     const std::vector<std::string> types = DataTypes();
     int64_t deadline = MonotonicMs() + kSensorsTimeoutMs;
@@ -652,7 +655,11 @@ void SensorsSubHal::UpdateStreamLocked(Stream* stream) {
         for (const auto& sensor : sensors_)
             if (sensor->stream == stream) sensor->steps_base = sensor->steps;
     }
-    if (!stream->client->Send(stream->info.suid, msg_id, request, batch_us)) return;
+    // Only wake-up sensors' events wake the tablet: others' wait in the
+    // sensor core until something else does
+    SscDelivery delivery =
+            wakeup || !sleep_state_shared_ ? SscDelivery::kWakeup : SscDelivery::kNoWakeup;
+    if (!stream->client->Send(stream->info.suid, msg_id, request, batch_us, delivery)) return;
     std::string how = rate > 0 ? android::base::StringPrintf(" at %g Hz", rate) : " its changes";
     if (batch_us > 0) StringAppendF(&how, ", batched up to %u ms", batch_us / 1000);
     ALOGI("%s: streaming%s", stream->info.data_type.c_str(), how.c_str());
@@ -878,6 +885,7 @@ Return<void> SensorsSubHal::debug(const hidl_handle& fd, const hidl_vec<hidl_str
                                       : " its changes";
             if (stream->batch_us > 0)
                 StringAppendF(&how, ", batched up to %u ms", stream->batch_us / 1000);
+            if (stream->wakeup || !sleep_state_shared_) how += ", waking the tablet";
             dprintf(out, "    streaming%s\n", how.c_str());
         }
         if (stream->bias_status >= 0)

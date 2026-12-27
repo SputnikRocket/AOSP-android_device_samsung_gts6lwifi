@@ -191,6 +191,8 @@ class SensorsSubHal : public V2_1::implementation::ISensorsSubHal {
     SscServiceWatcher watcher_;
     SscService service_;
     bool service_up_ = false;
+    // The sensor core can hold events while the tablet sleeps
+    bool sleep_state_shared_ = false;
     // After the sensor core's service came back, or refused to stream: its
     // sensors, to look up again before streaming, until this time
     // (MonotonicMs)
