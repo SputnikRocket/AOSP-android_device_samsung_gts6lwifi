@@ -594,6 +594,12 @@ Sensor* SensorsSubHal::FindSensor(int32_t handle) {
     return sensors_[handle - 1].get();
 }
 
+// Only wake-up sensors' events wake the tablet: others' wait in the sensor
+// core until something else does
+SscDelivery SensorsSubHal::Delivery(const Stream& stream) const {
+    return stream.wakeup || !sleep_state_shared_ ? SscDelivery::kWakeup : SscDelivery::kNoWakeup;
+}
+
 // Has the loop poll a stream's client (EPOLL_CTL_ADD), or changes how it
 // does (EPOLL_CTL_MOD); it stops as the client closes. The tablet can't
 // suspend from the arrival of a wake-up sensor's event (EPOLLWAKEUP) until
@@ -685,11 +691,8 @@ void SensorsSubHal::UpdateStreamLocked(Stream* stream) {
         for (const auto& sensor : sensors_)
             if (sensor->stream == stream) sensor->steps_base = sensor->steps;
     }
-    // Only wake-up sensors' events wake the tablet: others' wait in the
-    // sensor core until something else does
-    SscDelivery delivery =
-            wakeup || !sleep_state_shared_ ? SscDelivery::kWakeup : SscDelivery::kNoWakeup;
-    if (!stream->client->Send(stream->info.suid, msg_id, request, batch_us, delivery)) return;
+    if (!stream->client->Send(stream->info.suid, msg_id, request, batch_us, Delivery(*stream)))
+        return;
     std::string how = rate > 0 ? android::base::StringPrintf(" at %g Hz", rate) : " its changes";
     if (batch_us > 0) StringAppendF(&how, ", batched up to %u ms", batch_us / 1000);
     ALOGI("%s: streaming%s", stream->info.data_type.c_str(), how.c_str());
@@ -752,7 +755,7 @@ Return<Result> SensorsSubHal::flush(int32_t sensorHandle) {
     Stream* stream = sensor->stream;
     int64_t deadline_ms = 0;
     if (stream->active && stream->batch_us > 0 && stream->client &&
-        stream->client->Send(stream->info.suid, kMsgFlushRequest))
+        stream->client->Send(stream->info.suid, kMsgFlushRequest, {}, 0, Delivery(*stream)))
         deadline_ms = MonotonicMs() + kFlushTimeoutMs;
     stream->flushes.push_back({sensorHandle, deadline_ms});
     Wake();

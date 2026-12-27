@@ -173,6 +173,7 @@ class SensorsSubHal : public V2_1::implementation::ISensorsSubHal {
     void BuildSensors(const std::vector<SscSensorInfo>& found);
     Sensor* FindSensor(int32_t handle);
     void UpdateStreamLocked(Stream* stream);
+    SscDelivery Delivery(const Stream& stream) const;
     bool PollStreamLocked(Stream* stream, int op);
     void HandleRefusalLocked(Stream* stream);
     void Rediscover();
