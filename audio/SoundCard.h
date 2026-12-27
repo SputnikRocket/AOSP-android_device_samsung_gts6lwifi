@@ -44,8 +44,8 @@ constexpr unsigned int stopThreshold(unsigned int periodFrames, unsigned int per
 // the low-latency tracks AudioFlinger's fast mixer plays; the deep buffer
 // output's, with the periods above, for media, which wakes the processor
 // less; and the multichannel output's, as the last, for one app's sound with
-// more channels than stereo. Three periods for the first: its worker thread
-// isn't real time.
+// more channels than stereo. Three periods for the first, as one
+// is short to mix and tune the next in.
 struct SpeakerPcm {
     unsigned int device;       // the sound card's PCM
     const char* routeControl;  // the ADSP's route from it to the speakers
