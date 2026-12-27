@@ -1,0 +1,119 @@
+name: "Android 4: Compile"
+
+# Builds one wave of the plan, each shard on a runner of its own. The waves are
+# base, compile and link, in this order: each needs the results of those before.
+
+on:
+  workflow_dispatch:
+    inputs:
+      setup:
+        description: "The build to go on with: a setup-….tar of the setup workflow (empty: the newest)"
+        type: string
+        default: ""
+      wave:
+        description: The wave to build
+        type: choice
+        options: [base, compile, link]
+      shard:
+        description: "Only this shard, for example compile-3 (empty: all that aren't there yet)"
+        type: string
+        default: ""
+  workflow_call:
+    inputs:
+      setup:
+        description: "The build to go on with: a setup-….tar of the setup workflow (empty: the newest)"
+        type: string
+        default: ""
+      wave:
+        description: The wave to build
+        type: string
+        required: true
+      shard:
+        description: "Only this shard, for example compile-3 (empty: all that aren't there yet)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  shards:
+    name: List the shards
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      setup: ${{ steps.shards.outputs.setup }}
+      shards: ${{ steps.shards.outputs.shards }}
+    steps:
+      - name: Checkout the workflow's scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the plan
+        id: shards
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SETUP: ${{ inputs.setup }}
+          WAVE: ${{ inputs.wave }}
+          SHARD: ${{ inputs.shard }}
+        run: |
+          .github/android/ci.sh init
+          .github/android/ci.sh load_setup "$SETUP"
+          .github/android/ci.sh shards "$WAVE" "$SHARD"
+
+  shard:
+    name: ${{ matrix.shard }}
+    needs: shards
+    if: needs.shards.outputs.shards != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.shards.outputs.shards) }}
+    steps:
+      - name: Checkout the workflow's scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare the runner
+        id: runner
+        uses: ./.github/actions/android-runner
+        with:
+          setup: ${{ needs.shards.outputs.setup }}
+          token: ${{ github.token }}
+
+      - name: Build
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHARD: ${{ matrix.shard }}
+        run: .github/android/ci.sh compile "$SHARD"
+
+      - name: Keep what was built
+        if: steps.build.outputs.upload != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ steps.build.outputs.upload }}
+          archive: false
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Keep the compiler cache for the next build
+        if: steps.build.outputs.ccache != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ steps.build.outputs.ccache }}
+          archive: false
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Check the build
+        env:
+          STATUS: ${{ steps.build.outputs.status }}
+        run: .github/android/ci.sh finish "$STATUS"

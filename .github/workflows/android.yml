@@ -1,0 +1,104 @@
+name: Build Android
+
+# The whole build: runs the numbered workflows one after the other. Each looks
+# first for what earlier runs have made, so after a failure, "Re-run failed
+# jobs", a new run of this, or a run of only the workflow that failed go on
+# where it stopped. See .github/android/README.md.
+
+on:
+  # TEMPORARY, for testing
+  push:
+    branches: [claude/project-thread-hqu7s6]
+  workflow_dispatch:
+    inputs:
+      aosp:
+        description: "AOSP branch or tag (empty: the one this device tree is for)"
+        type: string
+        default: ""
+      lunch:
+        description: "Lunch choice (empty: the first in AndroidProducts.mk)"
+        type: string
+        default: ""
+      goals:
+        description: "What to build, as given to m; the images have to be part of it"
+        type: string
+        default: droid
+      kernel_run:
+        description: "Run ID of the kernel's CI (empty: the last that passed on its default branch)"
+        type: string
+        default: ""
+      shards:
+        description: "Runners that compile at the same time (a free account has 20 in all)"
+        type: string
+        default: "12"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: android-${{ github.ref }}
+
+jobs:
+  setup:
+    name: Set up
+    uses: ./.github/workflows/android-1-setup.yml
+    with:
+      aosp: ${{ inputs.aosp }}
+      lunch: ${{ inputs.lunch }}
+      goals: ${{ inputs.goals }}
+      kernel_run: ${{ inputs.kernel_run }}
+      shards: ${{ inputs.shards }}
+    secrets:
+      FIRMWARE_TOKEN: ${{ secrets.FIRMWARE_TOKEN }}
+      IMAGE_PASSPHRASE: ${{ secrets.IMAGE_PASSPHRASE }}
+
+  source:
+    name: Sources
+    needs: setup
+    uses: ./.github/workflows/android-2-source.yml
+    with:
+      setup: ${{ needs.setup.outputs.setup }}
+
+  analyze:
+    name: Analyze
+    needs: [setup, source]
+    uses: ./.github/workflows/android-3-analyze.yml
+    with:
+      setup: ${{ needs.setup.outputs.setup }}
+    secrets:
+      FIRMWARE_TOKEN: ${{ secrets.FIRMWARE_TOKEN }}
+
+  base:
+    name: Base
+    needs: [setup, analyze]
+    uses: ./.github/workflows/android-4-compile.yml
+    with:
+      setup: ${{ needs.setup.outputs.setup }}
+      wave: base
+
+  compile:
+    name: Compile
+    needs: [setup, base]
+    uses: ./.github/workflows/android-4-compile.yml
+    with:
+      setup: ${{ needs.setup.outputs.setup }}
+      wave: compile
+
+  link:
+    name: Link
+    needs: [setup, compile]
+    uses: ./.github/workflows/android-4-compile.yml
+    with:
+      setup: ${{ needs.setup.outputs.setup }}
+      wave: link
+
+  package:
+    name: Package
+    needs: [setup, link]
+    uses: ./.github/workflows/android-5-package.yml
+    with:
+      setup: ${{ needs.setup.outputs.setup }}
+    secrets:
+      FIRMWARE_TOKEN: ${{ secrets.FIRMWARE_TOKEN }}
+      IMAGE_PASSPHRASE: ${{ secrets.IMAGE_PASSPHRASE }}

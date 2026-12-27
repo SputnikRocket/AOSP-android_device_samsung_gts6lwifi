@@ -1,0 +1,78 @@
+name: "Android 5: Package"
+
+# Puts all runners' results together, builds what is left, and makes the images.
+
+on:
+  workflow_dispatch:
+    inputs:
+      setup:
+        description: "The build to go on with: a setup-….tar of the setup workflow (empty: the newest)"
+        type: string
+        default: ""
+  workflow_call:
+    inputs:
+      setup:
+        description: "The build to go on with: a setup-….tar of the setup workflow (empty: the newest)"
+        type: string
+        default: ""
+    secrets:
+      FIRMWARE_TOKEN:
+        required: false
+      IMAGE_PASSPHRASE:
+        required: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  package:
+    name: Package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    steps:
+      - name: Checkout the workflow's scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare the runner
+        id: runner
+        uses: ./.github/actions/android-runner
+        with:
+          setup: ${{ inputs.setup }}
+          token: ${{ github.token }}
+
+      - name: Build the images
+        id: package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FIRMWARE_REPOSITORY: ${{ vars.FIRMWARE_REPOSITORY }}
+          FIRMWARE_TOKEN: ${{ secrets.FIRMWARE_TOKEN }}
+          IMAGE_PASSPHRASE: ${{ secrets.IMAGE_PASSPHRASE }}
+        run: .github/android/ci.sh package
+
+      - name: Keep the images
+        if: steps.package.outputs.upload != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ steps.package.outputs.upload }}
+          archive: false
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Keep the build's timings for the next plan
+        if: steps.package.outputs.timings != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ steps.package.outputs.timings }}
+          archive: false
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Check the build
+        env:
+          STATUS: ${{ steps.package.outputs.status }}
+        run: .github/android/ci.sh finish "$STATUS" package

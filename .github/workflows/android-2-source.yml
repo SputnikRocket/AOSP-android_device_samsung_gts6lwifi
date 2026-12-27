@@ -1,0 +1,87 @@
+name: "Android 2: Download the sources"
+
+# Each runner downloads a part of AOSP, and packs it into a file system image
+# that the later runners mount. A part whose projects are the same as in an
+# earlier build is there already.
+
+on:
+  workflow_dispatch:
+    inputs:
+      setup:
+        description: "The build to go on with: a setup-….tar of the setup workflow (empty: the newest)"
+        type: string
+        default: ""
+  workflow_call:
+    inputs:
+      setup:
+        description: "The build to go on with: a setup-….tar of the setup workflow (empty: the newest)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  parts:
+    name: List the parts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      parts: ${{ steps.parts.outputs.parts }}
+      setup: ${{ steps.parts.outputs.setup }}
+    steps:
+      - name: Checkout the workflow's scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Look for the parts that aren't there yet
+        id: parts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SETUP: ${{ inputs.setup }}
+        run: |
+          .github/android/ci.sh init
+          .github/android/ci.sh load_setup "$SETUP"
+          .github/android/ci.sh parts
+
+  source:
+    name: Part ${{ matrix.part }}
+    needs: parts
+    if: needs.parts.outputs.parts != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.parts.outputs.parts) }}
+    steps:
+      - name: Checkout the workflow's scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare the runner
+        id: runner
+        uses: ./.github/actions/android-runner
+        with:
+          setup: ${{ needs.parts.outputs.setup }}
+          token: ${{ github.token }}
+
+      - name: Download and pack
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PART: ${{ matrix.part }}
+        run: .github/android/ci.sh source_part "$PART"
+
+      - name: Keep the sources
+        if: steps.source.outputs.upload != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ steps.source.outputs.upload }}
+          archive: false
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 7

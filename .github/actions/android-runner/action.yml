@@ -1,0 +1,26 @@
+name: Prepare a runner for Android
+description: Makes room, adds swap, and loads the build's setup and its host container
+
+inputs:
+  setup:
+    description: The build, as the setup workflow named it (the newest one if empty)
+    default: ""
+  token:
+    description: A token that can read this repository's artifacts
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Make room
+      shell: bash
+      run: .github/android/ci.sh prepare
+
+    - name: Load the build's setup and host
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        SETUP: ${{ inputs.setup }}
+      run: |
+        .github/android/ci.sh load_setup "$SETUP"
+        .github/android/ci.sh load_host "$(jq -r .host /mnt/android-ci/setup/setup.json)"

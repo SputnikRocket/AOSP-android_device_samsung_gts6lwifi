@@ -1,0 +1,132 @@
+name: "Android 1: Set up"
+
+# Settles what the build is made of, down to the commit, and how its download is
+# split. Everything after this only depends on the file it makes.
+
+on:
+  workflow_dispatch:
+    inputs:
+      aosp:
+        description: "AOSP branch or tag (empty: the one this device tree is for)"
+        type: string
+        default: ""
+      lunch:
+        description: "Lunch choice (empty: the first in AndroidProducts.mk)"
+        type: string
+        default: ""
+      goals:
+        description: "What to build, as given to m; the images have to be part of it"
+        type: string
+        default: droid
+      kernel_run:
+        description: "Run ID of the kernel's CI (empty: the last that passed on its default branch)"
+        type: string
+        default: ""
+      shards:
+        description: "Runners that compile at the same time (a free account has 20 in all)"
+        type: string
+        default: "12"
+  workflow_call:
+    inputs:
+      aosp:
+        description: "AOSP branch or tag (empty: the one this device tree is for)"
+        type: string
+        default: ""
+      lunch:
+        description: "Lunch choice (empty: the first in AndroidProducts.mk)"
+        type: string
+        default: ""
+      goals:
+        description: "What to build, as given to m; the images have to be part of it"
+        type: string
+        default: droid
+      kernel_run:
+        description: "Run ID of the kernel's CI (empty: the last that passed on its default branch)"
+        type: string
+        default: ""
+      shards:
+        description: "Runners that compile at the same time (a free account has 20 in all)"
+        type: string
+        default: "12"
+    secrets:
+      FIRMWARE_TOKEN:
+        required: false
+      IMAGE_PASSPHRASE:
+        required: false
+    outputs:
+      setup:
+        description: The build, for the other workflows
+        value: ${{ jobs.setup.outputs.setup }}
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  setup:
+    name: Set up
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs:
+      setup: ${{ steps.setup.outputs.setup }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout the workflow's scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The last commit that changed the device
+          fetch-depth: 0
+
+      - name: Prepare the runner
+        run: .github/android/ci.sh init
+
+      - name: Make the host container
+        id: host
+        run: .github/android/ci.sh host
+
+      - name: Keep the host container
+        if: steps.host.outputs.upload != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ steps.host.outputs.upload }}
+          archive: false
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Pin the sources and the kernel
+        id: setup
+        env:
+          AOSP: ${{ inputs.aosp }}
+          LUNCH: ${{ inputs.lunch }}
+          GOALS: ${{ inputs.goals }}
+          KERNEL_RUN: ${{ inputs.kernel_run }}
+          SHARDS: ${{ inputs.shards }}
+          ADB_KEYS: ${{ vars.ADB_KEYS }}
+          FIRMWARE_REPOSITORY: ${{ vars.FIRMWARE_REPOSITORY }}
+          FIRMWARE_TOKEN: ${{ secrets.FIRMWARE_TOKEN }}
+          IMAGE_PASSPHRASE: ${{ secrets.IMAGE_PASSPHRASE }}
+          HOST: ${{ steps.host.outputs.host }}
+        run: .github/android/ci.sh setup "$HOST"
+
+      - name: Keep the setup
+        if: steps.setup.outputs.upload != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ steps.setup.outputs.upload }}
+          archive: false
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Keep the projects' sizes for the next build
+        if: steps.setup.outputs.sizes != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ steps.setup.outputs.sizes }}
+          archive: false
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 90
