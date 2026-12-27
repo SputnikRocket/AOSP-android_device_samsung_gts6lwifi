@@ -521,8 +521,8 @@ bands and the limiter. `setprop vendor.audio.speaker_tuning 0` turns the
 tuning off, to compare.
 
 Next to stock's engine, on a PC, at the top step: tones from 60 Hz to 9 kHz
-come out within 0.4 dB of its level, and full-scale bass
-tones have its distortion (0.2 to 0.3 % from 75 to 240 Hz).
+come out within 0.4 dB of its level, and full-scale bass tones have its
+distortion (0.2 to 0.3 % from 75 to 240 Hz).
 
 ### Surround sound
 
