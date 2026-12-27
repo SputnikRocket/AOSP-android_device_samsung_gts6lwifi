@@ -20,7 +20,7 @@ each. Commits that only edit the documentation are left out.
 | [Bluetooth](bluetooth.md) | 15 |
 | [Remote processors](remote-processors.md) | 12 |
 | [Location](location.md) | 12 |
-| [Sensors](sensors.md) | 40 |
+| [Sensors](sensors.md) | 41 |
 | [Vibrator](vibrator.md) | 12 |
 | [Keys and cover](keys-and-cover.md) | 8 |
 | [Storage](storage.md) | 25 |
