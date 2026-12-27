@@ -292,6 +292,7 @@ with the files from the new run.
   which starts with `C0` and is the same at every boot.
 * **`on boot`** sets stock's swappiness, 130: unused apps' memory goes to
   zram sooner, rather than what would have to be read back from storage.
+  A page comes back from zram alone, without its neighbours, also as on stock.
 * **Once boot completes**, the cpusets narrow (the Kryo 485's cores 0-3 are
   small, 4-6 big, 7 the prime core): background tasks, the system's too, and
   those Android throttles with the screen off, on the small cores, as on
