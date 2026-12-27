@@ -56,8 +56,8 @@ namespace gts6lwifi::sensors {
 constexpr uint32_t kSscService = 400;
 
 // Messages common to all sensors. Flushes and errors aren't in libssc; their
-// IDs here are Qualcomm's sns_std ones, unconfirmed on this device: the HAL
-// completes a flush on its own if no flush event comes, and logs errors.
+// IDs here are those of stock's HAL. The HAL completes a flush on its own if
+// no flush event comes, and logs errors.
 constexpr uint32_t kMsgAttributesRequest = 1;
 constexpr uint32_t kMsgFlushRequest = 2;
 constexpr uint32_t kMsgDisableRequest = 10;
@@ -75,8 +75,8 @@ constexpr uint32_t kMsgSuidEvent = 768;
 constexpr uint32_t kMsgStreamRequest = 513;
 constexpr uint32_t kMsgOnChangeRequest = 514;
 // Stock's algorithms' (Samsung's): a request for one, { 1 the rate it runs
-// at, in Hz }, instead of those two. Its events, with the ID of data, have
-// their values as bytes.
+// at, in Hz }, instead of those two. Its events, with the ID of data, are
+// { 3 the values, as bytes }.
 constexpr uint32_t kMsgAlgorithmRequest = 512;
 constexpr uint32_t kMsgConfigEvent = 768;
 constexpr uint32_t kMsgSensorEvent = 1025;

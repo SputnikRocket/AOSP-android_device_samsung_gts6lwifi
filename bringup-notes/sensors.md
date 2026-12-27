@@ -19,12 +19,12 @@ Android rotates the screen by Samsung's `auto_rotation` algorithm on the SLPI,
 as on stock, rather than by the accelerometer. **To be tested**: turn the
 tablet to each of its four sides, with auto-rotate on, and see that the
 screen follows. "dumpsys window" names the sensor (`mSensorType`), and the
-log has "auto_rotation: streaming" and its first event. The number of the
-field for the rate in its request, and that its values are Android's in the
-sensor core's frame, are inferred: `sensors.ssc.so` has the messages' fields
-in another library, `libsnsapi.so`. If the screen doesn't follow, take the
-`auto_rotation` line out of `kStandard` in `SensorsSubHal.cpp`: Android then
-goes back to the accelerometer.
+log has "auto_rotation: streaming" and its first event. The request and the
+events are as in stock's `sensors.ssc.so` and `libsnsapi.so`. That the values
+are Android's, in the sensor core's frame, is inferred: if the screen turns to
+the wrong side, correct `ToAndroidOrientation()` in `SensorsSubHal.cpp`. If it
+doesn't turn at all, take the `auto_rotation` line out of `kStandard` there:
+Android then goes back to the accelerometer.
 
 What stock's grip library (sensors.grip.so) does, next to `sensors/grip`:
 - Its sensors are com.samsung.sensor.grip (type 65560) and
@@ -279,3 +279,9 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-27 `931b00f` **sensors: Give the grip sensors the power stock's library has**
   The power was a guess. Stock's sensors.grip.so gives 0.75 mA for each of
   the A96T3X6's two sensors.
+
+- 2026-12-27 `cd236c9` **sensors: Keep a stream's delivery when it is flushed**
+  Every request says whether the client's events are to wake the tablet, and
+  a flush said that they are. Android flushes a sensor as it starts it, so a
+  batched sensor that isn't a wake-up one went back to waking the tablet.
+  Stock has its flushes say the same as the sensor's request.
