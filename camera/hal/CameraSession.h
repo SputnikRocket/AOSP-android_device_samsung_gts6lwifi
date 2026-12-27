@@ -175,6 +175,8 @@ class CameraSession : public ::aidl::android::hardware::camera::device::BnCamera
     // On the processing thread
     void processFrame(Slot* slot);
     void failCapture(Capture* capture);
+    // Gives a buffer back to Android
+    static StreamBuffer finishBuffer(Output* output, bool filled);
     GpuProcessor::Settings processingSettings(const CameraMetadata& settings) const;
     bool drawPicture(const GpuProcessor::Frame& frame, GrallocBuffer& buffer, Size size,
                      const Rect& crop, Encoding encoding, GpuProcessor::Settings settings);

@@ -95,6 +95,18 @@ bool has(BufferUsage usages, BufferUsage usage) {
     return (static_cast<int64_t>(usages) & static_cast<int64_t>(usage)) != 0;
 }
 
+// Whether the buffer can be written to. A fence that didn't signal stays, to
+// go back with the buffer.
+bool waitForFence(::android::base::unique_fd* fence) {
+    if (!fence->ok()) return true;
+    if (sync_wait(fence->get(), kFenceTimeoutMs) != 0) {
+        PLOG(ERROR) << "A buffer isn't free";
+        return false;
+    }
+    fence->reset();
+    return true;
+}
+
 int64_t monotonicNs() {
     timespec now = {};
     clock_gettime(CLOCK_MONOTONIC, &now);
@@ -641,15 +653,11 @@ void CameraSession::processFrame(Slot* slot) {
                                           *slot->frame, crop, settings));
             continue;
         }
-        if (output.acquireFence.ok()) sync_wait(output.acquireFence.get(), kFenceTimeoutMs);
-        const bool drawn = drawPicture(*slot->frame, *output.buffer, output.stream.size, crop,
+        const bool drawn = waitForFence(&output.acquireFence) &&
+                           drawPicture(*slot->frame, *output.buffer, output.stream.size, crop,
                                        output.stream.encoding, settings);
         if (!drawn) failedStreams.push_back(output.streamId);
-        StreamBuffer buffer;
-        buffer.streamId = output.streamId;
-        buffer.bufferId = output.bufferId;
-        buffer.status = drawn ? BufferStatus::OK : BufferStatus::ERROR;
-        finished.push_back(std::move(buffer));
+        finished.push_back(finishBuffer(&output, drawn));
     }
     if (!mProcessor->finish()) {
         failedStreams.clear();
@@ -676,14 +684,20 @@ void CameraSession::processFrame(Slot* slot) {
 void CameraSession::failCapture(Capture* capture) {
     notifyError(capture->frameNumber, -1, ErrorCode::ERROR_REQUEST);
     std::vector<StreamBuffer> buffers;
-    for (const Output& output : capture->outputs) {
-        StreamBuffer buffer;
-        buffer.streamId = output.streamId;
-        buffer.bufferId = output.bufferId;
-        buffer.status = BufferStatus::ERROR;
-        buffers.push_back(std::move(buffer));
-    }
+    for (Output& output : capture->outputs) buffers.push_back(finishBuffer(&output, false));
     sendResult(capture->frameNumber, nullptr, std::move(buffers));
+}
+
+CameraSession::StreamBuffer CameraSession::finishBuffer(Output* output, bool filled) {
+    StreamBuffer buffer;
+    buffer.streamId = output->streamId;
+    buffer.bufferId = output->bufferId;
+    buffer.status = filled ? BufferStatus::OK : BufferStatus::ERROR;
+    if (output->acquireFence.ok()) {
+        // Nobody waited for it: the buffer's next user has to
+        buffer.releaseFence.fds.emplace_back(output->acquireFence.release());
+    }
+    return buffer;
 }
 
 GpuProcessor::Settings CameraSession::processingSettings(const CameraMetadata& settings) const {
@@ -775,7 +789,8 @@ void CameraSession::compressPhoto(Photo* photo) {
     PhotoBuffers& pictures = photo->pictures;
     Output& output = photo->output;
     size_t jpegSize = 0;
-    if (!photo->failed && output.stream.bufferSize > sizeof(CameraBlob)) {
+    if (!photo->failed && output.stream.bufferSize > sizeof(CameraBlob) &&
+        waitForFence(&output.acquireFence)) {
         std::vector<uint8_t> thumbnail;
         if (pictures.thumbnail) {
             thumbnail.resize(kMaxThumbnailBytes);
@@ -789,7 +804,6 @@ void CameraSession::compressPhoto(Photo* photo) {
         }
         const std::vector<uint8_t> exif = makeExif(photo->metadata, pictures.size, thumbnail);
 
-        if (output.acquireFence.ok()) sync_wait(output.acquireFence.get(), kFenceTimeoutMs);
         output.buffer->writeBlob(output.stream.bufferSize, [&](std::span<uint8_t> blob) {
             // The camera service finds the JPEG's size at the buffer's end
             const std::span<uint8_t> content = blob.first(blob.size() - sizeof(CameraBlob));
@@ -818,10 +832,8 @@ void CameraSession::compressPhoto(Photo* photo) {
     if (jpegSize == 0) {
         notifyError(photo->frameNumber, output.streamId, ErrorCode::ERROR_BUFFER);
     }
-    std::vector<StreamBuffer> buffers(1);
-    buffers[0].streamId = output.streamId;
-    buffers[0].bufferId = output.bufferId;
-    buffers[0].status = jpegSize != 0 ? BufferStatus::OK : BufferStatus::ERROR;
+    std::vector<StreamBuffer> buffers;
+    buffers.push_back(finishBuffer(&output, jpegSize != 0));
     sendResult(photo->frameNumber, nullptr, std::move(buffers));
 }
 
