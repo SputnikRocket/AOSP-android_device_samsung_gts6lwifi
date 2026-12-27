@@ -2,9 +2,10 @@
 
 How stock's libraries talk to Samsung's keymaster, Gatekeeper and fingerprint
 applications, for HALs of this device's own. Read from the code of stock's
-`gatekeeper.mdfpp.so`, `libskeymaster4device.so`, `libbauthtzcommon.so`,
-`libbauthserver.so` and, where named, its kernel. No code of theirs is here,
-and **nothing here has been tried on the tablet**.
+`gatekeeper.mdfpp.so`, `libskeymaster4device.so`, `libkeymaster_helper.so`,
+`libbauthtzcommon.so`, `libbauthserver.so`, `libegis_fp_normal_sensor_test.so`
+and, where named, its kernel. No code of theirs is here, and **nothing here has
+been tried on the tablet**.
 
 Numbers are little-endian and offsets are in bytes unless a line says
 otherwise. All three use QSEECOM: a command and room for its response in one
@@ -19,8 +20,10 @@ it at once**, which means erasing /data.
 
 ### Messages
 
-A command and its response are 0x2080 bytes each: a 64-bit length, then up to
-0x2000 bytes of DER. The messages, with explicit tags unless marked:
+A command and its response are the same size: a 64-bit length, then DER. Stock
+uses 0x2080 bytes each (up to 0x2000 of DER) for Gatekeeper, and 0x19080 each
+(up to 0x19000 of DER) for keymaster. The messages, with explicit tags unless
+marked:
 
 ```
 Request ::= SEQUENCE {
@@ -55,8 +58,8 @@ Param ::= SEQUENCE {
     blob      [1] OCTET STRING OPTIONAL }       -- BIGNUM and BYTES
 ```
 
-Stock accepts octet strings of up to 0xc00 bytes and up to 100 parameters in
-a response, and lets only repeatable tags repeat.
+Stock's Gatekeeper accepts octet strings of up to 0xc00 bytes. Both accept up
+to 100 parameters in a response, and let only repeatable tags repeat.
 
 ### Gatekeeper
 
@@ -86,19 +89,64 @@ a response, and lets only repeatable tags repeat.
 
 ### Keymaster
 
-`libskeymaster4device.so` only converts HIDL's types. The command numbers and
-the use of each field are in **`libkeymaster_helper.so`** (its `nwd_*`
-functions), which is still to be read. Known without it:
+The application is a keymaster 4 one, and its parameters are keymaster 4's
+tags. *Blob* is a key blob as Android stores it, with stock's hash (below).
 
-* The application is told the OS version and patch levels first
-  (`nwd_configure`), up to five times, half a second apart.
-* It has keymaster 4's HMAC sharing, for two parties at most. That needs a key
-  built into both, which software KeyMint can't have, so it doesn't get around
-  moving both HALs at once. It also has verification tokens: challenge, time,
-  security level, parameters and HMAC, in DER.
+| Command | Number | Request | Response |
+| --- | --- | --- | --- |
+| Add entropy | 0x1 | `bin0` data | |
+| Generate a key | 0x2 | `params` | `bin1` blob, `params` characteristics |
+| Get characteristics | 0x3 | `key` blob, `params` application ID and data | `params` |
+| Import a key | 0x4 | `int0` format, `bin0` key, `params` | `bin1` blob, `params` characteristics |
+| Export a key | 0x5 | `int0` format, `key` blob, `params` application ID and data | `bin0` public key |
+| Begin | 0x8 | `int0` purpose, `key` blob, `params` | `long0` handle, `params` |
+| Update | 0x9 | `long0` handle, `bin0` data, `params` | `int0` bytes taken, `bin0` output, `params` |
+| Finish | 0xa | `long0` handle, `bin0` data, `bin1` signature, `params` | `bin0` output, `params` |
+| Abort | 0xb | `long0` handle | |
+| Attest a key | 0xe | `key` blob, `params` | `int0` and `long0` which chain, `bin0` leaf certificate, `params` |
+| Configure | 0xf | `bin0` `ro.build.type`, `params` | |
+| Upgrade a key | 0x10 | `int0` 1, `key` blob, `params` | `bin1` new blob |
+| Set the measurement | 0x13 | `bin0` `/system/tima_measurement_info` | |
+| Import a wrapped key | 0x19 | `long0` password ID, `long1` biometric ID, `key` wrapping key's blob, `bin0` wrapped key, `bin1` masking key, `params` | `bin1` blob, `params` characteristics |
+| Get HMAC sharing parameters | 0x1a | | `bin0` seed, `bin1` nonce (32) |
+| Compute the shared HMAC | 0x1b | `bin0` and `bin1` each party's seed and nonce | `bin0` sharing check |
+| Verify an authorization | 0x1c | `long0` challenge, `bin0` auth token, `params` | `bin0` verification token |
+
+* **Configure** comes first. Stock tries up to five times, half a second
+  apart. Each value goes in twice, under keymaster's tag and Samsung's own: OS
+  version 0x300002c1 and 0x30000325, OS patch level (YYYYMM) 0x300002c2 and
+  0x30000326, vendor patch level (YYYYMMDD) 0x300002ce and 0x30000332.
+* Stock adds the creation time to the parameters of a new or imported key if
+  it is absent.
+* Begin, Update and Finish take the auth token as the parameter 0x900003ea.
+  Begin also takes the time in ms as 0x60000320, and Update and Finish take a
+  verification token as 0x90001450. Stock gives Update and Finish at most
+  0x17c00 bytes of data at once.
+* A verification token is DER: challenge, time, security level, parameters and
+  HMAC.
+* HMAC sharing is for two parties at most, and needs a key built into both.
+  Software KeyMint can't have it, so sharing doesn't get around moving both
+  HALs at once.
+* Stock appends a SHA-256 to every blob it gets (0x2, 0x4, 0x10, 0x19). It
+  checks it before 0x3, 0x5, 0x8, 0xe and 0x19, and leaves an upgrade to the
+  application. It finds damage, not tampering.
+* The measurement is only sent when Begin answers -920, and Begin is then sent
+  again. AOSP has no such file. When the application asks for it is not known.
 * Deleting keys and destroying the attestation IDs do nothing in stock.
-* A key blob is followed by a SHA-256 of it, which the library adds and checks
-  before it passes the blob on. This finds damage, not tampering.
+* When a command can't be sent, stock unloads the application, loads it and
+  configures it again.
+
+**Attestation** uses keys made for each tablet in the factory, in `DAK/` on the
+partition this tree mounts read-only at `/mnt/vendor/efs`. Stock adds the files
+to the parameters: 0x900013fd `GAK_RSA.private`, 0x900013fe `GAK_EC.private`
+and 0x900013ff `SAK_EC.private`, as they are stored, and 0x90001400
+`gakrsacert0.der`, 0x90001403 `gakeccert0.der` and 0x90001406
+`sakeccert0.der`. The response says which certificates follow the leaf:
+`sakeccert0` and `1` when `long0` is 0, else `gakrsacert0` to `2` when `int0`
+is 1, else `gakeccert0` to `2`. Stock's library can also write that
+directory: it provisions keys (formats 0x65 to 0x68, command 0x1e) and, after
+the HMAC is shared, moves a saved key box into it and deletes the original.
+**None of that belongs in a HAL here**: those files can't be made again.
 
 ## Fingerprint
 
@@ -191,7 +239,11 @@ of files. Their first word, big-endian, plus 0x74 is their length. Stock allows
 four fingers a user. It keeps them in `/data/vendor/biometrics/fp`, and the
 calibration and background data in `/data/vendor/biometrics/meta`. The factory's
 calibration is in `/efs/biometrics/meta`, on the partition this tree mounts at
-`/mnt/vendor/sec_efs`: read it, never write it.
+`/mnt/vendor/sec_efs`: read it, never write it. It is
+`egis_calibration_data.bin`, 500,000 bytes, and is what Prepare takes when
+there is no calibration in `/data` yet. The factory makes it with a target on
+the sensor (control operation 0x13, scripts 0x3eb to 0x3f0), and stock's test
+library overwrites it, so a HAL here leaves that operation out.
 
 ### The token key
 
@@ -240,9 +292,13 @@ needs the command to be allowed as an input and output parameter for that.
 ## What can be built
 
 * **Gatekeeper HAL**: everything needed is above. It can't be used alone.
-* **KeyMint HAL**: after `libkeymaster_helper.so`. That application is a
-  keymaster 4 one, so KeyMint's newer parts (attest keys, ECDH, the shared
-  RKP interface) need care, and can't all be there.
+* **KeyMint HAL**: keys in the secure world, with shared secret and secure
+  clock, can be written from the above. It can't be all of Android 17's
+  KeyMint, because the application is a keymaster 4 one. It has no attest keys
+  (`ATTEST_KEY`), ECDH, Curve 25519, ML-DSA, remote key provisioning, or
+  commands for `earlyBootEnded()` and `deviceLocked()`. keystore2's
+  `km_compat` meets the same gap for old keymasters, and sends ECDH keys to
+  software KeyMint.
 * **Fingerprint HAL**: enroll and identify can be written from the above. It
   also needs the sensor's power and reset, the light in the display driver,
   and the 0x203 change to the kernel's driver.

@@ -11,8 +11,7 @@ at boot.
 
 How stock's libraries talk to the keymaster, Gatekeeper and fingerprint
 applications is in [their protocols](trusted-app-protocols.md), with what can
-be built from it. The commands of keymaster are still missing: they are in
-stock's `libkeymaster_helper.so`. The HALs will be this device's own.
+be built from it. The HALs will be this device's own.
 Widevine L1 can't be done: it needs Google's closed library.
 
 See also: the kernel tree's bringup-notes/secure-world.md, which has what each feature needs, and the driver's changelog.
