@@ -349,19 +349,19 @@
             "Value": "1"
         },
         {
-            "PowerHint": "THERMAL_skin-performance_LIGHT",
+            "PowerHint": "THERMAL_skin_LIGHT",
             "Node": "CPUBigClusterMaxFreq",
             "Duration": 0,
             "Value": "1708800"
         },
         {
-            "PowerHint": "THERMAL_skin-performance_LIGHT",
+            "PowerHint": "THERMAL_skin_LIGHT",
             "Node": "CPUBigPlusClusterMaxFreq",
             "Duration": 0,
             "Value": "1708800"
         },
         {
-            "PowerHint": "THERMAL_skin-performance_LIGHT",
+            "PowerHint": "THERMAL_skin_LIGHT",
             "Node": "GPUMaxFreq",
             "Duration": 0,
             "Value": "427000000"

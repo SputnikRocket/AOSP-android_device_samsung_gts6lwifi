@@ -3,9 +3,11 @@
 Google's Pixel power HAL (libperfmgr) and thermal HAL, adapted and configured
 for this tablet's CPU clusters, GPU and thermistors: stock's touch, launch and
 game loading boosts, sustained performance mode, the touchscreen's game mode,
-and the charger slowed for heat. The skin temperature is moderate from 41
-degrees and severe from 43, as on stock, and critical from 45, two above severe
-as on the Pixel 4: the tablet then draws at most 30 frames per second.
+and the charger slowed for heat. The skin temperature is light from 38 degrees,
+moderate from 41 and severe from 43, as stock's steps, and critical from 45, two
+above severe as on the Pixel 4: the tablet then draws at most 30 frames per
+second. It is an emergency from 52, and Android shuts the tablet down from 56,
+both as on the Pixel 4 XL.
 
 For the skin's heat, stock's policy (`res/raw/siop_gts6lwifi_sm8150p.xml` in
 its SamsungDeviceHealthManagerService.apk) keeps the big and prime cores at
@@ -245,6 +247,19 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-27 `10d1dff` **power, thermal: Slow the CPU and the GPU for the skin's heat, as stock**
   Only the charger was slowed for it, so a long load could heat the tablet's
   surface well past stock's. Not run on the tablet yet.
+
+- 2026-12-27 `ae92186` **thermal: Drop the power amplifier's temperature**
+  Its thermistor has read -20 degrees, the end of its table, in every boot, as
+  if nothing were connected, and this model's skin temperature doesn't use it.
+  The kernel drops its zone, too, and the HAL doesn't start if a zone of its
+  configuration is missing: this change has to come first.
+
+- 2026-12-27 `53e241b` **thermal: Set all of the skin's thresholds, as Android's tests want**
+  VTS's SkinTemperatureThresholdsTest wants each one, from light to shutdown.
+  From 38 degrees on, apps and Android's job scheduler are now told, too: it
+  holds back the least important background jobs. The limits at 38 degrees
+  worked on the tablet with a sensor of their own; not run on the tablet with
+  the skin's yet.
 
 - 2026-12-27 `2126fde` **power: Add the fixed performance mode**
   The power HAL's test failed for want of it on the tablet (build 161). Not

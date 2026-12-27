@@ -199,3 +199,15 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   privileged permissions in its manifest. The tablet's own settings app isn't
   privileged. If one is missing after all, the tablet restarts at boot, and
   the log names the app and the permission.
+
+- 2026-12-27 `44bddde`, `dd39c2f` **The display plugin isn't a system server jar for the build**
+  Soong only looks for those outside of namespaces, and stopped. The display
+  service loads it from the path in the overlay all the same.
+
+- 2026-12-27 `7ff2704`, `df2cda9`, `c81dc49` **camera: Fix the build of upstream's libcamera**
+  libyaml's visibility, which is a patch to AOSP (run `patches/apply.sh`
+  again, and `camera/libcamera/setup.sh`), module names that AOSP's libcamera
+  has too, the bindings generator's checks, and two include paths.
+
+- 2026-12-27 `e6dbbb5`, `23fdf0e` **The camera and GNSS HALs' missing library and header**
+  With these, the tree builds, and what it built ran on the tablet.
