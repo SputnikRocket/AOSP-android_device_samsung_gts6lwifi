@@ -241,3 +241,7 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   thermistor among them. This model's stock has its own in
   /vendor/etc/mercury.json, for the front and the back, from the AP's, the
   battery's and the charger's temperatures. Not run on the tablet yet.
+
+- 2026-12-27 `10d1dff` **power, thermal: Slow the CPU and the GPU for the skin's heat, as stock**
+  Only the charger was slowed for it, so a long load could heat the tablet's
+  surface well past stock's. Not run on the tablet yet.
