@@ -39,7 +39,8 @@ and the kernel tree has its own.
 | Keys and cover | Work; the cover puts the tablet to sleep and wakes it. The keyboard cover (EF-DT860), with its touchpad, is written, to be tested | [keys and cover](bringup-notes/keys-and-cover.md) |
 | KeyMint, Gatekeeper | Software implementations: the mainline kernel has no Qualcomm TEE (qseecom) driver (see [Security](#security)) | |
 | S Pen (Wacom W9021) | To be tested: position, pressure, tilt, hovering and the side button, through the kernel's input driver, without a HAL. Not there: the pen's Bluetooth button and gestures | [S Pen](bringup-notes/s-pen.md) |
-| Fingerprint, GNSS | Not yet | |
+| Location (GNSS) | To be tested: positions, satellites, NMEA, raw measurements (with full tracking), geofences, batches and a satellite blocklist from the modem's GNSS engine, through this device's HAL, with predicted orbits from Qualcomm's servers for a faster first fix | [location](bringup-notes/location.md) |
+| Fingerprint | Not yet | |
 
 ## Partitions
 
@@ -738,7 +739,7 @@ depended on, and the AIDL HALs that replace them here.
   ADSP for them, and USB headphones. The fast audio output (touch sounds,
   notifications, games) was silent: fixed, to be tested.
 * **Bluetooth** can't wake the tablet from suspend.
-* No fingerprint sensor or GNSS yet, and the S Pen and the cameras are to be
+* No fingerprint sensor yet, and the S Pen, the cameras and location are to be
   tested.
 
 ## Diagnostic builds
