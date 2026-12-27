@@ -100,11 +100,11 @@ PRODUCT_PACKAGES += \
     Gts6lwifiSettings
 
 # Keeps the interface's brightness under HDR with the sunlight boost on: loaded
-# by the display service, from the path in the framework's overlay
+# by the display service, from the path in the framework's overlay. Not in
+# PRODUCT_STANDALONE_SYSTEM_SERVER_JARS: the build looks for those outside of
+# any Soong namespace, and this tree is one.
 PRODUCT_PACKAGES += \
     gts6lwifi-display-plugin
-PRODUCT_STANDALONE_SYSTEM_SERVER_JARS += \
-    system_ext:gts6lwifi-display-plugin
 
 PRODUCT_SOONG_NAMESPACES += \
     device/samsung/gts6lwifi \
