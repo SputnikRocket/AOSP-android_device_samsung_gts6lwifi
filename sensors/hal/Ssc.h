@@ -74,6 +74,10 @@ constexpr uint32_t kMsgSuidEvent = 768;
 // 2 accuracy })
 constexpr uint32_t kMsgStreamRequest = 513;
 constexpr uint32_t kMsgOnChangeRequest = 514;
+// Stock's algorithms' (Samsung's): a request for one, { 1 the rate it runs
+// at, in Hz }, instead of those two. Its events, with the ID of data, have
+// their values as bytes.
+constexpr uint32_t kMsgAlgorithmRequest = 512;
 constexpr uint32_t kMsgConfigEvent = 768;
 constexpr uint32_t kMsgSensorEvent = 1025;
 // The proximity sensors': { 1 near (1) or far (0), 2 its reading, 3 accuracy }

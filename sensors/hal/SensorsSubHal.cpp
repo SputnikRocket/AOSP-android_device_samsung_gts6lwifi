@@ -135,6 +135,7 @@ struct Mapping {
     uint32_t mode;
     bool wakeup;
     const char* permission = "";  // that a vendor sensor's apps need, if any
+    float algorithm_rate = 0;     // one of stock's algorithms: the rate it runs at
 };
 
 namespace {
@@ -208,6 +209,7 @@ constexpr char kHeartRatePermission[] = "android.permission.health.READ_HEART_RA
 struct VendorSensor {
     const char* data_type;
     const char* permission = "";
+    float algorithm_rate = 0;  // as stock's HAL asks for it
 };
 const VendorSensor kVendor[] = {
         // Qualcomm's
@@ -239,29 +241,30 @@ const VendorSensor kVendor[] = {
         {"auto_rotation"},
         {"light_cct"},
         {"flicker"},
-        {"device_position"},
-        {"putdown"},
-        {"flat"},
-        {"movement"},
-        {"free_fall"},
+        {"device_position", "", 50},
+        {"putdown", "", 50},
+        {"flat", "", 50},
+        {"movement", "", 50},
+        {"free_fall", "", 50},
         {"call_gesture"},
         {"pocket_mode"},
         {"led_cover_event"},
-        {"wireless_charging_detection"},
+        {"wireless_charging_detection", "", 20},
         {"sar_backoff_motion"},
-        {"step_count_alert", kActivityPermission},
-        {"any_motion_detector"},
+        {"step_count_alert", kActivityPermission, 5},
+        {"any_motion_detector", "", 20},
         {"interrupt_gyro"},
-        {"activity_tracker", kActivityPermission},
-        {"change_location_trigger"},
+        {"activity_tracker", kActivityPermission, 100},
+        {"change_location_trigger", "", 16},
 };
 
 std::vector<Mapping> AllMappings() {
     std::vector<Mapping> mappings(std::begin(kStandard), std::end(kStandard));
     int32_t type = static_cast<int32_t>(SensorType::DEVICE_PRIVATE_BASE);
     for (const VendorSensor& v : kVendor)
-        mappings.push_back({v.data_type, static_cast<SensorType>(type++), nullptr, Kind::kRaw,
-                            nullptr, kModeOfStream, false, v.permission});
+        mappings.push_back({v.data_type, static_cast<SensorType>(type++), nullptr,
+                            v.algorithm_rate > 0 ? Kind::kBytes : Kind::kRaw, nullptr,
+                            kModeOfStream, false, v.permission, v.algorithm_rate});
     return mappings;
 }
 
@@ -337,6 +340,15 @@ bool IsConfigEvent(const SscEvent& event) {
     while (reader.Next(&field))
         if (field.number == 1) return field.type == WireType::kFixed32;
     return false;
+}
+
+// The values of an event of stock's algorithms, a byte each
+std::string_view FirstBytes(const SscEvent& event) {
+    ProtoReader reader(event.payload);
+    ProtoField field;
+    while (reader.Next(&field))
+        if (field.type == WireType::kLength) return field.bytes;
+    return {};
 }
 
 std::string Hex(std::string_view bytes, size_t max) {
@@ -440,6 +452,7 @@ void SensorsSubHal::BuildSensors(const std::vector<SscSensorInfo>& found) {
         sensor->mapping = &m;
         sensor->stream = stream_for(info);
         sensor->calibration = stream_for(cal);
+        sensor->stream->algorithm_rate = m.algorithm_rate;
 
         uint32_t mode = m.mode;
         bool wakeup = m.wakeup;
@@ -508,7 +521,8 @@ void SensorsSubHal::BuildSensors(const std::vector<SscSensorInfo>& found) {
         si.vendor = info->vendor.empty() ? "Qualcomm" : info->vendor;
         si.version = static_cast<int32_t>(std::clamp<int64_t>(info->version, 1, INT32_MAX));
         si.type = m.type;
-        si.typeAsString = m.kind == Kind::kRaw ? std::string("com.qti.sensor.") + m.data_type : "";
+        bool vendor = m.kind == Kind::kRaw || m.kind == Kind::kBytes;
+        si.typeAsString = vendor ? std::string("com.qti.sensor.") + m.data_type : "";
         si.maxRange = max_range;
         si.resolution = resolution;
         float current_ua = info->active_current_ua + (cal ? cal->active_current_ua : 0);
@@ -542,7 +556,7 @@ void SensorsSubHal::BuildSensors(const std::vector<SscSensorInfo>& found) {
         si.requiredPermission = m.permission;
         si.flags = mode | (wakeup ? kWakeUp : 0);
         // Direct report, at the rate levels its rates reach
-        if (mode == kContinuous && m.kind != Kind::kRaw) {
+        if (mode == kContinuous && !vendor) {
             for (int level = 3; level > 0; level--) {
                 if (sensor->max_rate >= kDirectMinRates[level]) {
                     sensor->direct_level_max = level;
@@ -617,7 +631,10 @@ void SensorsSubHal::UpdateStreamLocked(Stream* stream) {
         stream->active = false;
         return;
     }
-    if (stream->info.stream_type == kStreamContinuous) {
+    if (stream->algorithm_rate > 0) {
+        rate = stream->algorithm_rate;
+        batch_us = 0;
+    } else if (stream->info.stream_type == kStreamContinuous) {
         // A calibration runs at its slowest
         const auto& rates = stream->info.rates;
         if (rate <= 0) rate = rates.empty() ? 1.0f : *std::min_element(rates.begin(), rates.end());
@@ -645,7 +662,10 @@ void SensorsSubHal::UpdateStreamLocked(Stream* stream) {
     }
     std::string request;
     uint32_t msg_id = kMsgOnChangeRequest;
-    if (stream->info.stream_type == kStreamContinuous) {
+    if (stream->algorithm_rate > 0) {
+        request = ProtoWriter().Float(1, rate).data();
+        msg_id = kMsgAlgorithmRequest;
+    } else if (stream->info.stream_type == kStreamContinuous) {
         request = ProtoWriter().Float(1, rate).data();
         msg_id = kMsgStreamRequest;
     }
@@ -1228,6 +1248,12 @@ void SensorsSubHal::MakeEventLocked(Sensor* sensor, const SscEvent& event, const
             sensor->steps = sensor->steps_base + static_cast<uint64_t>(std::max(0.0f, value(0)));
             e.u.stepCount = sensor->steps;
             break;
+        case Kind::kBytes: {
+            std::string_view bytes = FirstBytes(event);
+            for (size_t i = 0; i < bytes.size() && i < 16; i++)
+                e.u.data[i] = static_cast<uint8_t>(bytes[i]);
+            break;
+        }
         case Kind::kRaw:
             for (size_t i = 0; i < values.size() && i < 16; i++) e.u.data[i] = values[i];
             break;

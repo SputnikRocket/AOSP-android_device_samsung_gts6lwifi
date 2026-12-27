@@ -53,6 +53,7 @@ enum class Kind {
     kRotation,          // a quaternion, and the heading's accuracy
     kTrigger,           // each event is one occurrence
     kStepCounter,       // the steps since boot, while it was active
+    kBytes,             // a vendor sensor: the event's bytes as values
     kRaw,               // a vendor sensor: the values as they are
 };
 
@@ -73,6 +74,8 @@ struct Stream {
     // whether it is another's calibration
     std::vector<Sensor*> sensors;
     bool is_calibration = false;
+    // One of stock's algorithms: the rate it runs at, else 0
+    float algorithm_rate = 0;
     std::unique_ptr<SscClient> client;
     bool active = false;
     // One of its enabled sensors is a wake-up one
