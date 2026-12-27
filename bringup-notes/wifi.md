@@ -151,3 +151,9 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-27 `41d23f9` **wifi: Use a random MAC address for each network**
   Android's default for new devices, which AOSP leaves off unless the device
   asks for it. To be tested.
+
+- 2026-12-27 `bd43e4d` **wifi: Use the factory's MAC address**
+  The tablet's own address, from wifi/.mac.info on stock's efs partition, as
+  stock's macloader gives it to stock's driver. It had the WLAN firmware's, or
+  a random one at each boot. Needs the kernel's `mac_address` parameter. To be
+  tested.
