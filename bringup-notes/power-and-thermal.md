@@ -199,3 +199,9 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-25 `40e456b` **sepolicy: Android 17's class for shared memory files**
   Most of the denials since launch level 37: shared memory between apps, the
   framework and the HALs. SELinux is permissive, so nothing had failed.
+
+- 2026-12-27 `fd86a9d` **power: Let the kernel turn off the clocks nobody uses**
+  Not run on the tablet yet. If something stops working with it, or the screen
+  stays black, boot with `clk_ignore_unused` again: a driver then lacks a
+  clock that the bootloader had left on. `/sys/kernel/debug/clk/clk_summary`
+  lists the clocks that are on.
