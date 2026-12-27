@@ -107,12 +107,14 @@ class Gnss : public aidl::android::hardware::gnss::BnGnss, private LocEngine::Li
     void ReportStatus(aidl_gnss::IGnssCallback::GnssStatusValue status);
 
     CallbackHolder<aidl_gnss::IGnssCallback> callback_;
-    LocEngine engine_;
     const std::shared_ptr<GnssBatching> batching_;
     const std::shared_ptr<GnssDebug> debug_;
     const std::shared_ptr<GnssGeofence> geofence_;
     const std::shared_ptr<GnssMeasurementInterface> measurement_;
     const std::shared_ptr<GnssPsds> psds_;
+
+    // Last, for its thread to stop before the rest goes
+    LocEngine engine_;
 };
 
 }  // namespace gts6lwifi::gnss

@@ -44,12 +44,12 @@ ScopedAStatus Unsupported() {
 
 Gnss::Gnss()
     : callback_([this] { close(); }),
-      engine_(this),
       batching_(ndk::SharedRefBase::make<GnssBatching>(&engine_)),
       debug_(ndk::SharedRefBase::make<GnssDebug>()),
       geofence_(ndk::SharedRefBase::make<GnssGeofence>(&engine_)),
       measurement_(ndk::SharedRefBase::make<GnssMeasurementInterface>(&engine_)),
-      psds_(ndk::SharedRefBase::make<GnssPsds>(&engine_)) {}
+      psds_(ndk::SharedRefBase::make<GnssPsds>(&engine_)),
+      engine_(this) {}
 
 ScopedAStatus Gnss::setCallback(const std::shared_ptr<IGnssCallback>& callback) {
     if (!callback) return InvalidArgument();
