@@ -27,7 +27,10 @@ on fs
     # fstab, whose ext4 partitions init mounts writable first, and has checked,
     # if they weren't cleanly unmounted. noload leaves the journal alone, and
     # doesn't mind one that would have to be replayed.
-    exec u:r:gts6lwifi_setro:s0 -- /vendor/bin/blockdev --setro /dev/block/by-name/persist /dev/block/by-name/sec_efs /dev/block/by-name/efs
+    # toybox's blockdev takes one device at a time.
+    exec u:r:gts6lwifi_setro:s0 -- /vendor/bin/blockdev --setro /dev/block/by-name/persist
+    exec u:r:gts6lwifi_setro:s0 -- /vendor/bin/blockdev --setro /dev/block/by-name/sec_efs
+    exec u:r:gts6lwifi_setro:s0 -- /vendor/bin/blockdev --setro /dev/block/by-name/efs
     # The sensors' registry
     mount ext4 /dev/block/by-name/persist /mnt/vendor/persist ro nosuid nodev noexec noatime noload,context=u:object_r:gts6lwifi_persist_file:s0
     # Samsung's /efs: the speakers' calibration (cirrus/), which the audio HAL
