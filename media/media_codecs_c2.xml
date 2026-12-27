@@ -17,12 +17,13 @@
 <!-- The hardware video codecs (Venus), as v4l2_codec2's components: those
      Venus has on SM8150 (stock has no VP9 or HEVC encoder, and v4l2_codec2
      no HEVC encoder), with stock's limits and performance points for its
-     codecs (OMX.qcom.video.*), without its OMX quirks. No secure decoders:
-     there is no TEE for protected content. -->
+     codecs (OMX.qcom.video.*), without its OMX quirks. Stock's decoders take
+     up to 8192x4320, but v4l2_codec2 and the driver no more than 4096x4096.
+     No secure decoders: there is no TEE for protected content. -->
 <MediaCodecs>
     <Decoders>
         <MediaCodec name="c2.v4l2.avc.decoder" type="video/avc">
-            <Limit name="size" min="96x96" max="8192x4320" />
+            <Limit name="size" min="96x96" max="4096x4096" />
             <Limit name="alignment" value="2x2" />
             <Limit name="block-size" value="16x16" />
             <Limit name="blocks-per-second" min="36" max="3916800" />
@@ -34,11 +35,11 @@
             <Limit name="performance-point-4096x2304" value="60" />
             <Limit name="performance-point-4096x2160" value="96" />
             <Limit name="performance-point-3840x2160" value="120" />
-            <Limit name="performance-point-1920x1088" range="480" />
+            <Limit name="performance-point-1920x1088" value="480" />
             <Limit name="performance-point-1280x720" value="480" />
         </MediaCodec>
         <MediaCodec name="c2.v4l2.hevc.decoder" type="video/hevc">
-            <Limit name="size" min="96x96" max="8192x4320" />
+            <Limit name="size" min="96x96" max="4096x4096" />
             <Limit name="alignment" value="2x2" />
             <Limit name="block-size" value="16x16" />
             <Limit name="blocks-per-second" min="36" max="3916800" />
@@ -50,7 +51,7 @@
             <Limit name="performance-point-4096x2304" value="60" />
             <Limit name="performance-point-4096x2160" value="96" />
             <Limit name="performance-point-3840x2160" value="120" />
-            <Limit name="performance-point-1920x1088" range="480" />
+            <Limit name="performance-point-1920x1088" value="480" />
             <Limit name="performance-point-1280x720" value="480" />
         </MediaCodec>
         <MediaCodec name="c2.v4l2.vp8.decoder" type="video/x-vnd.on2.vp8">
@@ -70,7 +71,7 @@
             <Limit name="performance-point-1280x720" value="240" />
         </MediaCodec>
         <MediaCodec name="c2.v4l2.vp9.decoder" type="video/x-vnd.on2.vp9">
-            <Limit name="size" min="96x96" max="8192x4320" />
+            <Limit name="size" min="96x96" max="4096x4096" />
             <Limit name="alignment" value="2x2" />
             <Limit name="block-size" value="16x16" />
             <Limit name="blocks-per-second" min="36" max="3916800" />
@@ -82,7 +83,7 @@
             <Limit name="performance-point-4096x2304" value="60" />
             <Limit name="performance-point-4096x2160" value="96" />
             <Limit name="performance-point-3840x2160" value="120" />
-            <Limit name="performance-point-1920x1088" range="480" />
+            <Limit name="performance-point-1920x1088" value="480" />
             <Limit name="performance-point-1280x720" value="480" />
         </MediaCodec>
     </Decoders>

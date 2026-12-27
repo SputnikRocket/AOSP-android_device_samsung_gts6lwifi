@@ -25,9 +25,9 @@
 namespace gts6lwifi {
 
 /*
- * Converts RGB pictures to NV12 with the GPU, through OpenGL ES: BT.601 in
- * limited range, as libyuv's ABGRToNV12(), which v4l2_codec2 converts with on
- * the CPU.
+ * Converts RGB pictures to NV12 with the GPU, through OpenGL ES, in limited
+ * range: as BT.601 up to 720x576, and BT.709 above. The encoded video doesn't
+ * say which, and this is what Android's decoders and most others take it for.
  *
  * A converter and its pictures belong to the thread that made them, where the
  * converter's context is current, and the pictures have to go first.
@@ -85,6 +85,7 @@ class GpuConverter {
     EGLDisplay mDisplay = EGL_NO_DISPLAY;
     EGLContext mContext = EGL_NO_CONTEXT;
     GLuint mPrograms[2] = {};  // for each plane
+    GLint mWeights[2] = {};    // their uniforms' locations
 };
 
 }  // namespace gts6lwifi

@@ -11,7 +11,7 @@ each. Commits that only edit the documentation are left out.
 | [Touchscreen](touchscreen.md) | 3 |
 | [S Pen](s-pen.md) | 0 |
 | [GPU](gpu.md) | 15 |
-| [Video codecs](video-codecs.md) | 22 |
+| [Video codecs](video-codecs.md) | 26 |
 | [Cameras](cameras.md) | 13 |
 | [Audio](audio.md) | 60 |
 | [USB-C and DisplayPort](usb-c-and-displayport.md) | 13 |
