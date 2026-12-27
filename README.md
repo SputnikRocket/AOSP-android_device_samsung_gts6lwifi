@@ -564,6 +564,8 @@ persist.dbg.keep_debugfs_mounted 1`, then a restart, keeps it).
   `adb shell setenforce 1` enforces the policy until the next restart, which is
   the way to try it. `TARGET_SELINUX_PERMISSIVE=false` builds a `boot.img` that
   enforces it from the start.
+* **The kernel** runs 64-bit programs alone, and only loads modules signed by
+  its own build.
 * **Data** is encrypted: files with their own keys, and the file system's
   metadata, by the UFS controller. The keys are protected by software KeyMint
   and Gatekeeper, as the mainline kernel has no driver for Qualcomm's TEE: this

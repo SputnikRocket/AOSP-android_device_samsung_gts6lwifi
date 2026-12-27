@@ -84,3 +84,8 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   Android's privacy switches, which cut every app off from the microphones or
   the cameras, are off unless the device says it supports them. The framework
   does the work: no driver or HAL is involved.
+
+- 2026-12-27 `5ff7b05` **sepolicy: Let the camera HAL find the GPU**
+  With SELinux enforcing, the HAL couldn't have listed /dev/dri, where Mesa
+  looks for the GPU, and would have had no pictures. Found by checking what it
+  opens against the compiled policy.
