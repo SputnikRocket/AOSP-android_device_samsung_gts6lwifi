@@ -24,7 +24,7 @@ and the kernel tree has its own.
 | Display (AMSA05RB06) | Works, through drm_hwcomposer, which also sets the brightness. Up to 60 frames per second, or 30 when the tablet is critically hot (45 degrees at the skin). Apps open full screen, and can go into windows from the handle at their top or from Recents. Brightness is stock's: Samsung's 256 levels, stock's nits, default, thermal limits and automatic brightness curve, and the high brightness mode in bright light, up to 500 nits, or at full brightness with Settings, Display, Sunlight boost. Colour modes (Settings, Display, Colors): Natural and Boosted (sRGB) and Saturated (the panel's native gamut, stock's Vivid). Wide-gamut content shows in Display P3, and HDR (HDR10 and HLG) tone-mapped to the panel's range, up to 500 nits and up to four times as bright as the interface; HDR10+ plays as HDR10 | [display](bringup-notes/display.md) |
 | GPU (Adreno 640) | Works: upstream Mesa's main branch, built with the tree. The interface is drawn with Vulkan, so that the display controller can compose apps in portrait, too; the home screen there still takes the GPU, as its wallpaper has to be rotated | [GPU](bringup-notes/gpu.md) |
 | Touchscreen | Works, double tap to wake included, and stock's game mode (faster reports) while a game is in front. After most boots it sensed nothing until the screen had been off and on: the kernel now sends the panel's setting for it again once the panel is on, and it has worked after each boot since | [touchscreen](bringup-notes/touchscreen.md) |
-| Wi-Fi (WCN3998) | Station (Passpoint included), hotspot (2.4 and 5 GHz, WPA3) and Wi-Fi Direct, through wpa_supplicant and hostapd over nl80211, with AOSP's Wi-Fi HAL and this device's library for it, which also keeps the tablet connected while it sleeps (wake on WLAN: for its own traffic, a disconnection or a magic packet). See [Known issues](#known-issues) | [Wi-Fi](bringup-notes/wifi.md) |
+| Wi-Fi (WCN3998) | Station (Passpoint included), hotspot (2.4 and 5 GHz, WPA3, also while connected) and Wi-Fi Direct, through wpa_supplicant and hostapd over nl80211, with AOSP's Wi-Fi HAL and this device's library for it, which also keeps the tablet connected while it sleeps (wake on WLAN: for its own traffic, a disconnection or a magic packet), and has the WLAN firmware look for known networks and filter packets by itself. See [Known issues](#known-issues) | [Wi-Fi](bringup-notes/wifi.md) |
 | Bluetooth (WCN3998) | Works, A2DP included: the default Bluetooth HAL over the kernel's HCI user channel. Music in SBC, AAC, Opus, aptX, aptX HD, aptX Low Latency, aptX Adaptive, Samsung's SSC, LDAC or LHDC 5 (see [Audio](#audio)). To be tested: calls and recording with a headset, aptX Low Latency, aptX Adaptive, SSC, and the controller's data waking the tablet from suspend | [Bluetooth](bringup-notes/bluetooth.md) |
 | Speakers (four CS35L41) | Stereo on all four, following the screen's rotation, with stock's speaker protection, calibration, volume steps and Sound Booster tuning, on a fast output for low-latency apps and a deep buffer one for media (see [Audio](#audio)). Sound with more channels (4.0 to 7.1.4) plays unmixed, each speaker its own part of it, with the same tuning. Compressed offload is for a display's speakers only: on the tablet's, it would skip their routing and tuning. A surround sound of the HAL's own, for media, on the four speakers with a channel each and for Bluetooth, turned on in Settings | [audio](bringup-notes/audio.md) |
 | Microphones (CS48L33) | Work: the main microphone for mono, both for stereo, with stock's routing, filter and gains. To be tested: stock's processing for recordings, which lifts quiet sound and lowers wind and hiss | [audio](bringup-notes/audio.md) |
@@ -765,6 +765,9 @@ depended on, and the AIDL HALs that replace them here.
   kernel has fixes for both, to be tested. In one of three sleep tests,
   Wi-Fi was gone until it was turned off and on: fixed in the kernel, to be
   tested. Its README has the details.
+* **Hotspot while connected to Wi-Fi**: both share one radio. If the WLAN
+  firmware can't be on two channels at once, the hotspot only starts on the
+  network's own channel. To be tested.
 * **5 GHz hotspot**: Android needs a country for it, which a tablet without
   telephony only has from the access points around: right after the
   station stops, it may have none. The Wi-Fi HAL's library tells Android
@@ -784,7 +787,9 @@ depended on, and the AIDL HALs that replace them here.
   set up or take down the display's taskbar and status bar at
   the wrong time (AOSP's own, not patched here).
 * **Untested on the tablet** so far: fast charging, the charge limit, the
-  ageing compensation, heat throttling of the charging,
+  ageing compensation, heat throttling of the charging, the packet filter
+  and the search for known networks in the WLAN firmware, faster roaming,
+  the choice of the hotspot's channel,
   a Bluetooth keyboard or mouse waking the tablet,
   sensor batching and direct channels, Lift to wake, the grip sensors,
   wide-gamut content, HDR with the sunlight boost on, the speakers of a display on USB-C, music decoded by the
