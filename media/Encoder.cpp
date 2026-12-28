@@ -177,7 +177,12 @@ class Encoder::Converter {
             return true;
         }
         const bool converted = convertPicture(work, *rgb);
-        if (mConverts) return converted;
+        // The CPU's conversion only knows eight bits per sample
+        if (mConverts || android::ExtractFormatFromCodec2GrallocHandle(rgb->handle()) ==
+                                 AHARDWAREBUFFER_FORMAT_R10G10B10A2_UNORM) {
+            if (converted) mConverts = true;
+            return converted;
+        }
         LOG(INFO) << (converted ? "The GPU converts" : "Leaving to the CPU")
                   << " this encoder's RGB pictures";
         mConverts = converted;
