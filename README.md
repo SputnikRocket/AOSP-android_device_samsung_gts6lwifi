@@ -363,8 +363,8 @@ The HAL is AOSP's service (`hardware/interfaces/audio/aidl/default`) with
 that module in place of AOSP's primary one, installed in `/vendor`: it runs
 in place of the core service of AOSP's audio APEX, which provides the
 effects. The Bluetooth module is AOSP's but for the surround sound (below);
-the USB and remote submix modules are AOSP's. Bluetooth and USB headphones
-play without the speakers' tuning.
+the USB module, but for a switch (below); the remote submix module is AOSP's.
+Bluetooth and USB headphones play without the speakers' tuning.
 
 Android's Bluetooth stack encodes the sound for Bluetooth headphones on the
 CPU, with the first of these that they have: LHDC 5, LDAC, aptX Adaptive, SSC,
@@ -643,6 +643,20 @@ listed in the source, and the code, the amounts and the detector are this
 device's own. It isn't Dolby Atmos, doesn't sound the same, and Android plays
 an Atmos track only if the app decodes it. Stock has no Dolby Vision: its HDR
 video is HDR10 and HDR10+.
+
+### USB headphones
+
+Android plays on USB headphones and DACs from the processor, in the finest
+format they have. Stock leaves that to the ADSP, which drives the USB
+controller by itself. Settings, Sound & vibration, USB headphones battery saver
+does it here, too ([`UsbModule.h`](audio/UsbModule.h)): the processor then
+wakes up 50 times a second to hand over sound, and not for the USB controller.
+It is off at first, as the ADSP gets 16-bit stereo at 48 kHz only, about 40 ms
+ahead. Headphones without that format, a second pair, and any pair that the
+ADSP refuses play as usual. It takes effect as headphones are plugged in; the
+setting is `persist.sys.gts6lwifi.usb_dsp` (1 or 0). `logcat -s
+AHAL_GtsStreamOutUsb` says who plays. Their microphone is Android's to record
+from in either case.
 
 ## Security
 

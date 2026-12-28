@@ -55,6 +55,11 @@
     <string name="bluetooth_speaker_summary">Plays the sound of paired phones and computers. Restart the tablet to apply.</string>
     <string name="bluetooth_details">High quality SBC only changes sound that is sent in the SBC codec, and only for devices that support its Dual Channel mode. Turn it off if the sound breaks up. Dual Audio sends all Bluetooth sound in the SBC codec, also to a single device. The tablet\'s volume keys only change the volume of the active device: change the other one\'s on the device itself. With the tablet as a speaker, a phone\'s or a computer\'s media plays on the tablet while they are connected; to stop that for one of them, turn off its media audio in the settings of the paired device.</string>
 
+    <string name="usb_dsp_title">USB headphones battery saver</string>
+    <string name="usb_dsp_summary">The audio processor plays on USB headphones by itself</string>
+    <string name="usb_dsp_switch">Use the audio processor</string>
+    <string name="usb_dsp_details">The tablet\'s main processor sleeps more while USB headphones play. The sound is 16-bit at 48 kHz, and a little later: turn this off for hi-res music, or if a game\'s sound lags. Headphones that can\'t play this way go on as usual. Plug them in again to apply.</string>
+
     <string name="desktop_mode_title">Enable desktop mode for primary display</string>
     <string name="desktop_mode_summary">Keeps the taskbar on the home screen, and opens apps in windows. Restart the tablet to apply.</string>
     <string name="desktop_mode_unavailable">Only available on userdebug and eng builds</string>

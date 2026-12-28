@@ -29,8 +29,9 @@ package {
 // surround sound (SurroundSound.h) is for media on the speakers and for
 // Bluetooth, whose module is AOSP's but for that (BluetoothModule.cpp). It has
 // the sound trigger HAL as well (SoundTrigger.h): hotwords, which the
-// microphones' codec listens for by itself (HotwordDsp.h). The
-// other modules (USB, remote submix) are AOSP's. It runs in place of the
+// microphones' codec listens for by itself (HotwordDsp.h). USB headphones are
+// AOSP's module's, or with a switch in Settings, the ADSP's to play on
+// (UsbModule.h). The remote submix module is AOSP's. It runs in place of the
 // core service of AOSP's audio APEX (com.android.hardware.audio), which
 // provides the rest: the effects, their service, and the VINTF declarations
 // (see the init script).
@@ -107,10 +108,15 @@ cc_binary {
         "StreamOutDisplayPort.cpp",
         "StreamOutDisplayPortOffload.cpp",
         "StreamOutSpeakers.cpp",
+        "StreamOutUsb.cpp",
         "SurroundControl.cpp",
         "SurroundSound.cpp",
+        "UsbModule.cpp",
         "main.cpp",
     ],
+    // For what AOSP's USB streams are made of (alsa/ and usb/), which their
+    // headers in its include/ need, but its library doesn't export
+    include_dirs: ["hardware/interfaces/audio/aidl/default"],
     cflags: [
         "-Wall",
         "-Wextra",

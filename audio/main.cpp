@@ -16,8 +16,8 @@
 
 /*
  * AOSP's default audio HAL service (hardware/interfaces/audio/aidl/default,
- * main.cpp), with this device's primary and Bluetooth modules, and its sound
- * trigger HAL, which shares the microphones with the primary module.
+ * main.cpp), with this device's primary, Bluetooth and USB modules, and its
+ * sound trigger HAL, which shares the microphones with the primary module.
  */
 
 #include <cstdlib>
@@ -35,6 +35,7 @@
 #include "MicInput.h"
 #include "PrimaryModule.h"
 #include "SoundTrigger.h"
+#include "UsbModule.h"
 #include "core-impl/AudioPolicyConfigXmlConverter.h"
 #include "core-impl/ChildInterface.h"
 #include "core-impl/Config.h"
@@ -47,6 +48,7 @@ using aidl::android::hardware::audio::core::gts6lwifi::BluetoothModule;
 using aidl::android::hardware::audio::core::gts6lwifi::HotwordDsp;
 using aidl::android::hardware::audio::core::gts6lwifi::MicInput;
 using aidl::android::hardware::audio::core::gts6lwifi::PrimaryModule;
+using aidl::android::hardware::audio::core::gts6lwifi::UsbModule;
 using aidl::android::hardware::audio::core::internal::AudioPolicyConfigXmlConverter;
 using aidl::android::hardware::soundtrigger3::gts6lwifi::SoundTrigger;
 
@@ -69,6 +71,8 @@ ChildInterface<Module> createModule(const std::string& name,
                                                              hotwordDsp);
         } else if (*moduleType == Module::Type::BLUETOOTH) {
             module = ndk::SharedRefBase::make<BluetoothModule>(std::move(config));
+        } else if (*moduleType == Module::Type::USB) {
+            module = ndk::SharedRefBase::make<UsbModule>(std::move(config));
         } else {
             module = Module::createInstance(*moduleType, std::move(config));
         }
