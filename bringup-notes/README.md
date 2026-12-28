@@ -7,8 +7,8 @@ each. Commits that only edit the documentation are left out.
 
 | Feature | Commits |
 | --- | --- |
-| [Display](display.md) | 45 |
-| [Touchscreen](touchscreen.md) | 3 |
+| [Display](display.md) | 53 |
+| [Touchscreen](touchscreen.md) | 6 |
 | [S Pen](s-pen.md) | 0 |
 | [GPU](gpu.md) | 16 |
 | [Video codecs](video-codecs.md) | 29 |
