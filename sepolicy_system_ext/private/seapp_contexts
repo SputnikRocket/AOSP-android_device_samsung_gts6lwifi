@@ -1,1 +1,2 @@
 user=_app seinfo=platform name=org.gts6lwifi.settings domain=gts6lwifi_settings type=app_data_file levelFrom=all
+user=_app seinfo=platform isPrivApp=true name=org.gts6lwifi.spen domain=gts6lwifi_spen type=app_data_file levelFrom=all

@@ -17,7 +17,7 @@
         {
             "Name": "CPUBigClusterMaxFreq",
             "Paths": ["/sys/devices/system/cpu/cpu4/cpufreq/scaling_max_freq"],
-            "Values": ["1401600", "9999999", "1708800"],
+            "Values": ["1401600", "9999999", "1708800", "1804800"],
             "DefaultIndex": 1,
             "ResetOnInit": true
         },
@@ -31,7 +31,7 @@
         {
             "Name": "CPUBigPlusClusterMaxFreq",
             "Paths": ["/sys/devices/system/cpu/cpu7/cpufreq/scaling_max_freq"],
-            "Values": ["1401600", "9999999", "1708800"],
+            "Values": ["1401600", "9999999", "1708800", "1804800"],
             "DefaultIndex": 1,
             "ResetOnInit": true
         },
@@ -45,7 +45,7 @@
         {
             "Name": "GPUMaxFreq",
             "Paths": ["/sys/devices/platform/soc@0/2c00000.gpu/devfreq/2c00000.gpu/max_freq"],
-            "Values": ["345000000", "0", "427000000"],
+            "Values": ["345000000", "0", "427000000", "499200000"],
             "DefaultIndex": 1,
             "ResetOnInit": true,
             "AllowFailure": true
@@ -407,20 +407,72 @@
         {
             "PowerHint": "THERMAL_skin_LIGHT",
             "Node": "CPUBigClusterMaxFreq",
+            "DisableHint": "GAME",
             "Duration": 0,
             "Value": "1708800"
         },
         {
             "PowerHint": "THERMAL_skin_LIGHT",
             "Node": "CPUBigPlusClusterMaxFreq",
+            "DisableHint": "GAME",
             "Duration": 0,
             "Value": "1708800"
         },
         {
             "PowerHint": "THERMAL_skin_LIGHT",
             "Node": "GPUMaxFreq",
+            "DisableHint": "GAME",
             "Duration": 0,
             "Value": "427000000"
+        },
+        {
+            "PowerHint": "THERMAL_skin-game_LIGHT",
+            "Node": "CPUBigClusterMaxFreq",
+            "EnableHint": "GAME",
+            "Duration": 0,
+            "Value": "1804800"
+        },
+        {
+            "PowerHint": "THERMAL_skin-game_LIGHT",
+            "Node": "CPUBigPlusClusterMaxFreq",
+            "EnableHint": "GAME",
+            "Duration": 0,
+            "Value": "1804800"
+        },
+        {
+            "PowerHint": "THERMAL_skin-game_LIGHT",
+            "Node": "GPUMaxFreq",
+            "EnableHint": "GAME",
+            "Duration": 0,
+            "Value": "499200000"
+        },
+        {
+            "PowerHint": "THERMAL_skin-game_MODERATE",
+            "Node": "CPUBigClusterMaxFreq",
+            "EnableHint": "GAME",
+            "Duration": 0,
+            "Value": "1708800"
+        },
+        {
+            "PowerHint": "THERMAL_skin-game_MODERATE",
+            "Node": "CPUBigPlusClusterMaxFreq",
+            "EnableHint": "GAME",
+            "Duration": 0,
+            "Value": "1708800"
+        },
+        {
+            "PowerHint": "THERMAL_skin-game_MODERATE",
+            "Node": "GPUMaxFreq",
+            "EnableHint": "GAME",
+            "Duration": 0,
+            "Value": "427000000"
+        },
+        {
+            "PowerHint": "THERMAL_game-charging_LIGHT",
+            "Node": "ChargeCurrent",
+            "EnableHint": "GAME",
+            "Duration": 0,
+            "Value": "1000000"
         }
     ],
     "AdpfConfig": [

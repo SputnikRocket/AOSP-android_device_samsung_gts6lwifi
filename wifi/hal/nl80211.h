@@ -25,13 +25,18 @@
 
 /*
  * nl80211 requests, one socket each: they are few, and that keeps them
- * independent of the HAL's threads.
+ * independent of the HAL's threads. A request whose events only come to its own
+ * socket brings that.
  */
-
 
 // Sends @cmd with the attributes @fill puts, passing each reply to @valid.
 // Returns 0, or a negative errno.
 int nl80211Request(uint8_t cmd, int flags, const std::function<int(nl_msg*)>& fill,
+                   nl_recvmsg_msg_cb_t valid, void* arg);
+
+// The same, on @sock, which is connected. Without @valid, what comes before the
+// kernel's answer goes to the socket's own callback.
+int nl80211Request(nl_sock* sock, uint8_t cmd, int flags, const std::function<int(nl_msg*)>& fill,
                    nl_recvmsg_msg_cb_t valid, void* arg);
 
 // The HAL's error, for a negative errno or 0

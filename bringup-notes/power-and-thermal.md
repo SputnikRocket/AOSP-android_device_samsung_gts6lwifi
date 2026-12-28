@@ -12,13 +12,25 @@ both as on the Pixel 4 XL.
 For the skin's heat, stock's policy (`res/raw/siop_gts6lwifi_sm8150p.xml` in
 its SamsungDeviceHealthManagerService.apk) keeps the big and prime cores at
 1.71 GHz and the GPU at 427 MHz from 38 degrees until below 35, but while an
-app starts. So does ours. Not as stock:
+app starts. While the screen is on, it charges with 1 A at most from 38
+degrees. So does ours.
 
-* Stock lets games go a step faster between 38 and 40 degrees, and lifts the
-  limit for some other uses; ours has one limit for all.
-* Stock limits the charging to 1 A from 38 degrees, but only with the screen
-  on, which the thermal HAL doesn't know. Ours limits it in two steps, at 41
-  and 43 degrees, screen on or off.
+A game in front has stock's limits for games instead:
+
+| | From | Until below |
+| --- | --- | --- |
+| Big and prime cores at 1.80 GHz, GPU at 499 MHz | 38 degrees | 37 degrees |
+| Big and prime cores at 1.71 GHz, GPU at 427 MHz | 40 degrees | 38 degrees |
+| Charging with 1 A | skin 33 and battery 36 degrees | battery 34 degrees |
+
+The thermal HAL's hidden sensors `skin-game` and `game-charging` follow these
+temperatures all the time, and the power HAL applies them while Android's
+GAME mode is on, which an app of the category "game" turns on. Not as stock:
+
+* Stock lifts the limits for some other uses, and lets the user choose
+  another speed for each game; ours has neither.
+* Ours also slows the charging in two steps at 41 and 43 degrees, screen on
+  or off.
 
 [`powerstats/`](../powerstats) is the power statistics HAL. Left out of the
 rest of stock's settings, with the reason:
@@ -300,3 +312,12 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   41 and 43 degrees were there, as the thermal HAL doesn't know of the
   screen. The power HAL knows of both, so have it lower the charger's
   current.
+
+- 2026-12-28 `b38a7d5` **pixel: power: Let a hint's actions depend on another hint**
+  libperfmgr's own MaskHint only holds back hints that start later, so a game
+  started on a warm tablet would have kept the other apps' limits. The
+  library's tests pass on a PC, with two new ones; not run on the tablet yet.
+
+- 2026-12-28 `ff8c3c2` **power, thermal: Add stock's heat limits for games**
+  The configuration was replayed on a PC through the library, warming up and
+  cooling down in and out of a game; not run on the tablet yet.

@@ -49,14 +49,23 @@ int errorHandler(sockaddr_nl* /*nla*/, nlmsgerr* err, void* arg) {
 int nl80211Request(uint8_t cmd, int flags, const std::function<int(nl_msg*)>& fill,
                    nl_recvmsg_msg_cb_t valid, void* arg) {
     std::unique_ptr<nl_sock, decltype(&nl_socket_free)> sock(nl_socket_alloc(), nl_socket_free);
-    std::unique_ptr<nl_msg, decltype(&nlmsg_free)> msg(nlmsg_alloc_size(kMaxRequestLen), nlmsg_free);
-    std::unique_ptr<nl_cb, decltype(&nl_cb_put)> cb(nl_cb_alloc(NL_CB_DEFAULT), nl_cb_put);
-    int err = 1;
 
-    if (!sock || !msg || !cb) return -ENOMEM;
+    if (!sock) return -ENOMEM;
     if (genl_connect(sock.get())) return -ENOLINK;
 
-    int family = genl_ctrl_resolve(sock.get(), NL80211_GENL_NAME);
+    return nl80211Request(sock.get(), cmd, flags, fill, valid, arg);
+}
+
+int nl80211Request(nl_sock* sock, uint8_t cmd, int flags, const std::function<int(nl_msg*)>& fill,
+                   nl_recvmsg_msg_cb_t valid, void* arg) {
+    std::unique_ptr<nl_cb, decltype(&nl_cb_put)> own(nl_socket_get_cb(sock), nl_cb_put);
+    std::unique_ptr<nl_cb, decltype(&nl_cb_put)> cb(nl_cb_clone(own.get()), nl_cb_put);
+    std::unique_ptr<nl_msg, decltype(&nlmsg_free)> msg(nlmsg_alloc_size(kMaxRequestLen), nlmsg_free);
+    int err = 1;
+
+    if (!msg || !cb) return -ENOMEM;
+
+    int family = genl_ctrl_resolve(sock, NL80211_GENL_NAME);
     if (family < 0) return -ENOENT;
 
     if (!genlmsg_put(msg.get(), NL_AUTO_PORT, NL_AUTO_SEQ, family, 0, flags, cmd, 0))
@@ -68,9 +77,9 @@ int nl80211Request(uint8_t cmd, int flags, const std::function<int(nl_msg*)>& fi
     nl_cb_set(cb.get(), NL_CB_ACK, NL_CB_CUSTOM, ackHandler, &err);
     if (valid) nl_cb_set(cb.get(), NL_CB_VALID, NL_CB_CUSTOM, valid, arg);
 
-    if (nl_send_auto(sock.get(), msg.get()) < 0) return -EIO;
+    if (nl_send_auto(sock, msg.get()) < 0) return -EIO;
     while (err > 0) {
-        if (nl_recvmsgs(sock.get(), cb.get()) < 0 && err > 0) return -EIO;
+        if (nl_recvmsgs(sock, cb.get()) < 0 && err > 0) return -EIO;
     }
 
     return err;

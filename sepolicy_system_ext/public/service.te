@@ -1,0 +1,2 @@
+# The S Pen's service, in the sensors HAL (sensors/spen), for its app (spen/)
+type gts6lwifi_spen_service, hal_service_type, protected_service, service_manager_type;

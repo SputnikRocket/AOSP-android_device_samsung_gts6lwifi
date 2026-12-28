@@ -1,0 +1,12 @@
+<!-- What this device's own apps need of its vendor partition, beside Android's
+     HALs: the S Pen's service (sensors/spen) -->
+<compatibility-matrix version="1.0" type="framework">
+    <hal format="aidl">
+        <name>vendor.gts6lwifi.spen</name>
+        <version>1</version>
+        <interface>
+            <name>ISPen</name>
+            <instance>default</instance>
+        </interface>
+    </hal>
+</compatibility-matrix>

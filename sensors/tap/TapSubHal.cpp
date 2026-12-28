@@ -58,10 +58,10 @@ using V2_1::SensorType;
 
 namespace {
 
-// After those of the sensor core's sub-HAL (sensors/hal) and the grip
-// sensors' (sensors/grip); the handle, too, as it says there
-constexpr int32_t kHandle = 0x201;
-constexpr int32_t kType = static_cast<int32_t>(SensorType::DEVICE_PRIVATE_BASE) + 0x200;
+// After those of the other sub-HALs (sensors/hal, sensors/grip, sensors/spen);
+// the handle, too, as sensors/grip explains
+constexpr int32_t kHandle = 0x301;
+constexpr int32_t kType = static_cast<int32_t>(SensorType::DEVICE_PRIVATE_BASE) + 0x300;
 
 // The value of MSC_GESTURE for a single tap
 constexpr int32_t kSingleTap = 1;

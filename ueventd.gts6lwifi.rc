@@ -65,6 +65,11 @@ subsystem usbmisc
 /sys/class/power_supply/sm5705-charger    constant_charge_voltage    0664   system   system
 /sys/class/power_supply/sm5705-charger    constant_charge_current    0664   system   system
 
+# The S Pen, for the sensors HAL (sensors/spen): whether it may wake the
+# tablet, and whether it may be charged
+/sys/bus/i2c/devices/6-0056              power/wakeup               0664   system   system
+/sys/class/power_supply/wacom-w9000-pen  charge_behaviour           0664   system   system
+
 # The grip sensors, for the sensors HAL (sensors/grip): their events, which
 # it turns on and off, and their calibration
 /dev/iio:device*          0660   system     system

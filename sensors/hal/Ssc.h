@@ -78,6 +78,9 @@ constexpr uint32_t kMsgOnChangeRequest = 514;
 // at, in Hz }, instead of those two. Its events, with the ID of data, are
 // { 3 the values, as bytes }.
 constexpr uint32_t kMsgAlgorithmRequest = 512;
+// The persistent motion detector's (sns_psmd): a request for one event,
+// { 1 of the tablet at rest (0) or moving (1) }
+constexpr uint32_t kMsgDetectionRequest = 512;
 constexpr uint32_t kMsgConfigEvent = 768;
 constexpr uint32_t kMsgSensorEvent = 1025;
 // The proximity sensors': { 1 near (1) or far (0), 2 its reading, 3 accuracy }

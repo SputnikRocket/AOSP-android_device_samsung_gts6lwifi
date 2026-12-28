@@ -1,0 +1,663 @@
+v4l2_codec2: Encode HEVC with 10 bits per sample
+
+Take P010 for HEVC's Main 10 profile, and pass the metadata of HDR10 on to the
+driver. The stream states the transfer function as well: PQ through V4L2, and
+HLG, which V4L2 has none for, by rewriting that byte of the sequence parameter
+set.
+
+---
+diff --git a/common/Fourcc.cpp b/common/Fourcc.cpp
+index 7ff9249..f3585b2 100644
+--- a/common/Fourcc.cpp
++++ b/common/Fourcc.cpp
+@@ -33,6 +33,7 @@ std::optional<Fourcc> Fourcc::fromUint32(uint32_t fourcc) {
+     case YUYV:
+     case NV12:
+     case NV21:
++    case P010:
+     case NM12:
+     case NM21:
+     case YM16:
+@@ -71,6 +72,8 @@ std::optional<Fourcc> Fourcc::fromVideoPixelFormat(VideoPixelFormat pixelFormat,
+             return Fourcc(NV12);
+         case VideoPixelFormat::NV21:
+             return Fourcc(NV21);
++        case VideoPixelFormat::P016LE:
++            return Fourcc(P010);
+         case VideoPixelFormat::I422:
+         case VideoPixelFormat::I420A:
+         case VideoPixelFormat::I444:
+@@ -86,7 +89,6 @@ std::optional<Fourcc> Fourcc::fromVideoPixelFormat(VideoPixelFormat pixelFormat,
+         case VideoPixelFormat::YUV422P12:
+         case VideoPixelFormat::YUV444P12:
+         case VideoPixelFormat::Y16:
+-        case VideoPixelFormat::P016LE:
+         case VideoPixelFormat::XR30:
+         case VideoPixelFormat::XB30:
+         case VideoPixelFormat::UNKNOWN:
+@@ -165,6 +167,8 @@ VideoPixelFormat Fourcc::toVideoPixelFormat() const {
+     case NV21:
+     case NM21:
+         return VideoPixelFormat::NV21;
++    case P010:
++        return VideoPixelFormat::P016LE;
+     case YM16:
+         return VideoPixelFormat::I422;
+     // V4L2_PIX_FMT_MT21C is only used for MT8173 hardware video decoder output
+@@ -212,6 +216,7 @@ std::optional<Fourcc> Fourcc::toSinglePlanar() const {
+     case YUYV:
+     case NV12:
+     case NV21:
++    case P010:
+         return Fourcc(mValue);
+     case YM12:
+         return Fourcc(YU12);
+@@ -245,6 +250,7 @@ bool Fourcc::isMultiPlanar() const {
+     case YUYV:
+     case NV12:
+     case NV21:
++    case P010:
+         return false;
+     case YM12:
+     case YM21:
+@@ -280,6 +286,7 @@ static_assert(Fourcc::YM21 == V4L2_PIX_FMT_YVU420M, "Mismatch Fourcc");
+ static_assert(Fourcc::YUYV == V4L2_PIX_FMT_YUYV, "Mismatch Fourcc");
+ static_assert(Fourcc::NV12 == V4L2_PIX_FMT_NV12, "Mismatch Fourcc");
+ static_assert(Fourcc::NV21 == V4L2_PIX_FMT_NV21, "Mismatch Fourcc");
++static_assert(Fourcc::P010 == V4L2_PIX_FMT_P010, "Mismatch Fourcc");
+ static_assert(Fourcc::NM12 == V4L2_PIX_FMT_NV12M, "Mismatch Fourcc");
+ static_assert(Fourcc::NM21 == V4L2_PIX_FMT_NV21M, "Mismatch Fourcc");
+ static_assert(Fourcc::YM16 == V4L2_PIX_FMT_YUV422M, "Mismatch Fourcc");
+diff --git a/common/HEVCNalParser.cpp b/common/HEVCNalParser.cpp
+index 8c24c69..e8768c8 100644
+--- a/common/HEVCNalParser.cpp
++++ b/common/HEVCNalParser.cpp
+@@ -8,6 +8,7 @@
+ #include <v4l2_codec2/common/HEVCNalParser.h>
+ 
+ #include <algorithm>
++#include <vector>
+ 
+ #include <media/stagefright/foundation/ABitReader.h>
+ #include <utils/Log.h>
+@@ -222,13 +223,55 @@ bool HEVCNalParser::findCodedColorAspects(ColorAspects* colorAspects) {
+     ALOG_ASSERT(colorAspects);
+     ALOG_ASSERT(type() == kSPSType);
+ 
+-    // Unfortunately we can't directly jump to the Video Usability Information (VUI) parameters that
+-    // contain the color aspects. We need to parse the entire SPS header up until the values we
+-    // need.
+     // Skip first 2 bytes for the NALU header.
+     if (length() <= 2) return false;
+     NALBitReader br(mCurrNalDataPos + 2, length() - 2);
++    return parseColorAspects(br, colorAspects);
++}
+ 
++// static
++bool HEVCNalParser::setTransferCharacteristics(uint8_t* data, size_t length, uint8_t transfer) {
++    constexpr uint32_t kBT2020 = 9;  // both the primaries and the matrix
++
++    // Skip first 2 bytes for the NALU header, and take the emulation prevention bytes out, but keep
++    // in mind where each byte was.
++    std::vector<uint8_t> payload;
++    std::vector<size_t> positions;
++    size_t zeros = 0;
++    for (size_t i = 2; i < length; ++i) {
++        if (zeros >= 2 && data[i] == 3) {
++            zeros = 0;
++            continue;
++        }
++        zeros = data[i] == 0 ? zeros + 1 : 0;
++        payload.push_back(data[i]);
++        positions.push_back(i);
++    }
++
++    ABitReader br(payload.data(), payload.size());
++    ColorAspects colorAspects;
++    if (!parseColorAspects(br, &colorAspects) || colorAspects.primaries != kBT2020 ||
++        colorAspects.coeffs != kBT2020) {
++        return false;
++    }
++
++    // The matrix coefficients follow, in 8 bits as well. As neither they nor the primaries before
++    // are 0, no byte here has two zero bytes before it, so that none needs emulation prevention.
++    const size_t start = payload.size() * 8 - br.numBitsLeft() - 16;
++    for (size_t i = 0; i < 8; ++i) {
++        const size_t bit = start + i;
++        const uint8_t mask = 0x80 >> (bit % 8);
++        uint8_t& byte = data[positions[bit / 8]];
++        byte = (transfer & (0x80 >> i)) ? (byte | mask) : (byte & ~mask);
++    }
++    return true;
++}
++
++// static
++bool HEVCNalParser::parseColorAspects(ABitReader& br, ColorAspects* colorAspects) {
++    // Unfortunately we can't directly jump to the Video Usability Information (VUI) parameters that
++    // contain the color aspects. We need to parse the entire SPS header up until the values we
++    // need.
+     br.skipBits(4);  // sps_video_parameter_set_id
+     uint32_t spsMaxSublayersMinus1;
+     if (!br.getBitsGraceful(3, &spsMaxSublayersMinus1)) return false;
+diff --git a/common/VideoPixelFormat.cpp b/common/VideoPixelFormat.cpp
+index 661a5d8..491cdf4 100644
+--- a/common/VideoPixelFormat.cpp
++++ b/common/VideoPixelFormat.cpp
+@@ -294,8 +294,12 @@ int bytesPerElement(VideoPixelFormat format, size_t plane) {
+     case VideoPixelFormat::YUV420P12:
+     case VideoPixelFormat::YUV422P12:
+     case VideoPixelFormat::YUV444P12:
+-    case VideoPixelFormat::P016LE:
+         return 2;
++    case VideoPixelFormat::P016LE: {
++        static const int bytes_per_element[] = {2, 4};
++        ALOG_ASSERT(plane < base::size(bytes_per_element));
++        return bytes_per_element[plane];
++    }
+     case VideoPixelFormat::NV12:
+     case VideoPixelFormat::NV21: {
+         static const int bytes_per_element[] = {1, 2};
+diff --git a/common/include/v4l2_codec2/common/Fourcc.h b/common/include/v4l2_codec2/common/Fourcc.h
+index 972a4a3..83b60ce 100644
+--- a/common/include/v4l2_codec2/common/Fourcc.h
++++ b/common/include/v4l2_codec2/common/Fourcc.h
+@@ -86,6 +86,11 @@ public:
+         // Maps to PIXEL_FORMAT_NV21, V4L2_PIX_FMT_NV21, VA_FOURCC_NV21.
+         // 12bpp with Y plane followed by a 2x2 interleaved VU plane.
+         NV21 = composeFourcc('N', 'V', '2', '1'),
++        // P010 single-planar format.
++        // https://linuxtv.org/downloads/v4l-dvb-apis/uapi/v4l/pixfmt-yuv-planar.html
++        // Maps to PIXEL_FORMAT_P016LE, V4L2_PIX_FMT_P010.
++        // 24bpp NV12, with 10 bits per channel at the top of 16.
++        P010 = composeFourcc('P', '0', '1', '0'),
+ 
+         // NV12 multi-planar format.
+         // https://linuxtv.org/downloads/v4l-dvb-apis/uapi/v4l/pixfmt-nv12m.html
+diff --git a/common/include/v4l2_codec2/common/HEVCNalParser.h b/common/include/v4l2_codec2/common/HEVCNalParser.h
+index 6581f32..42a84f8 100644
+--- a/common/include/v4l2_codec2/common/HEVCNalParser.h
++++ b/common/include/v4l2_codec2/common/HEVCNalParser.h
+@@ -54,6 +54,11 @@ public:
+     // Find the HEVC video's color aspects in the current SPS NAL.
+     bool findCodedColorAspects(ColorAspects* colorAspects) override;
+ 
++    // Change the transfer characteristics that the sequence parameter set (SPS) |data| (without a
++    // start code) states, which has to have BT.2020's primaries and matrix. Returns false if it
++    // doesn't.
++    static bool setTransferCharacteristics(uint8_t* data, size_t length, uint8_t transfer);
++
+     // Find the static HDR metadata in the SEI messages ahead of the first slice.
+     bool findHdrStaticInfo(HdrStaticInfo* info);
+ 
+@@ -61,6 +66,10 @@ private:
+     // Types below this one are slices.
+     static constexpr uint8_t kFirstNonVCLType = 32;
+ 
++    // Read the color aspects from an SPS, after its NAL unit header. If there are any, |br| is left
++    // right after them.
++    static bool parseColorAspects(ABitReader& br, ColorAspects* colorAspects);
++
+     // Read the static HDR metadata among the SEI messages of the current NAL.
+     bool parseHdrStaticInfo(HdrStaticInfo* info) const;
+ };
+diff --git a/components/EncodeComponent.cpp b/components/EncodeComponent.cpp
+index 6c73d57..b95d11c 100644
+--- a/components/EncodeComponent.cpp
++++ b/components/EncodeComponent.cpp
+@@ -112,7 +112,8 @@ std::optional<std::vector<VideoFramePlane>> getVideoFrameLayout(const C2ConstGra
+         if (!crcb && !semiplanar) {
+             *format = VideoPixelFormat::I420;
+         } else if (!crcb && semiplanar) {
+-            *format = VideoPixelFormat::NV12;
++            *format = layout.planes[C2PlanarLayout::PLANE_Y].bitDepth > 8 ? VideoPixelFormat::P016LE
++                                                                          : VideoPixelFormat::NV12;
+         } else if (crcb && !semiplanar) {
+             // HACK: pretend YV12 is I420 now since VEA only accepts I420. (YV12 will be used
+             //       for input byte-buffer mode).
+@@ -156,8 +157,9 @@ std::optional<uint32_t> getVideoFrameStride(VideoPixelFormat format, ui::Size si
+ 
+     // Android HAL format doesn't have I420, we use YV12 instead and swap the U and V planes when
+     // converting to NV12. YCBCR_420_888 will allocate NV12 by minigbm.
+-    HalPixelFormat halFormat = (format == VideoPixelFormat::I420) ? HalPixelFormat::YV12
+-                                                                  : HalPixelFormat::YCBCR_420_888;
++    HalPixelFormat halFormat = HalPixelFormat::YCBCR_420_888;
++    if (format == VideoPixelFormat::I420) halFormat = HalPixelFormat::YV12;
++    if (format == VideoPixelFormat::P016LE) halFormat = HalPixelFormat::YCBCR_P010;
+ 
+     std::shared_ptr<C2GraphicBlock> block;
+     status = pool->fetchGraphicBlock(size.width, size.height, static_cast<uint32_t>(halFormat),
+diff --git a/components/EncodeInterface.cpp b/components/EncodeInterface.cpp
+index 698c791..7fbdf21 100644
+--- a/components/EncodeInterface.cpp
++++ b/components/EncodeInterface.cpp
+@@ -48,6 +48,10 @@ constexpr uint32_t kDefaultQuality = 80;
+ // The range of the quantization parameter of H.264 and of HEVC with 8 bits per sample.
+ constexpr int32_t kMinQuantization = 0;
+ constexpr int32_t kMaxQuantization = 51;
++
++// The limits of the static HDR metadata in cd/m2, as Android has them (HDRStaticInfo).
++constexpr float kMaxLuminance = 65535.0;
++constexpr float kMaxMinLuminance = 6.5535;
+ }  // namespace
+ 
+ //static
+@@ -264,12 +268,29 @@ C2R EncodeInterface::CodedColorAspectsSetter(bool /*mayBlock*/,
+     return C2R::Ok();
+ }
+ 
++// static
++C2R EncodeInterface::HdrStaticInfoSetter(bool /*mayBlock*/,
++                                         C2P<C2StreamHdrStaticInfo::input>& info) {
++    auto& mastering = info.set().mastering;
++    for (auto* chromaticity :
++         {&mastering.red, &mastering.green, &mastering.blue, &mastering.white}) {
++        chromaticity->x = std::clamp(chromaticity->x, 0.0f, 1.0f);
++        chromaticity->y = std::clamp(chromaticity->y, 0.0f, 1.0f);
++    }
++    mastering.maxLuminance = std::clamp(mastering.maxLuminance, 0.0f, kMaxLuminance);
++    mastering.minLuminance = std::clamp(mastering.minLuminance, 0.0f, kMaxMinLuminance);
++    info.set().maxCll = std::clamp(info.v.maxCll, 0.0f, kMaxLuminance);
++    info.set().maxFall = std::clamp(info.v.maxFall, 0.0f, kMaxLuminance);
++    return C2R::Ok();
++}
++
+ EncodeInterface::EncodeInterface(const C2String& name, std::shared_ptr<C2ReflectorHelper> helper,
+                                  const SupportedCapabilities& caps)
+-      : C2InterfaceHelper(std::move(helper)) {
++      : C2InterfaceHelper(helper) {
+     ALOGV("%s(%s)", __func__, name.c_str());
+ 
+     setDerivedInstance(this);
++    helper->addStructDescriptors<C2MasteringDisplayColorVolumeStruct, C2ColorXyStruct>();
+ 
+     Initialize(name, caps);
+ }
+@@ -283,9 +304,6 @@ void EncodeInterface::Initialize(const C2String& name, const SupportedCapabiliti
+         if (!isValidProfileForCodec(caps.codec, supportedProfile.profile)) {
+             continue;  // Ignore unrecognizable or unsupported profiles.
+         }
+-        if (supportedProfile.profile == C2Config::PROFILE_HEVC_MAIN_10) {
+-            continue;  // Input frames have 8 bits per sample.
+-        }
+         ALOGV("Queried c2_profile = 0x%x : max_size = %d x %d", supportedProfile.profile,
+               supportedProfile.max_resolution.width, supportedProfile.max_resolution.height);
+         profiles.push_back(static_cast<unsigned int>(supportedProfile.profile));
+@@ -521,6 +539,42 @@ void EncodeInterface::Initialize(const C2String& name, const SupportedCapabiliti
+                     .withSetter(CodedColorAspectsSetter, mColorAspects)
+                     .build());
+ 
++    if (std::find(profiles.begin(), profiles.end(), C2Config::PROFILE_HEVC_MAIN_10) !=
++        profiles.end()) {
++        // The client sets IMPLEMENTATION_DEFINED for input from a surface.
++        const std::vector<uint32_t> pixelFormats = {
++                static_cast<uint32_t>(HalPixelFormat::YCBCR_420_888),
++                static_cast<uint32_t>(HalPixelFormat::YCBCR_P010),
++                static_cast<uint32_t>(HPixelFormat::RGBA_1010102),
++                static_cast<uint32_t>(HPixelFormat::IMPLEMENTATION_DEFINED),
++        };
++        addParameter(DefineParam(mPixelFormat, C2_PARAMKEY_PIXEL_FORMAT)
++                             .withDefault(new C2StreamPixelFormatInfo::input(0u, pixelFormats[0]))
++                             .withFields({C2F(mPixelFormat, value).oneOf(pixelFormats)})
++                             .withSetter(Setter<decltype(*mPixelFormat)>::StrictValueWithNoDeps)
++                             .build());
++
++        addParameter(DefineParam(mHdrStaticInfo, C2_PARAMKEY_HDR_STATIC_INFO)
++                             .withDefault(new C2StreamHdrStaticInfo::input(
++                                     0u, C2HdrStaticMetadataStruct()))
++                             .withFields({C2F(mHdrStaticInfo, mastering.red.x).inRange(0, 1),
++                                          C2F(mHdrStaticInfo, mastering.red.y).inRange(0, 1),
++                                          C2F(mHdrStaticInfo, mastering.green.x).inRange(0, 1),
++                                          C2F(mHdrStaticInfo, mastering.green.y).inRange(0, 1),
++                                          C2F(mHdrStaticInfo, mastering.blue.x).inRange(0, 1),
++                                          C2F(mHdrStaticInfo, mastering.blue.y).inRange(0, 1),
++                                          C2F(mHdrStaticInfo, mastering.white.x).inRange(0, 1),
++                                          C2F(mHdrStaticInfo, mastering.white.y).inRange(0, 1),
++                                          C2F(mHdrStaticInfo, mastering.maxLuminance)
++                                                  .inRange(0, kMaxLuminance),
++                                          C2F(mHdrStaticInfo, mastering.minLuminance)
++                                                  .inRange(0, kMaxMinLuminance),
++                                          C2F(mHdrStaticInfo, maxCll).inRange(0, kMaxLuminance),
++                                          C2F(mHdrStaticInfo, maxFall).inRange(0, kMaxLuminance)})
++                             .withSetter(HdrStaticInfoSetter)
++                             .build());
++    }
++
+     addParameter(DefineParam(mRequestKeyFrame, C2_PARAMKEY_REQUEST_SYNC_FRAME)
+                          .withDefault(new C2StreamRequestSyncFrameTuning::output(0u, C2_FALSE))
+                          .withFields({C2F(mRequestKeyFrame, value).oneOf({C2_FALSE, C2_TRUE})})
+@@ -567,6 +621,14 @@ std::optional<C2PictureQuantizationStruct> EncodeInterface::getQuantizationBound
+     return mPictureQuantization->m.values[0];
+ }
+ 
++std::optional<C2HdrStaticMetadataStruct> EncodeInterface::getHdrStaticInfo() const {
++    // There is none until the client sets it.
++    if (!mHdrStaticInfo || mHdrStaticInfo->mastering.maxLuminance == 0) {
++        return std::nullopt;
++    }
++    return *mHdrStaticInfo;
++}
++
+ uint32_t EncodeInterface::getKeyFramePeriod() const {
+     if (mKeyFramePeriodUs->value < 0 || mKeyFramePeriodUs->value == INT64_MAX) {
+         return 0;
+diff --git a/components/include/v4l2_codec2/components/EncodeInterface.h b/components/include/v4l2_codec2/components/EncodeInterface.h
+index c9e2ed2..67fc481 100644
+--- a/components/include/v4l2_codec2/components/EncodeInterface.h
++++ b/components/include/v4l2_codec2/components/EncodeInterface.h
+@@ -64,6 +64,9 @@ public:
+     // Get the colors of the frames.
+     const C2ColorAspectsStruct& getColorAspects() const { return *mColorAspects; }
+ 
++    // Get the static HDR metadata, if there is any.
++    std::optional<C2HdrStaticMetadataStruct> getHdrStaticInfo() const;
++
+     // Request changing the framerate to the specified value.
+     void setFramerate(uint32_t framerate) { mFrameRate->value = framerate; }
+ 
+@@ -97,6 +100,8 @@ protected:
+                                        C2P<C2StreamColorAspectsInfo::output>& codedAspects,
+                                        const C2P<C2StreamColorAspectsInfo::input>& aspects);
+ 
++    static C2R HdrStaticInfoSetter(bool mayBlock, C2P<C2StreamHdrStaticInfo::input>& info);
++
+     // Recorded lowest configured level
+     // Is static for the need to use H264ProfileLevelSetter as a setter
+     static C2Config::level_t lowestConfigLevel;
+@@ -141,6 +146,10 @@ protected:
+     std::shared_ptr<C2StreamColorAspectsInfo::input> mColorAspects;
+     // The colors stated in the output stream, which are those of the input frames.
+     std::shared_ptr<C2StreamColorAspectsInfo::output> mCodedColorAspects;
++    // The pixel format of input frames that the framework allocates, null if it has no choice.
++    std::shared_ptr<C2StreamPixelFormatInfo::input> mPixelFormat;
++    // The static HDR metadata, null if the codec has none.
++    std::shared_ptr<C2StreamHdrStaticInfo::input> mHdrStaticInfo;
+ 
+     // Dynamic parameters
+ 
+diff --git a/components/include/v4l2_codec2/components/VideoEncoder.h b/components/include/v4l2_codec2/components/VideoEncoder.h
+index c7bc6ef..a1ad9f4 100644
+--- a/components/include/v4l2_codec2/components/VideoEncoder.h
++++ b/components/include/v4l2_codec2/components/VideoEncoder.h
+@@ -26,7 +26,6 @@ public:
+     // Number of buffers on component delays.
+     static constexpr size_t kInputBufferCount = 2;
+     static constexpr size_t kOutputBufferCount = 2;
+-    static constexpr VideoPixelFormat kInputPixelFormat = VideoPixelFormat::NV12;
+ 
+     // The peak bitrate in function of the target bitrate, used when the bitrate mode is VBR.
+     static constexpr uint32_t kPeakBitrateMultiplier = 2u;
+@@ -55,6 +54,12 @@ public:
+         int64_t mTimestamp = 0;
+     };
+ 
++    // The pixel format of the input frames for the specified |profile|.
++    static VideoPixelFormat inputPixelFormat(C2Config::profile_t profile) {
++        return profile == C2Config::PROFILE_HEVC_MAIN_10 ? VideoPixelFormat::P016LE
++                                                         : VideoPixelFormat::NV12;
++    }
++
+     using FetchOutputBufferCB =
+             ::base::RepeatingCallback<void(uint32_t, std::unique_ptr<BitstreamBuffer>* buffer)>;
+     // TODO(dstaessens): Change callbacks to OnceCallback provided when requesting encode/drain.
+diff --git a/v4l2/V4L2Device.cpp b/v4l2/V4L2Device.cpp
+index 63c598e..211dfc7 100644
+--- a/v4l2/V4L2Device.cpp
++++ b/v4l2/V4L2Device.cpp
+@@ -2071,7 +2071,8 @@ std::optional<VideoFrameLayout> V4L2Device::v4L2FormatToVideoFrameLayout(
+         planes.push_back(VideoFramePlane{planeFormat.bytesperline, 0u, planeFormat.sizeimage});
+     }
+     // For the case that #color planes > #buffers, it fills stride of color plane which does not map
+-    // to buffer. Right now only some pixel formats are supported: NV12, YUV420, YVU420.
++    // to buffer. Right now only some pixel formats are supported: NV12, P010, YUV420,
++    // YVU420.
+     if (numColorPlanes > numBuffers) {
+         const uint32_t yStride = planes[0].mStride;
+         // Note that y_stride is from v4l2 bytesperline and its type is uint32_t. It is safe to cast
+@@ -2079,7 +2080,8 @@ std::optional<VideoFrameLayout> V4L2Device::v4L2FormatToVideoFrameLayout(
+         const size_t yStrideAbs = static_cast<size_t>(yStride);
+         switch (pixFmt) {
+         case V4L2_PIX_FMT_NV12:
+-            // The stride of UV is the same as Y in NV12. The height is half of Y plane.
++        case V4L2_PIX_FMT_P010:
++            // The stride of UV is the same as Y in these. The height is half of Y plane.
+             planes.push_back(VideoFramePlane{yStride, yStrideAbs * pixMp.height,
+                                              yStrideAbs * pixMp.height / 2});
+             ALOG_ASSERT(2u == planes.size());
+diff --git a/v4l2/V4L2EncodeComponent.cpp b/v4l2/V4L2EncodeComponent.cpp
+index cf055a9..b816b49 100644
+--- a/v4l2/V4L2EncodeComponent.cpp
++++ b/v4l2/V4L2EncodeComponent.cpp
+@@ -71,8 +71,8 @@ bool V4L2EncodeComponent::initializeEncoder() {
+ 
+     // Get the stride used by the C2 framework, as this might be different from the stride used by
+     // the V4L2 encoder.
+-    std::optional<uint32_t> stride =
+-            getVideoFrameStride(VideoEncoder::kInputPixelFormat, mInterface->getInputVisibleSize());
++    std::optional<uint32_t> stride = getVideoFrameStride(
++            VideoEncoder::inputPixelFormat(outputProfile), mInterface->getInputVisibleSize());
+     if (!stride) {
+         ALOGE("Failed to get video frame stride");
+         reportError(C2_CORRUPTED);
+@@ -103,6 +103,7 @@ bool V4L2EncodeComponent::initializeEncoder() {
+             .quality = mInterface->getQuality(),
+             .quantizationBounds = mInterface->getQuantizationBounds(),
+             .colorAspects = mInterface->getColorAspects(),
++            .hdrStaticInfo = mInterface->getHdrStaticInfo(),
+     };
+     mEncoder = V4L2Encoder::create(
+             config, ::base::BindRepeating(&V4L2EncodeComponent::fetchOutputBlock, mWeakThis),
+diff --git a/v4l2/V4L2Encoder.cpp b/v4l2/V4L2Encoder.cpp
+index f45407e..645e5d7 100644
+--- a/v4l2/V4L2Encoder.cpp
++++ b/v4l2/V4L2Encoder.cpp
+@@ -21,6 +21,7 @@
+ #include <v4l2_codec2/common/Fourcc.h>
+ #include <v4l2_codec2/common/H264.h>
+ #include <v4l2_codec2/common/HEVC.h>
++#include <v4l2_codec2/common/HEVCNalParser.h>
+ #include <v4l2_codec2/components/BitstreamBuffer.h>
+ #include <v4l2_codec2/v4l2/V4L2Device.h>
+ 
+@@ -310,6 +311,14 @@ bool V4L2Encoder::setColorAspects(const C2ColorAspectsStruct& colorAspects) {
+         return false;
+     }
+     colorAspectsToV4L2(colorAspects, &format->fmt.pix_mp);
++    mStateHLG = mCodec == VideoCodec::HEVC && colorAspects.transfer == C2Color::TRANSFER_HLG &&
++                colorAspects.primaries == C2Color::PRIMARIES_BT2020 &&
++                colorAspects.matrix == C2Color::MATRIX_BT2020;
++    if (mStateHLG) {
++        // The stream is given the right one later, see stateHLG().
++        format->fmt.pix_mp.colorspace = V4L2_COLORSPACE_BT2020;
++        format->fmt.pix_mp.xfer_func = V4L2_XFER_FUNC_709;
++    }
+     if (mDevice->ioctl(VIDIOC_S_FMT, &*format) != 0) {
+         ALOGE("Failed to set the colors of the input format (errno: %i)", errno);
+         return false;
+@@ -337,6 +346,7 @@ bool V4L2Encoder::initialize(const Config& config) {
+     mVisibleSize = config.visibleSize;
+     mKeyFramePeriod = config.keyFramePeriod;
+     mKeyFrameCounter = 0;
++    if (isHEVCProfile(outputProfile)) mCodec = VideoCodec::HEVC;
+ 
+     // Open the V4L2 device for encoding to the requested output format.
+     // TODO(dstaessens): Avoid conversion to VideoCodecProfile and use C2Config::profile_t directly.
+@@ -399,7 +409,7 @@ bool V4L2Encoder::initialize(const Config& config) {
+ 
+     // Configure the input format. If the device doesn't support the specified format we'll use one
+     // of the device's preferred formats in combination with an input format convertor.
+-    if (!configureInputFormat(kInputPixelFormat, config.stride) ||
++    if (!configureInputFormat(inputPixelFormat(config.profile), config.stride) ||
+         !setColorAspects(config.colorAspects)) {
+         return false;
+     }
+@@ -598,15 +608,16 @@ bool V4L2Encoder::configureInputFormat(VideoPixelFormat inputFormat, uint32_t st
+ 
+     // First try to use the requested pixel format directly.
+     std::optional<struct v4l2_format> format;
+-    auto fourcc = Fourcc::fromVideoPixelFormat(inputFormat, false);
++    auto fourcc =
++            Fourcc::fromVideoPixelFormat(inputFormat, inputFormat == VideoPixelFormat::P016LE);
+     if (fourcc) {
+         format = mInputQueue->setFormat(fourcc->toV4L2PixFmt(), mVisibleSize, 0, stride);
+     }
+ 
+     // If the device doesn't support the requested input format we'll try the device's preferred
+     // input pixel formats and use a format convertor. We need to try all formats as some formats
+-    // might not be supported for the configured output format.
+-    if (!format) {
++    // might not be supported for the configured output format. They all have 8 bits per sample.
++    if (!format && inputFormat != VideoPixelFormat::P016LE) {
+         std::vector<uint32_t> preferredFormats =
+                 mDevice->preferredInputFormat(V4L2Device::Type::kEncoder);
+         for (uint32_t i = 0; !format && i < preferredFormats.size(); ++i) {
+@@ -796,7 +807,6 @@ bool V4L2Encoder::configureH264(const Config& config) {
+ }
+ 
+ bool V4L2Encoder::configureHEVC(const Config& config) {
+-    mCodec = VideoCodec::HEVC;
+     if (!configureParameterSets()) return false;
+ 
+     // Set the HEVC profile.
+@@ -821,6 +831,9 @@ bool V4L2Encoder::configureHEVC(const Config& config) {
+         hevcCtrls.emplace_back(V4L2_CID_MPEG_VIDEO_HEVC_MAX_QP, config.quantizationBounds->max);
+     }
+ 
++    // Static HDR metadata, only used if the colors are those of HDR10.
++    if (config.hdrStaticInfo) configureHdrStaticInfo(*config.hdrStaticInfo);
++
+     // Set HEVC output level and tier.
+     hevcCtrls.emplace_back(V4L2_CID_MPEG_VIDEO_HEVC_LEVEL, c2LevelToV4L2HEVCLevel(config.level));
+     hevcCtrls.emplace_back(V4L2_CID_MPEG_VIDEO_HEVC_TIER, isHEVCHighTierLevel(config.level)
+@@ -833,6 +846,43 @@ bool V4L2Encoder::configureHEVC(const Config& config) {
+     return true;
+ }
+ 
++void V4L2Encoder::configureHdrStaticInfo(const C2HdrStaticMetadataStruct& info) {
++    // Chromaticities are in units of 0.00002, and luminances in units of 0.0001 cd/m2.
++    auto toChromaticity = [](float value) {
++        return static_cast<uint16_t>(std::lround(value * 50000));
++    };
++    auto toLuminance = [](float value) {
++        return static_cast<uint32_t>(std::lround(value * 10000));
++    };
++
++    // The primaries are in the order green, blue, red, as in the stream.
++    const C2MasteringDisplayColorVolumeStruct& mastering = info.mastering;
++    struct v4l2_ctrl_hdr10_mastering_display display = {};
++    size_t i = 0;
++    for (const auto* primary : {&mastering.green, &mastering.blue, &mastering.red}) {
++        display.display_primaries_x[i] = toChromaticity(primary->x);
++        display.display_primaries_y[i] = toChromaticity(primary->y);
++        ++i;
++    }
++    display.white_point_x = toChromaticity(mastering.white.x);
++    display.white_point_y = toChromaticity(mastering.white.y);
++    display.max_display_mastering_luminance = toLuminance(mastering.maxLuminance);
++    display.min_display_mastering_luminance = toLuminance(mastering.minLuminance);
++
++    struct v4l2_ctrl_hdr10_cll_info lightLevel = {
++            .max_content_light_level = static_cast<uint16_t>(std::lround(info.maxCll)),
++            .max_pic_average_light_level = static_cast<uint16_t>(std::lround(info.maxFall)),
++    };
++
++    if (!mDevice->setExtCtrls(
++                V4L2_CTRL_CLASS_COLORIMETRY,
++                {V4L2ExtCtrl(V4L2_CID_COLORIMETRY_HDR10_MASTERING_DISPLAY, &display)}) ||
++        !mDevice->setExtCtrls(V4L2_CTRL_CLASS_COLORIMETRY,
++                              {V4L2ExtCtrl(V4L2_CID_COLORIMETRY_HDR10_CLL_INFO, &lightLevel)})) {
++        ALOGW("Failed setting the static HDR metadata");
++    }
++}
++
+ bool V4L2Encoder::configureParameterSets() {
+     // We want to prepend the parameter sets to each IDR for resilience. Some
+     // devices support this through the V4L2_CID_MPEG_VIDEO_PREPEND_SPSPPS_TO_IDR control.
+@@ -1090,6 +1140,19 @@ bool V4L2Encoder::dequeueInputBuffer() {
+     return true;
+ }
+ 
++void V4L2Encoder::stateHLG(C2LinearBlock* block, size_t size) {
++    // Transfer characteristics of ITU-T H.273
++    constexpr uint8_t kHLG = 18;
++
++    C2WriteView view = block->map().get();
++    HEVCNalParser parser(view.data(), size);
++    if (view.error() != C2_OK || !parser.locateSPS()) return;
++    uint8_t* const sps = view.data() + (parser.data() - view.data());
++    if (!HEVCNalParser::setTransferCharacteristics(sps, parser.length(), kHLG)) {
++        ALOGW("Failed to state HLG in the stream");
++    }
++}
++
+ bool V4L2Encoder::dequeueOutputBuffer() {
+     ALOGV("%s()", __func__);
+     ALOG_ASSERT(mTaskRunner->RunsTasksInCurrentSequence());
+@@ -1131,6 +1194,11 @@ bool V4L2Encoder::dequeueOutputBuffer() {
+     std::unique_ptr<BitstreamBuffer> bitstreamBuffer =
+             std::move(mOutputBuffers[buffer->bufferId()]);
+     if (encodedDataSize > 0) {
++        // The device puts the parameter sets ahead of the key frames.
++        if (mStateHLG && buffer->isKeyframe()) {
++            stateHLG(bitstreamBuffer->dmabuf.get(), encodedDataSize);
++        }
++
+         bool injectParams = false;
+         if (mInjectParamsBeforeIDR) {
+             // Update our cached parameter sets with those in this frame. They need to be injected
+diff --git a/v4l2/include/v4l2_codec2/v4l2/V4L2Device.h b/v4l2/include/v4l2_codec2/v4l2/V4L2Device.h
+index c1425e5..b7113e6 100644
+--- a/v4l2/include/v4l2_codec2/v4l2/V4L2Device.h
++++ b/v4l2/include/v4l2_codec2/v4l2/V4L2Device.h
+@@ -58,6 +58,12 @@ class V4L2DecodeSurface;
+ struct V4L2ExtCtrl {
+     V4L2ExtCtrl(uint32_t id);
+     V4L2ExtCtrl(uint32_t id, int32_t val);
++    // For a control with a compound type, of which |data| has to outlive this.
++    template <typename T>
++    V4L2ExtCtrl(uint32_t id, T* data) : V4L2ExtCtrl(id) {
++        ctrl.size = sizeof(T);
++        ctrl.ptr = data;
++    }
+     struct v4l2_ext_control ctrl;
+ };
+ 
+diff --git a/v4l2/include/v4l2_codec2/v4l2/V4L2Encoder.h b/v4l2/include/v4l2_codec2/v4l2/V4L2Encoder.h
+index b8ade2d..42f11af 100644
+--- a/v4l2/include/v4l2_codec2/v4l2/V4L2Encoder.h
++++ b/v4l2/include/v4l2_codec2/v4l2/V4L2Encoder.h
+@@ -46,6 +46,8 @@ public:
+         uint32_t quality = 0;
+         std::optional<C2PictureQuantizationStruct> quantizationBounds;
+         C2ColorAspectsStruct colorAspects;
++        // The metadata of an HDR10 stream. The device's default is used if there is none.
++        std::optional<C2HdrStaticMetadataStruct> hdrStaticInfo;
+     };
+ 
+     static std::unique_ptr<VideoEncoder> create(
+@@ -120,6 +122,8 @@ private:
+     bool configureHEVC(const Config& config);
+     // Configure where in the bitstream the V4L2 device puts the parameter sets.
+     bool configureParameterSets();
++    // Configure the static HDR metadata of the stream on the V4L2 device.
++    void configureHdrStaticInfo(const C2HdrStaticMetadataStruct& info);
+     // Configure the specified bitrate mode on the V4L2 device.
+     bool configureBitrateMode(C2Config::bitrate_mode_t bitrateMode);
+ 
+@@ -144,6 +148,8 @@ private:
+     // Dequeue an output buffer containing the encoded bitstream from the device output queue.
+     // Returns whether the operation was successful.
+     bool dequeueOutputBuffer();
++    // Have the parameter sets in the encoded |block| state HLG as the transfer function.
++    void stateHLG(C2LinearBlock* block, size_t size);
+ 
+     // Create input buffers on the V4L2 device input queue.
+     bool createInputBuffers();
+@@ -176,6 +182,8 @@ private:
+ 
+     // The colors of the frames.
+     C2ColorAspectsStruct mColorAspects;
++    // Whether the stream has to be made to state HLG, which V4L2 has no transfer function for.
++    bool mStateHLG = false;
+ 
+     // How often we want to request the V4L2 device to create a key frame, 0 for only the first.
+     uint32_t mKeyFramePeriod = 0;

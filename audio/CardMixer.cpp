@@ -80,6 +80,17 @@ bool CardMixer::setBytes(const char* name, const uint8_t* data, size_t size) {
     return true;
 }
 
+std::vector<uint8_t> CardMixer::getBytes(const char* name) {
+    struct mixer_ctl* ctl = findControl(mMixer, name);
+    if (ctl == nullptr) return {};
+    std::vector<uint8_t> data(mixer_ctl_get_num_values(ctl));
+    if (mixer_ctl_get_array(ctl, data.data(), data.size()) != 0) {
+        LOG(ERROR) << "cannot read \"" << name << "\"";
+        return {};
+    }
+    return data;
+}
+
 bool CardMixer::setWord(const char* name, uint32_t value) {
     const uint32_t word = htobe32(value);
     return setBytes(name, reinterpret_cast<const uint8_t*>(&word), sizeof(word));

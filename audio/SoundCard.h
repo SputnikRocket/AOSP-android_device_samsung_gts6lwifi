@@ -35,6 +35,12 @@ namespace aidl::android::hardware::audio::core::gts6lwifi {
 inline constexpr unsigned int kPeriodFrames = 960;
 inline constexpr unsigned int kPeriodCount = 2;
 
+// A display's direct output's periods, at its rate: of 10 to 30 ms. The
+// ADSP's hold 64 KiB, which 7.1 at 192 kHz has in 10 ms.
+constexpr unsigned int displayPeriodFrames(int sampleRate) {
+    return sampleRate > 48000 ? 2 * kPeriodFrames : kPeriodFrames;
+}
+
 // The ADSP takes periods in steps of 10 ms. The kernel rounds others up, and
 // gives a larger buffer than asked for: a stop threshold for the smaller one
 // then stops the PCM as soon as it starts.

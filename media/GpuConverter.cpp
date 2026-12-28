@@ -24,7 +24,7 @@
 #include <drm_fourcc.h>
 #include <vndk/hardware_buffer.h>
 
-#include <string>
+#include <array>
 
 namespace gts6lwifi {
 
@@ -40,15 +40,19 @@ void main() {
 }
 )";
 
-// The weights of red, green and blue in Y, Cb and Cr
+// Both work out the samples' values, as integers, and scale them to what the
+// plane's format has for them. The weights are red's, green's and blue's in Y,
+// Cb and Cr.
 constexpr char kLumaShader[] = R"(#version 300 es
 precision highp float;
 uniform highp sampler2D picture;
 uniform mat3 weights;
+uniform float offset;
+uniform float unit;
 out float luma;
 void main() {
     vec3 rgb = texelFetch(picture, ivec2(gl_FragCoord.xy), 0).rgb;
-    luma = dot(rgb, weights[0]) + 16.0 / 255.0;
+    luma = floor(dot(rgb, weights[0]) + offset + 0.5) * unit;
 }
 )";
 
@@ -57,33 +61,53 @@ constexpr char kChromaShader[] = R"(#version 300 es
 precision highp float;
 uniform highp sampler2D picture;
 uniform mat3 weights;
+uniform float offset;
+uniform float unit;
 out vec2 chroma;
 void main() {
     vec2 position = gl_FragCoord.xy * 2.0 / vec2(textureSize(picture, 0));
     vec3 rgb = textureLod(picture, position, 0.0).rgb;
-    chroma = vec2(dot(rgb, weights[1]), dot(rgb, weights[2])) + 128.0 / 255.0;
+    vec2 value = vec2(dot(rgb, weights[1]), dot(rgb, weights[2]));
+    chroma = floor(clamp(value + offset + 0.5, 0.0, 2.0 * offset - 1.0)) * unit;
 }
 )";
 
-// As libyuv's ABGRToI420(), which v4l2_codec2 converts with on the CPU
-constexpr GLfloat kBt601[] = {
-        66 / 256.0f,  129 / 256.0f, 25 / 256.0f,   // Y
-        -38 / 256.0f, -74 / 256.0f, 112 / 256.0f,  // Cb
-        112 / 256.0f, -94 / 256.0f, -18 / 256.0f,  // Cr
+// How RGB from 0 to 1 becomes the samples' values
+struct Conversion {
+    std::array<GLfloat, 9> weights;
+    std::array<GLfloat, 2> offsets;  // of luma and of chroma
 };
 
-constexpr GLfloat kBt709[] = {
-        0.18259f,  0.61423f,  0.06201f,   // Y
-        -0.10064f, -0.33857f, 0.43922f,   // Cb
-        0.43922f,  -0.39894f, -0.04027f,  // Cr
-};
-
-// Which of them Android takes for a video of this size that doesn't say
-// (ColorUtils::setDefaultCodecColorAspectsIfNeeded())
-const GLfloat* weightsFor(GLsizei width, GLsizei height) {
-    const bool standardDefinition =
-            (width <= 720 && height <= 576) || (width <= 576 && height <= 720);
-    return standardDefinition ? kBt601 : kBt709;
+// As ITU-T H.273 has it, from the weights of red and blue
+Conversion makeConversion(const GpuConverter::Colors& colors, bool tenBits) {
+    float red = 0, blue = 0;
+    switch (colors.matrix) {
+        case GpuConverter::Matrix::kBt601:
+            red = 0.299f;
+            blue = 0.114f;
+            break;
+        case GpuConverter::Matrix::kBt709:
+            red = 0.2126f;
+            blue = 0.0722f;
+            break;
+        case GpuConverter::Matrix::kBt2020:
+            red = 0.2627f;
+            blue = 0.0593f;
+            break;
+    }
+    const float green = 1 - red - blue;
+    const float steps = tenBits ? 4 : 1;  // for one of eight bits
+    const float full = tenBits ? 1023 : 255;
+    const float luma = colors.fullRange ? full : 219 * steps;
+    const float chroma = (colors.fullRange ? full : 224 * steps) / 2;
+    const float cb = chroma / (1 - blue);
+    const float cr = chroma / (1 - red);
+    return {
+            .weights = {luma * red, luma * green, luma * blue,  // Y
+                        -cb * red, -cb * green, chroma,         // Cb
+                        chroma, -cr * green, -cr * blue},       // Cr
+            .offsets = {colors.fullRange ? 0 : 16 * steps, 128 * steps},
+    };
 }
 
 GLuint compileShader(GLenum type, const char* source) {
@@ -140,7 +164,7 @@ GpuConverter::RgbPicture::~RgbPicture() {
     glDeleteTextures(1, &mTexture);
 }
 
-GpuConverter::Nv12Picture::~Nv12Picture() {
+GpuConverter::YuvPicture::~YuvPicture() {
     glDeleteFramebuffers(2, mFramebuffers);
     glDeleteRenderbuffers(2, mRenderbuffers);
 }
@@ -168,11 +192,13 @@ bool GpuConverter::initialize() {
         return false;
     }
 
-    mPrograms[0] = linkProgram(kLumaShader);
-    mPrograms[1] = linkProgram(kChromaShader);
-    if (mPrograms[0] == 0 || mPrograms[1] == 0) return false;
-    for (int plane = 0; plane < 2; plane++) {
-        mWeights[plane] = glGetUniformLocation(mPrograms[plane], "weights");
+    mPrograms[0].program = linkProgram(kLumaShader);
+    mPrograms[1].program = linkProgram(kChromaShader);
+    for (Program& plane : mPrograms) {
+        if (plane.program == 0) return false;
+        plane.weights = glGetUniformLocation(plane.program, "weights");
+        plane.offset = glGetUniformLocation(plane.program, "offset");
+        plane.unit = glGetUniformLocation(plane.program, "unit");
     }
 
     // The planes take the values as they are. The samplers are texture unit 0.
@@ -183,7 +209,7 @@ bool GpuConverter::initialize() {
 GpuConverter::~GpuConverter() {
     if (mDisplay == EGL_NO_DISPLAY) return;
     if (mContext != EGL_NO_CONTEXT) {
-        for (const GLuint program : mPrograms) glDeleteProgram(program);
+        for (const Program& plane : mPrograms) glDeleteProgram(plane.program);
         eglMakeCurrent(mDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
         eglDestroyContext(mDisplay, mContext);
     }
@@ -218,8 +244,8 @@ std::unique_ptr<GpuConverter::RgbPicture> GpuConverter::importRgb(AHardwareBuffe
     return picture;
 }
 
-bool GpuConverter::attachPlane(Nv12Picture* picture, int plane, int fd, EGLint format,
-                               EGLint offset, EGLint stride) {
+bool GpuConverter::attachPlane(YuvPicture* picture, int plane, int fd, EGLint format, EGLint offset,
+                               EGLint stride) {
     const EGLint attributes[] = {
             EGL_WIDTH,
             picture->mWidth >> plane,
@@ -262,7 +288,7 @@ bool GpuConverter::attachPlane(Nv12Picture* picture, int plane, int fd, EGLint f
     return true;
 }
 
-std::unique_ptr<GpuConverter::Nv12Picture> GpuConverter::importNv12(AHardwareBuffer* buffer) {
+std::unique_ptr<GpuConverter::YuvPicture> GpuConverter::importYuv(AHardwareBuffer* buffer) {
     AHardwareBuffer_Desc desc = {};
     AHardwareBuffer_describe(buffer, &desc);
     const native_handle_t* handle = AHardwareBuffer_getNativeHandle(buffer);
@@ -280,43 +306,51 @@ std::unique_ptr<GpuConverter::Nv12Picture> GpuConverter::importNv12(AHardwareBuf
     const auto* y = static_cast<const uint8_t*>(planes.planes[0].data);
     const auto* u = static_cast<const uint8_t*>(planes.planes[1].data);
     const auto* v = static_cast<const uint8_t*>(planes.planes[2].data);
-    if (planes.planeCount != 3 || u <= y || v != u + 1 || planes.planes[1].pixelStride != 2) {
-        LOG(ERROR) << "Not an NV12 buffer: format " << desc.format;
+    const bool tenBits = desc.format == AHARDWAREBUFFER_FORMAT_YCbCr_P010;
+    const uint32_t sampleSize = tenBits ? 2 : 1;
+    if (planes.planeCount != 3 || u <= y || v != u + sampleSize ||
+        planes.planes[1].pixelStride != 2 * sampleSize) {
+        LOG(ERROR) << "Not an NV12 or P010 buffer: format " << desc.format;
         return nullptr;
     }
 
-    std::unique_ptr<Nv12Picture> picture(new Nv12Picture());
+    std::unique_ptr<YuvPicture> picture(new YuvPicture());
     picture->mWidth = static_cast<GLsizei>(desc.width);
     picture->mHeight = static_cast<GLsizei>(desc.height);
+    picture->mTenBits = tenBits;
     glGenRenderbuffers(2, picture->mRenderbuffers);
     glGenFramebuffers(2, picture->mFramebuffers);
     const int fd = handle->data[0];
-    if (!attachPlane(picture.get(), 0, fd, DRM_FORMAT_R8, 0,
+    if (!attachPlane(picture.get(), 0, fd, tenBits ? DRM_FORMAT_R16 : DRM_FORMAT_R8, 0,
                      static_cast<EGLint>(planes.planes[0].rowStride)) ||
-        !attachPlane(picture.get(), 1, fd, DRM_FORMAT_GR88, static_cast<EGLint>(u - y),
-                     static_cast<EGLint>(planes.planes[1].rowStride))) {
+        !attachPlane(picture.get(), 1, fd, tenBits ? DRM_FORMAT_GR1616 : DRM_FORMAT_GR88,
+                     static_cast<EGLint>(u - y), static_cast<EGLint>(planes.planes[1].rowStride))) {
         return nullptr;
     }
     return picture;
 }
 
-bool GpuConverter::convert(const RgbPicture& rgb, const Nv12Picture& nv12) {
-    if (rgb.mWidth != nv12.mWidth || rgb.mHeight != nv12.mHeight) {
-        LOG(ERROR) << "Cannot scale " << rgb.mWidth << "x" << rgb.mHeight << " to " << nv12.mWidth
-                   << "x" << nv12.mHeight;
+bool GpuConverter::convert(const RgbPicture& rgb, const YuvPicture& yuv, const Colors& colors) {
+    if (rgb.mWidth != yuv.mWidth || rgb.mHeight != yuv.mHeight) {
+        LOG(ERROR) << "Cannot scale " << rgb.mWidth << "x" << rgb.mHeight << " to " << yuv.mWidth
+                   << "x" << yuv.mHeight;
         return false;
     }
 
-    const GLfloat* const weights = weightsFor(rgb.mWidth, rgb.mHeight);
+    const Conversion conversion = makeConversion(colors, yuv.mTenBits);
+    // P010 has its ten bits at the top of sixteen
+    const GLfloat unit = yuv.mTenBits ? 64 / 65535.0f : 1 / 255.0f;
     glBindTexture(GL_TEXTURE_2D, rgb.mTexture);
     for (int plane = 0; plane < 2; plane++) {
-        glBindFramebuffer(GL_FRAMEBUFFER, nv12.mFramebuffers[plane]);
+        glBindFramebuffer(GL_FRAMEBUFFER, yuv.mFramebuffers[plane]);
         // What was there need not be loaded
         const GLenum attachment = GL_COLOR_ATTACHMENT0;
         glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &attachment);
-        glViewport(0, 0, nv12.mWidth >> plane, nv12.mHeight >> plane);
-        glUseProgram(mPrograms[plane]);
-        glUniformMatrix3fv(mWeights[plane], 1, GL_FALSE, weights);
+        glViewport(0, 0, yuv.mWidth >> plane, yuv.mHeight >> plane);
+        glUseProgram(mPrograms[plane].program);
+        glUniformMatrix3fv(mPrograms[plane].weights, 1, GL_FALSE, conversion.weights.data());
+        glUniform1f(mPrograms[plane].offset, conversion.offsets[plane]);
+        glUniform1f(mPrograms[plane].unit, unit);
         glDrawArrays(GL_TRIANGLES, 0, 3);
     }
 
