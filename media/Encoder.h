@@ -68,10 +68,10 @@ class EncoderInterface : public C2ComponentInterface {
 };
 
 /*
- * An encoder of v4l2_codec2, given NV12 for RGB pictures, as SurfaceFlinger
- * makes for a screen recording. The video encoder takes no RGB, and
- * v4l2_codec2 would convert it on the CPU: that is left to it only if the GPU
- * can't convert the first picture.
+ * An encoder of v4l2_codec2, given NV12 or P010 for RGB pictures, as
+ * SurfaceFlinger makes for a screen recording. The video encoder takes no RGB,
+ * and v4l2_codec2 would convert it on the CPU: that is left to it only if the
+ * GPU can't convert the first picture.
  *
  * Everything queued goes through a thread, in order, as converting a picture
  * takes longer than queue_nb() may.
@@ -99,7 +99,7 @@ class Encoder : public C2Component {
   private:
     class Converter;
 
-    // NV12 pictures: v4l2_codec2 has two at the driver, one is being converted
+    // Converted pictures: v4l2_codec2 has two at the driver, one is being converted
     static constexpr size_t kPictures = 3;
 
     // Either of these
