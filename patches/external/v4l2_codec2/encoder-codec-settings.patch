@@ -1,0 +1,755 @@
+v4l2_codec2: Pass on more of the encoder's settings
+
+The encoder ignored much of what a client may ask for. Pass on:
+- the colours of the pictures, for the stream to state them. Without them,
+  players take 4K videos for BT.2020
+- the bounds of the quantization parameter
+- intra refresh, which was accepted, but never reached the driver
+- a key frame interval of 0, for only key frames, and a negative one, for only
+  the first
+- level 5.2 of H.264, for 3840x2160 at 60 frames per second, and bitrates up to
+  160 Mbit/s
+
+Set the length of the group of pictures by itself: a driver that has no
+macroblock level rate control refused both. Venus, for one, was left with a key
+frame every 30 frames.
+
+---
+diff --git a/common/EncodeHelpers.cpp b/common/EncodeHelpers.cpp
+index c1a9425..c1919af 100644
+--- a/common/EncodeHelpers.cpp
++++ b/common/EncodeHelpers.cpp
+@@ -78,6 +78,8 @@ uint8_t c2LevelToV4L2Level(C2Config::level_t level) {
+         return V4L2_MPEG_VIDEO_H264_LEVEL_5_0;
+     case C2Config::LEVEL_AVC_5_1:
+         return V4L2_MPEG_VIDEO_H264_LEVEL_5_1;
++    case C2Config::LEVEL_AVC_5_2:
++        return V4L2_MPEG_VIDEO_H264_LEVEL_5_2;
+     default:
+         ALOGE("Unrecognizable C2 level (value = 0x%x)...", level);
+         return 0;
+diff --git a/components/EncodeComponent.cpp b/components/EncodeComponent.cpp
+index 65de283..2fb5f97 100644
+--- a/components/EncodeComponent.cpp
++++ b/components/EncodeComponent.cpp
+@@ -674,6 +674,12 @@ bool EncodeComponent::updateEncodingParameters() {
+         mFramerate = framerate;
+     }
+ 
++    // The colors of an input surface are only known once it has its first frame.
++    if (!mEncoder->setColorAspects(mInterface->getColorAspects())) {
++        reportError(C2_CORRUPTED);
++        return false;
++    }
++
+     // Check whether an explicit key frame was requested, if so reset the key frame counter to
+     // immediately request a key frame.
+     C2StreamRequestSyncFrameTuning::output requestKeyFrame;
+diff --git a/components/EncodeInterface.cpp b/components/EncodeInterface.cpp
+index 12152e6..3a9c494 100644
+--- a/components/EncodeInterface.cpp
++++ b/components/EncodeInterface.cpp
+@@ -38,9 +38,12 @@ constexpr float kDefaultFrameRate = 30.0;
+ // The default output bitrate in bits per second. Use the max bitrate of AVC Level1.0 as default.
+ constexpr uint32_t kDefaultBitrate = 64000;
+ 
+-// The maximal output bitrate in bits per second. It's the max bitrate of AVC Level4.1.
+-// TODO: increase this in the future for supporting higher level/resolution encoding.
+-constexpr uint32_t kMaxBitrate = 50000000;
++// The maximal output bitrate in bits per second, which leaves room for 4K at 60 fps.
++constexpr uint32_t kMaxBitrate = 160000000;
++
++// The range of the quantization parameter of H.264.
++constexpr int32_t kMinQuantization = 0;
++constexpr int32_t kMaxQuantization = 51;
+ }  // namespace
+ 
+ //static
+@@ -180,6 +183,54 @@ C2R EncodeInterface::IntraRefreshPeriodSetter(bool mayBlock,
+     return C2R::Ok();
+ }
+ 
++// static
++C2R EncodeInterface::PictureQuantizationSetter(
++        bool /*mayBlock*/, C2P<C2StreamPictureQuantizationTuning::output>& bounds) {
++    // The encoder has one range for all types of frames: take what is within all that were given.
++    int32_t min = kMinQuantization;
++    int32_t max = kMaxQuantization;
++    for (size_t i = 0; i < bounds.v.flexCount(); ++i) {
++        min = std::max(min, bounds.v.m.values[i].min);
++        max = std::min(max, bounds.v.m.values[i].max);
++    }
++    max = std::max(max, kMinQuantization);
++    min = std::min(min, max);
++    for (size_t i = 0; i < bounds.v.flexCount(); ++i) {
++        bounds.set().m.values[i].min = min;
++        bounds.set().m.values[i].max = max;
++    }
++    return C2R::Ok();
++}
++
++// static
++C2R EncodeInterface::ColorAspectsSetter(bool /*mayBlock*/,
++                                        C2P<C2StreamColorAspectsInfo::input>& aspects) {
++    if (aspects.v.range > C2Color::RANGE_OTHER) {
++        aspects.set().range = C2Color::RANGE_OTHER;
++    }
++    if (aspects.v.primaries > C2Color::PRIMARIES_OTHER) {
++        aspects.set().primaries = C2Color::PRIMARIES_OTHER;
++    }
++    if (aspects.v.transfer > C2Color::TRANSFER_OTHER) {
++        aspects.set().transfer = C2Color::TRANSFER_OTHER;
++    }
++    if (aspects.v.matrix > C2Color::MATRIX_OTHER) {
++        aspects.set().matrix = C2Color::MATRIX_OTHER;
++    }
++    return C2R::Ok();
++}
++
++// static
++C2R EncodeInterface::CodedColorAspectsSetter(bool /*mayBlock*/,
++                                             C2P<C2StreamColorAspectsInfo::output>& codedAspects,
++                                             const C2P<C2StreamColorAspectsInfo::input>& aspects) {
++    codedAspects.set().range = aspects.v.range;
++    codedAspects.set().primaries = aspects.v.primaries;
++    codedAspects.set().transfer = aspects.v.transfer;
++    codedAspects.set().matrix = aspects.v.matrix;
++    return C2R::Ok();
++}
++
+ EncodeInterface::EncodeInterface(const C2String& name, std::shared_ptr<C2ReflectorHelper> helper,
+                                  const SupportedCapabilities& caps)
+       : C2InterfaceHelper(std::move(helper)) {
+@@ -271,7 +322,8 @@ void EncodeInterface::Initialize(const C2String& name, const SupportedCapabiliti
+                                                  C2Config::LEVEL_AVC_3, C2Config::LEVEL_AVC_3_1,
+                                                  C2Config::LEVEL_AVC_3_2, C2Config::LEVEL_AVC_4,
+                                                  C2Config::LEVEL_AVC_4_1, C2Config::LEVEL_AVC_4_2,
+-                                                 C2Config::LEVEL_AVC_5, C2Config::LEVEL_AVC_5_1})})
++                                                 C2Config::LEVEL_AVC_5, C2Config::LEVEL_AVC_5_1,
++                                                 C2Config::LEVEL_AVC_5_2})})
+                         .withSetter(H264ProfileLevelSetter, mInputVisibleSize, mFrameRate, mBitrate)
+                         .build());
+     } else if (caps.codec == VideoCodec::VP8) {
+@@ -344,6 +396,59 @@ void EncodeInterface::Initialize(const C2String& name, const SupportedCapabiliti
+                          .withSetter(IntraRefreshPeriodSetter)
+                          .build());
+ 
++    if (caps.codec == VideoCodec::H264) {
++        addParameter(
++                DefineParam(mPictureQuantization, C2_PARAMKEY_PICTURE_QUANTIZATION)
++                        .withDefault(C2StreamPictureQuantizationTuning::output::AllocShared(
++                                0 /* flexCount */, 0u /* stream */))
++                        .withFields({C2F(mPictureQuantization, m.values[0].type_)
++                                             .oneOf({C2Config::picture_type_t(C2Config::I_FRAME),
++                                                     C2Config::picture_type_t(C2Config::P_FRAME),
++                                                     C2Config::picture_type_t(C2Config::B_FRAME)}),
++                                     C2F(mPictureQuantization, m.values[0].min).any(),
++                                     C2F(mPictureQuantization, m.values[0].max).any()})
++                        .withSetter(PictureQuantizationSetter)
++                        .build());
++    }
++
++    addParameter(
++            DefineParam(mColorAspects, C2_PARAMKEY_COLOR_ASPECTS)
++                    .withDefault(new C2StreamColorAspectsInfo::input(
++                            0u, C2Color::RANGE_UNSPECIFIED, C2Color::PRIMARIES_UNSPECIFIED,
++                            C2Color::TRANSFER_UNSPECIFIED, C2Color::MATRIX_UNSPECIFIED))
++                    .withFields(
++                            {C2F(mColorAspects, range)
++                                     .inRange(C2Color::RANGE_UNSPECIFIED, C2Color::RANGE_OTHER),
++                             C2F(mColorAspects, primaries)
++                                     .inRange(C2Color::PRIMARIES_UNSPECIFIED,
++                                              C2Color::PRIMARIES_OTHER),
++                             C2F(mColorAspects, transfer)
++                                     .inRange(C2Color::TRANSFER_UNSPECIFIED,
++                                              C2Color::TRANSFER_OTHER),
++                             C2F(mColorAspects, matrix)
++                                     .inRange(C2Color::MATRIX_UNSPECIFIED, C2Color::MATRIX_OTHER)})
++                    .withSetter(ColorAspectsSetter)
++                    .build());
++
++    addParameter(
++            DefineParam(mCodedColorAspects, C2_PARAMKEY_VUI_COLOR_ASPECTS)
++                    .withDefault(new C2StreamColorAspectsInfo::output(
++                            0u, C2Color::RANGE_UNSPECIFIED, C2Color::PRIMARIES_UNSPECIFIED,
++                            C2Color::TRANSFER_UNSPECIFIED, C2Color::MATRIX_UNSPECIFIED))
++                    .withFields(
++                            {C2F(mCodedColorAspects, range)
++                                     .inRange(C2Color::RANGE_UNSPECIFIED, C2Color::RANGE_OTHER),
++                             C2F(mCodedColorAspects, primaries)
++                                     .inRange(C2Color::PRIMARIES_UNSPECIFIED,
++                                              C2Color::PRIMARIES_OTHER),
++                             C2F(mCodedColorAspects, transfer)
++                                     .inRange(C2Color::TRANSFER_UNSPECIFIED,
++                                              C2Color::TRANSFER_OTHER),
++                             C2F(mCodedColorAspects, matrix)
++                                     .inRange(C2Color::MATRIX_UNSPECIFIED, C2Color::MATRIX_OTHER)})
++                    .withSetter(CodedColorAspectsSetter, mColorAspects)
++                    .build());
++
+     addParameter(DefineParam(mRequestKeyFrame, C2_PARAMKEY_REQUEST_SYNC_FRAME)
+                          .withDefault(new C2StreamRequestSyncFrameTuning::output(0u, C2_FALSE))
+                          .withFields({C2F(mRequestKeyFrame, value).oneOf({C2_FALSE, C2_TRUE})})
+@@ -383,6 +488,13 @@ void EncodeInterface::Initialize(const C2String& name, const SupportedCapabiliti
+     mInitStatus = C2_OK;
+ }
+ 
++std::optional<C2PictureQuantizationStruct> EncodeInterface::getQuantizationBounds() const {
++    if (!mPictureQuantization || mPictureQuantization->flexCount() == 0) {
++        return std::nullopt;
++    }
++    return mPictureQuantization->m.values[0];
++}
++
+ uint32_t EncodeInterface::getKeyFramePeriod() const {
+     if (mKeyFramePeriodUs->value < 0 || mKeyFramePeriodUs->value == INT64_MAX) {
+         return 0;
+diff --git a/components/include/v4l2_codec2/components/EncodeInterface.h b/components/include/v4l2_codec2/components/EncodeInterface.h
+index e59f58c..84ef509 100644
+--- a/components/include/v4l2_codec2/components/EncodeInterface.h
++++ b/components/include/v4l2_codec2/components/EncodeInterface.h
+@@ -5,6 +5,7 @@
+ #ifndef ANDROID_V4L2_CODEC2_COMPONENTS_ENCODE_INTERFACE_H
+ #define ANDROID_V4L2_CODEC2_COMPONENTS_ENCODE_INTERFACE_H
+ 
++#include <cmath>
+ #include <optional>
+ #include <vector>
+ 
+@@ -51,6 +52,16 @@ public:
+     // Get the requested framerate.
+     float getFramerate() const { return mFrameRate->value; }
+ 
++    // Get the period for refreshing the whole picture with intra blocks in frames, 0 if disabled.
++    uint32_t getIntraRefreshPeriod() const {
++        return static_cast<uint32_t>(std::round(mIntraRefreshPeriod->period));
++    }
++    // Get the bounds of the quantization parameter, the same for all types of frames. The encoder's
++    // own are used if there is none.
++    std::optional<C2PictureQuantizationStruct> getQuantizationBounds() const;
++    // Get the colors of the frames.
++    const C2ColorAspectsStruct& getColorAspects() const { return *mColorAspects; }
++
+     // Request changing the framerate to the specified value.
+     void setFramerate(uint32_t framerate) { mFrameRate->value = framerate; }
+ 
+@@ -72,6 +83,14 @@ protected:
+     static C2R IntraRefreshPeriodSetter(bool mayBlock,
+                                         C2P<C2StreamIntraRefreshTuning::output>& period);
+ 
++    static C2R PictureQuantizationSetter(bool mayBlock,
++                                         C2P<C2StreamPictureQuantizationTuning::output>& bounds);
++
++    static C2R ColorAspectsSetter(bool mayBlock, C2P<C2StreamColorAspectsInfo::input>& aspects);
++    static C2R CodedColorAspectsSetter(bool mayBlock,
++                                       C2P<C2StreamColorAspectsInfo::output>& codedAspects,
++                                       const C2P<C2StreamColorAspectsInfo::input>& aspects);
++
+     // Recorded lowest configured level
+     // Is static for the need to use H264ProfileLevelSetter as a setter
+     static C2Config::level_t lowestConfigLevel;
+@@ -106,6 +125,14 @@ protected:
+     std::shared_ptr<C2StreamSyncFrameIntervalTuning::output> mKeyFramePeriodUs;
+     // Component uses this ID to fetch corresponding output block pool from platform.
+     std::shared_ptr<C2PortBlockPoolsTuning::output> mOutputBlockPoolIds;
++    // The period for refreshing the whole picture with intra blocks, in frames.
++    std::shared_ptr<C2StreamIntraRefreshTuning::output> mIntraRefreshPeriod;
++    // The bounds of the quantization parameter, null if the codec isn't given any.
++    std::shared_ptr<C2StreamPictureQuantizationTuning::output> mPictureQuantization;
++    // The colors of the input frames.
++    std::shared_ptr<C2StreamColorAspectsInfo::input> mColorAspects;
++    // The colors stated in the output stream, which are those of the input frames.
++    std::shared_ptr<C2StreamColorAspectsInfo::output> mCodedColorAspects;
+ 
+     // Dynamic parameters
+ 
+@@ -118,9 +145,6 @@ protected:
+     // The switch-type parameter that will be set to true while client requests keyframe. It
+     // will be reset once encoder gets the request.
+     std::shared_ptr<C2StreamRequestSyncFrameTuning::output> mRequestKeyFrame;
+-    // The intra-frame refresh period. This is unused for the component now.
+-    // TODO: adapt intra refresh period to encoder.
+-    std::shared_ptr<C2StreamIntraRefreshTuning::output> mIntraRefreshPeriod;
+ 
+     c2_status_t mInitStatus = C2_NO_INIT;
+ };
+diff --git a/components/include/v4l2_codec2/components/VideoEncoder.h b/components/include/v4l2_codec2/components/VideoEncoder.h
+index eeb63c2..c7bc6ef 100644
+--- a/components/include/v4l2_codec2/components/VideoEncoder.h
++++ b/components/include/v4l2_codec2/components/VideoEncoder.h
+@@ -9,6 +9,7 @@
+ #include <memory>
+ #include <vector>
+ 
++#include <C2Config.h>
+ #include <base/callback.h>
+ #include <ui/Size.h>
+ 
+@@ -80,6 +81,9 @@ public:
+ 
+     // Set the framerate to the specified value, will affect all non-processed frames.
+     virtual bool setFramerate(uint32_t framerate) = 0;
++    // Set the colors of the frames, which the stream will state. This has no effect once the first
++    // frame has been encoded.
++    virtual bool setColorAspects(const C2ColorAspectsStruct& colorAspects) = 0;
+     // Request the next frame encoded to be a key frame, will affect the next non-processed frame.
+     virtual void requestKeyframe() = 0;
+ 
+diff --git a/v4l2/V4L2EncodeComponent.cpp b/v4l2/V4L2EncodeComponent.cpp
+index e3b9b14..008964b 100644
+--- a/v4l2/V4L2EncodeComponent.cpp
++++ b/v4l2/V4L2EncodeComponent.cpp
+@@ -62,17 +62,12 @@ bool V4L2EncodeComponent::initializeEncoder() {
+ 
+     mLastFrameTime = std::nullopt;
+ 
+-    // Get the requested profile and level.
++    // Get the requested profile.
+     C2Config::profile_t outputProfile = mInterface->getOutputProfile();
+ 
+     // CSD only needs to be extracted when using an H.264 profile.
+     mExtractCSD = isH264Profile(outputProfile);
+ 
+-    std::optional<uint8_t> h264Level;
+-    if (isH264Profile(outputProfile)) {
+-        h264Level = c2LevelToV4L2Level(mInterface->getOutputLevel());
+-    }
+-
+     // Get the stride used by the C2 framework, as this might be different from the stride used by
+     // the V4L2 encoder.
+     std::optional<uint32_t> stride =
+@@ -94,11 +89,21 @@ bool V4L2EncodeComponent::initializeEncoder() {
+ 
+     mBitrate = mInterface->getBitrate();
+ 
++    const V4L2Encoder::Config config = {
++            .profile = outputProfile,
++            .level = mInterface->getOutputLevel(),
++            .visibleSize = mInterface->getInputVisibleSize(),
++            .stride = *stride,
++            .keyFramePeriod = mInterface->getKeyFramePeriod(),
++            .intraRefreshPeriod = mInterface->getIntraRefreshPeriod(),
++            .bitrateMode = mBitrateMode,
++            .bitrate = mBitrate,
++            .peakBitrate = mBitrate * VideoEncoder::kPeakBitrateMultiplier,
++            .quantizationBounds = mInterface->getQuantizationBounds(),
++            .colorAspects = mInterface->getColorAspects(),
++    };
+     mEncoder = V4L2Encoder::create(
+-            outputProfile, h264Level, mInterface->getInputVisibleSize(), *stride,
+-            mInterface->getKeyFramePeriod(), mBitrateMode, mBitrate,
+-            mBitrate * VideoEncoder::kPeakBitrateMultiplier,
+-            ::base::BindRepeating(&V4L2EncodeComponent::fetchOutputBlock, mWeakThis),
++            config, ::base::BindRepeating(&V4L2EncodeComponent::fetchOutputBlock, mWeakThis),
+             ::base::BindRepeating(&V4L2EncodeComponent::onInputBufferDone, mWeakThis),
+             ::base::BindRepeating(&V4L2EncodeComponent::onOutputBufferDone, mWeakThis),
+             ::base::BindRepeating(&V4L2EncodeComponent::onDrainDone, mWeakThis),
+diff --git a/v4l2/V4L2Encoder.cpp b/v4l2/V4L2Encoder.cpp
+index 5e521bf..eeff1f1 100644
+--- a/v4l2/V4L2Encoder.cpp
++++ b/v4l2/V4L2Encoder.cpp
+@@ -19,6 +19,7 @@
+ 
+ #include <v4l2_codec2/common/EncodeHelpers.h>
+ #include <v4l2_codec2/common/Fourcc.h>
++#include <v4l2_codec2/common/H264.h>
+ #include <v4l2_codec2/components/BitstreamBuffer.h>
+ #include <v4l2_codec2/v4l2/V4L2Device.h>
+ 
+@@ -47,23 +48,108 @@ size_t GetMaxOutputBufferSize(const ui::Size& size) {
+ #define V4L2_CID_MPEG_VIDEO_PREPEND_SPSPPS_TO_IDR (V4L2_CID_MPEG_BASE + 644)
+ #endif
+ 
++// Describe |aspects| in |format|. V4L2 has no name for some colors, of which the stream then states
++// nothing: its container does.
++void colorAspectsToV4L2(const C2ColorAspectsStruct& aspects,
++                        struct v4l2_pix_format_mplane* format) {
++    switch (aspects.primaries) {
++    case C2Color::PRIMARIES_BT709:
++        format->colorspace = V4L2_COLORSPACE_REC709;
++        break;
++    case C2Color::PRIMARIES_BT470_M:
++        format->colorspace = V4L2_COLORSPACE_470_SYSTEM_M;
++        break;
++    case C2Color::PRIMARIES_BT601_625:
++        format->colorspace = V4L2_COLORSPACE_470_SYSTEM_BG;
++        break;
++    case C2Color::PRIMARIES_BT601_525:
++        format->colorspace = V4L2_COLORSPACE_SMPTE170M;
++        break;
++    case C2Color::PRIMARIES_BT2020:
++        format->colorspace = V4L2_COLORSPACE_BT2020;
++        break;
++    case C2Color::PRIMARIES_RP431:
++        format->colorspace = V4L2_COLORSPACE_DCI_P3;
++        break;
++    default:
++        format->colorspace = V4L2_COLORSPACE_DEFAULT;
++        break;
++    }
++
++    switch (aspects.transfer) {
++    case C2Color::TRANSFER_LINEAR:
++        format->xfer_func = V4L2_XFER_FUNC_NONE;
++        break;
++    case C2Color::TRANSFER_SRGB:
++        format->xfer_func = V4L2_XFER_FUNC_SRGB;
++        break;
++    case C2Color::TRANSFER_170M:
++        format->xfer_func = V4L2_XFER_FUNC_709;
++        break;
++    case C2Color::TRANSFER_ST2084:
++        format->xfer_func = V4L2_XFER_FUNC_SMPTE2084;
++        break;
++    case C2Color::TRANSFER_240M:
++        format->xfer_func = V4L2_XFER_FUNC_SMPTE240M;
++        break;
++    case C2Color::TRANSFER_UNSPECIFIED:
++        format->xfer_func = V4L2_XFER_FUNC_DEFAULT;
++        break;
++    default:
++        // The colorspace's default would be wrong.
++        format->colorspace = V4L2_COLORSPACE_DEFAULT;
++        format->xfer_func = V4L2_XFER_FUNC_DEFAULT;
++        break;
++    }
++
++    switch (aspects.matrix) {
++    case C2Color::MATRIX_BT709:
++        format->ycbcr_enc = V4L2_YCBCR_ENC_709;
++        break;
++    case C2Color::MATRIX_BT601:
++        format->ycbcr_enc = V4L2_YCBCR_ENC_601;
++        break;
++    case C2Color::MATRIX_240M:
++        format->ycbcr_enc = V4L2_YCBCR_ENC_SMPTE240M;
++        break;
++    case C2Color::MATRIX_BT2020:
++        format->ycbcr_enc = V4L2_YCBCR_ENC_BT2020;
++        break;
++    case C2Color::MATRIX_BT2020_CONSTANT:
++        format->ycbcr_enc = V4L2_YCBCR_ENC_BT2020_CONST_LUM;
++        break;
++    default:
++        format->ycbcr_enc = V4L2_YCBCR_ENC_DEFAULT;
++        break;
++    }
++
++    switch (aspects.range) {
++    case C2Color::RANGE_FULL:
++        format->quantization = V4L2_QUANTIZATION_FULL_RANGE;
++        break;
++    case C2Color::RANGE_LIMITED:
++        format->quantization = V4L2_QUANTIZATION_LIM_RANGE;
++        break;
++    default:
++        format->quantization = V4L2_QUANTIZATION_DEFAULT;
++        break;
++    }
++}
++
+ }  // namespace
+ 
+ // static
+ std::unique_ptr<VideoEncoder> V4L2Encoder::create(
+-        C2Config::profile_t outputProfile, std::optional<uint8_t> level,
+-        const ui::Size& visibleSize, uint32_t stride, uint32_t keyFramePeriod,
+-        C2Config::bitrate_mode_t bitrateMode, uint32_t bitrate, std::optional<uint32_t> peakBitrate,
+-        FetchOutputBufferCB fetchOutputBufferCb, InputBufferDoneCB inputBufferDoneCb,
+-        OutputBufferDoneCB outputBufferDoneCb, DrainDoneCB drainDoneCb, ErrorCB errorCb,
++        const Config& config, FetchOutputBufferCB fetchOutputBufferCb,
++        InputBufferDoneCB inputBufferDoneCb, OutputBufferDoneCB outputBufferDoneCb,
++        DrainDoneCB drainDoneCb, ErrorCB errorCb,
+         scoped_refptr<::base::SequencedTaskRunner> taskRunner) {
+     ALOGV("%s()", __func__);
+ 
+     std::unique_ptr<V4L2Encoder> encoder = ::base::WrapUnique<V4L2Encoder>(new V4L2Encoder(
+             std::move(taskRunner), std::move(fetchOutputBufferCb), std::move(inputBufferDoneCb),
+             std::move(outputBufferDoneCb), std::move(drainDoneCb), std::move(errorCb)));
+-    if (!encoder->initialize(outputProfile, level, visibleSize, stride, keyFramePeriod, bitrateMode,
+-                             bitrate, peakBitrate)) {
++    if (!encoder->initialize(config)) {
+         return nullptr;
+     }
+     return encoder;
+@@ -196,6 +282,41 @@ bool V4L2Encoder::setFramerate(uint32_t framerate) {
+     return true;
+ }
+ 
++bool V4L2Encoder::setColorAspects(const C2ColorAspectsStruct& colorAspects) {
++    ALOGV("%s()", __func__);
++    ALOG_ASSERT(mTaskRunner->RunsTasksInCurrentSequence());
++
++    if (colorAspects.range == mColorAspects.range &&
++        colorAspects.primaries == mColorAspects.primaries &&
++        colorAspects.transfer == mColorAspects.transfer &&
++        colorAspects.matrix == mColorAspects.matrix) {
++        return true;
++    }
++    mColorAspects = colorAspects;
++
++    // The device states the colors at the start of the stream, so it's too late once it has been
++    // given a frame. They are part of the input format, which can only be set without buffers.
++    if (mInputQueue->isStreaming()) {
++        ALOGW("Not changing the colors within the stream");
++        return true;
++    }
++    const bool hasBuffers = !mInputBuffers.empty();
++    destroyInputBuffers();
++
++    auto [format, error] = mInputQueue->getFormat();
++    if (!format) {
++        ALOGE("Failed to get input format (errno: %i)", error);
++        return false;
++    }
++    colorAspectsToV4L2(colorAspects, &format->fmt.pix_mp);
++    if (mDevice->ioctl(VIDIOC_S_FMT, &*format) != 0) {
++        ALOGE("Failed to set the colors of the input format (errno: %i)", errno);
++        return false;
++    }
++
++    return !hasBuffers || createInputBuffers();
++}
++
+ void V4L2Encoder::requestKeyframe() {
+     ALOGV("%s()", __func__);
+     ALOG_ASSERT(mTaskRunner->RunsTasksInCurrentSequence());
+@@ -207,16 +328,13 @@ VideoPixelFormat V4L2Encoder::inputFormat() const {
+     return mInputLayout ? mInputLayout.value().mFormat : VideoPixelFormat::UNKNOWN;
+ }
+ 
+-bool V4L2Encoder::initialize(C2Config::profile_t outputProfile, std::optional<uint8_t> level,
+-                             const ui::Size& visibleSize, uint32_t stride, uint32_t keyFramePeriod,
+-                             C2Config::bitrate_mode_t bitrateMode, uint32_t bitrate,
+-                             std::optional<uint32_t> peakBitrate) {
++bool V4L2Encoder::initialize(const Config& config) {
+     ALOGV("%s()", __func__);
+     ALOG_ASSERT(mTaskRunner->RunsTasksInCurrentSequence());
+-    ALOG_ASSERT(keyFramePeriod > 0);
+ 
+-    mVisibleSize = visibleSize;
+-    mKeyFramePeriod = keyFramePeriod;
++    const C2Config::profile_t outputProfile = config.profile;
++    mVisibleSize = config.visibleSize;
++    mKeyFramePeriod = config.keyFramePeriod;
+     mKeyFrameCounter = 0;
+ 
+     // Open the V4L2 device for encoding to the requested output format.
+@@ -259,10 +377,12 @@ bool V4L2Encoder::initialize(C2Config::profile_t outputProfile, std::optional<ui
+     }
+ 
+     // Configure the requested bitrate mode and bitrate on the device.
+-    if (!configureBitrateMode(bitrateMode) || !setBitrate(bitrate)) return false;
++    if (!configureBitrateMode(config.bitrateMode) || !setBitrate(config.bitrate)) return false;
+ 
+     // If the bitrate mode is VBR we also need to configure the peak bitrate on the device.
+-    if ((bitrateMode == C2Config::BITRATE_VARIABLE) && !setPeakBitrate(*peakBitrate)) return false;
++    if ((config.bitrateMode == C2Config::BITRATE_VARIABLE) && !setPeakBitrate(config.peakBitrate)) {
++        return false;
++    }
+ 
+     // First try to configure the specified output format, as changing the output format can affect
+     // the configured input format.
+@@ -270,13 +390,16 @@ bool V4L2Encoder::initialize(C2Config::profile_t outputProfile, std::optional<ui
+ 
+     // Configure the input format. If the device doesn't support the specified format we'll use one
+     // of the device's preferred formats in combination with an input format convertor.
+-    if (!configureInputFormat(kInputPixelFormat, stride)) return false;
++    if (!configureInputFormat(kInputPixelFormat, config.stride) ||
++        !setColorAspects(config.colorAspects)) {
++        return false;
++    }
+ 
+     // Create input and output buffers.
+     if (!createInputBuffers() || !createOutputBuffers()) return false;
+ 
+     // Configure the device, setting all required controls.
+-    if (!configureDevice(outputProfile, level)) return false;
++    if (!configureDevice(config)) return false;
+ 
+     // We're ready to start encoding now.
+     setState(State::WAITING_FOR_INPUT_FRAME);
+@@ -321,7 +444,7 @@ void V4L2Encoder::handleEncodeRequest() {
+             return;
+         }
+     }
+-    mKeyFrameCounter = (mKeyFrameCounter + 1) % mKeyFramePeriod;
++    mKeyFrameCounter = mKeyFramePeriod > 0 ? (mKeyFrameCounter + 1) % mKeyFramePeriod : 1;
+ 
+     // Enqueue the input frame in the V4L2 device.
+     uint64_t index = encodeRequest.video_frame->index();
+@@ -588,8 +711,7 @@ bool V4L2Encoder::configureOutputFormat(C2Config::profile_t outputProfile) {
+     return true;
+ }
+ 
+-bool V4L2Encoder::configureDevice(C2Config::profile_t outputProfile,
+-                                  std::optional<const uint8_t> outputH264Level) {
++bool V4L2Encoder::configureDevice(const Config& config) {
+     ALOGV("%s()", __func__);
+     ALOG_ASSERT(mTaskRunner->RunsTasksInCurrentSequence());
+ 
+@@ -601,23 +723,31 @@ bool V4L2Encoder::configureDevice(C2Config::profile_t outputProfile,
+         // assume the operation was successful for now.
+     }
+ 
+-    // Additional optional controls:
++    // Additional optional controls. These are set one by one, as a device that lacks one of them
++    // refuses all that are set with it.
+     // - Enable macroblock-level bitrate control.
+-    // - Set GOP length to 0 to disable periodic key frames.
+-    mDevice->setExtCtrls(V4L2_CTRL_CLASS_MPEG, {V4L2ExtCtrl(V4L2_CID_MPEG_VIDEO_MB_RC_ENABLE, 1),
+-                                                V4L2ExtCtrl(V4L2_CID_MPEG_VIDEO_GOP_SIZE, 0)});
++    mDevice->setExtCtrls(V4L2_CTRL_CLASS_MPEG, {V4L2ExtCtrl(V4L2_CID_MPEG_VIDEO_MB_RC_ENABLE, 1)});
++    // - Set GOP length to 0 to disable periodic key frames, or to 1 if there are only key frames.
++    if (!mDevice->setExtCtrls(
++                V4L2_CTRL_CLASS_MPEG,
++                {V4L2ExtCtrl(V4L2_CID_MPEG_VIDEO_GOP_SIZE, config.keyFramePeriod == 1 ? 1 : 0)})) {
++        ALOGW("Failed setting the GOP length");
++    }
++    // - Refresh the picture with intra blocks, for decoders to recover without a key frame.
++    if (config.intraRefreshPeriod > 0 &&
++        !mDevice->setExtCtrls(V4L2_CTRL_CLASS_MPEG,
++                              {V4L2ExtCtrl(V4L2_CID_MPEG_VIDEO_INTRA_REFRESH_PERIOD,
++                                           config.intraRefreshPeriod)})) {
++        ALOGW("Failed enabling intra refresh");
++    }
+ 
+     // All controls below are H.264-specific, so we can return here if the profile is not H.264.
+-    if (outputProfile >= C2Config::PROFILE_AVC_BASELINE &&
+-        outputProfile <= C2Config::PROFILE_AVC_ENHANCED_MULTIVIEW_DEPTH_HIGH) {
+-        return configureH264(outputProfile, outputH264Level);
+-    }
++    if (isH264Profile(config.profile)) return configureH264(config);
+ 
+     return true;
+ }
+ 
+-bool V4L2Encoder::configureH264(C2Config::profile_t outputProfile,
+-                                std::optional<const uint8_t> outputH264Level) {
++bool V4L2Encoder::configureH264(const Config& config) {
+     // When encoding H.264 we want to prepend SPS and PPS to each IDR for resilience. Some
+     // devices support this through the V4L2_CID_MPEG_VIDEO_PREPEND_SPSPPS_TO_IDR control.
+     // Otherwise we have to cache the latest SPS and PPS and inject these manually.
+@@ -635,14 +765,14 @@ bool V4L2Encoder::configureH264(C2Config::profile_t outputProfile,
+     }
+ 
+     // Set the H.264 profile.
+-    const int32_t profile = V4L2Device::c2ProfileToV4L2H264Profile(outputProfile);
++    const int32_t profile = V4L2Device::c2ProfileToV4L2H264Profile(config.profile);
+     if (profile < 0) {
+         ALOGE("Trying to set invalid H.264 profile");
+         return false;
+     }
+     if (!mDevice->setExtCtrls(V4L2_CTRL_CLASS_MPEG,
+                               {V4L2ExtCtrl(V4L2_CID_MPEG_VIDEO_H264_PROFILE, profile)})) {
+-        ALOGE("Failed setting H.264 profile to %u", outputProfile);
++        ALOGE("Failed setting H.264 profile to %u", config.profile);
+         return false;
+     }
+ 
+@@ -650,13 +780,15 @@ bool V4L2Encoder::configureH264(C2Config::profile_t outputProfile,
+ 
+     // No B-frames, for lowest decoding latency.
+     h264Ctrls.emplace_back(V4L2_CID_MPEG_VIDEO_B_FRAMES, 0);
+-    // Quantization parameter maximum value (for variable bitrate control).
+-    h264Ctrls.emplace_back(V4L2_CID_MPEG_VIDEO_H264_MAX_QP, 51);
++    // Quantization parameter bounds (for bitrate control).
++    if (config.quantizationBounds) {
++        h264Ctrls.emplace_back(V4L2_CID_MPEG_VIDEO_H264_MIN_QP, config.quantizationBounds->min);
++    }
++    h264Ctrls.emplace_back(V4L2_CID_MPEG_VIDEO_H264_MAX_QP,
++                           config.quantizationBounds ? config.quantizationBounds->max : 51);
+ 
+-    // Set H.264 output level. Use Level 4.0 as fallback default.
+-    int32_t h264Level =
+-            static_cast<int32_t>(outputH264Level.value_or(V4L2_MPEG_VIDEO_H264_LEVEL_4_0));
+-    h264Ctrls.emplace_back(V4L2_CID_MPEG_VIDEO_H264_LEVEL, h264Level);
++    // Set H.264 output level.
++    h264Ctrls.emplace_back(V4L2_CID_MPEG_VIDEO_H264_LEVEL, c2LevelToV4L2Level(config.level));
+ 
+     // Ask not to put SPS and PPS into separate bitstream buffers.
+     h264Ctrls.emplace_back(V4L2_CID_MPEG_VIDEO_HEADER_MODE,
+diff --git a/v4l2/include/v4l2_codec2/v4l2/V4L2Encoder.h b/v4l2/include/v4l2_codec2/v4l2/V4L2Encoder.h
+index d1eb656..5cd02dd 100644
+--- a/v4l2/include/v4l2_codec2/v4l2/V4L2Encoder.h
++++ b/v4l2/include/v4l2_codec2/v4l2/V4L2Encoder.h
+@@ -27,12 +27,28 @@ class V4L2Queue;
+ 
+ class V4L2Encoder : public VideoEncoder {
+ public:
++    // What to encode, and how.
++    struct Config {
++        C2Config::profile_t profile = C2Config::PROFILE_UNUSED;
++        C2Config::level_t level = C2Config::LEVEL_UNUSED;
++        ui::Size visibleSize;
++        uint32_t stride = 0;
++        // How often to encode a key frame, in frames. 0 if only the first one should be.
++        uint32_t keyFramePeriod = 0;
++        // In how many frames to refresh the whole picture with intra blocks. 0 to disable this.
++        uint32_t intraRefreshPeriod = 0;
++        C2Config::bitrate_mode_t bitrateMode = C2Config::BITRATE_CONST;
++        uint32_t bitrate = 0;
++        // Only used if the bitrate mode is VBR.
++        uint32_t peakBitrate = 0;
++        std::optional<C2PictureQuantizationStruct> quantizationBounds;
++        C2ColorAspectsStruct colorAspects;
++    };
++
+     static std::unique_ptr<VideoEncoder> create(
+-            C2Config::profile_t profile, std::optional<uint8_t> level, const ui::Size& visibleSize,
+-            uint32_t stride, uint32_t keyFramePeriod, C2Config::bitrate_mode_t bitrateMode,
+-            uint32_t bitrate, std::optional<uint32_t> peakBitrate,
+-            FetchOutputBufferCB fetchOutputBufferCb, InputBufferDoneCB inputBufferDoneCb,
+-            OutputBufferDoneCB outputBufferDoneCb, DrainDoneCB drainDoneCb, ErrorCB errorCb,
++            const Config& config, FetchOutputBufferCB fetchOutputBufferCb,
++            InputBufferDoneCB inputBufferDoneCb, OutputBufferDoneCB outputBufferDoneCb,
++            DrainDoneCB drainDoneCb, ErrorCB errorCb,
+             scoped_refptr<::base::SequencedTaskRunner> taskRunner);
+     ~V4L2Encoder() override;
+ 
+@@ -43,6 +59,7 @@ public:
+     bool setBitrate(uint32_t bitrate) override;
+     bool setPeakBitrate(uint32_t peakBitrate) override;
+     bool setFramerate(uint32_t framerate) override;
++    bool setColorAspects(const C2ColorAspectsStruct& colorAspects) override;
+     void requestKeyframe() override;
+ 
+     VideoPixelFormat inputFormat() const override;
+@@ -77,10 +94,7 @@ private:
+                 OutputBufferDoneCB mOutputBufferDoneCb, DrainDoneCB drainDoneCb, ErrorCB errorCb);
+ 
+     // Initialize the V4L2 encoder for specified parameters.
+-    bool initialize(C2Config::profile_t outputProfile, std::optional<uint8_t> level,
+-                    const ui::Size& visibleSize, uint32_t stride, uint32_t keyFramePeriod,
+-                    C2Config::bitrate_mode_t bitrateMode, uint32_t bitrate,
+-                    std::optional<uint32_t> peakBitrate);
++    bool initialize(const Config& config);
+ 
+     // Handle the next encode request on the queue.
+     void handleEncodeRequest();
+@@ -96,11 +110,9 @@ private:
+     // Configure output format on the V4L2 device.
+     bool configureOutputFormat(C2Config::profile_t outputProfile);
+     // Configure required and optional controls on the V4L2 device.
+-    bool configureDevice(C2Config::profile_t outputProfile,
+-                         std::optional<const uint8_t> outputH264Level);
++    bool configureDevice(const Config& config);
+     // Configure required and optional H.264 controls on the V4L2 device.
+-    bool configureH264(C2Config::profile_t outputProfile,
+-                       std::optional<const uint8_t> outputH264Level);
++    bool configureH264(const Config& config);
+     // Configure the specified bitrate mode on the V4L2 device.
+     bool configureBitrateMode(C2Config::bitrate_mode_t bitrateMode);
+ 
+@@ -155,7 +167,10 @@ private:
+     // Required output buffer byte size.
+     uint32_t mOutputBufferSize = 0;
+ 
+-    // How often we want to request the V4L2 device to create a key frame.
++    // The colors of the frames.
++    C2ColorAspectsStruct mColorAspects;
++
++    // How often we want to request the V4L2 device to create a key frame, 0 for only the first.
+     uint32_t mKeyFramePeriod = 0;
+     // Key frame counter, a key frame will be requested each time it reaches zero.
+     uint32_t mKeyFrameCounter = 0;

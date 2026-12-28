@@ -1,0 +1,24 @@
+v4l2_codec2: Give the encoder's input buffers the size the driver asks for
+
+The driver asks for a whole number of pages, but the buffers were given as
+large as their pictures alone, so that videobuf2 refused them where that isn't
+one: Venus encoded 1920x1080, but not 640x480.
+
+---
+diff --git a/v4l2/V4L2Encoder.cpp b/v4l2/V4L2Encoder.cpp
+index 730827c..5e521bf 100644
+--- a/v4l2/V4L2Encoder.cpp
++++ b/v4l2/V4L2Encoder.cpp
+@@ -795,8 +795,10 @@ bool V4L2Encoder::enqueueInputBuffer(std::unique_ptr<InputFrame> frame) {
+         // right interface, including any necessary validation and potential alignment.
+         buffer->setPlaneDataOffset(0, planes[0].mOffset);
+         bytesUsed += planes[0].mOffset;
+-        // Workaround: filling length should not be needed. This is a bug of videobuf2 library.
+-        buffer->setPlaneSize(0, bytesUsed);
++        // Workaround: filling length should not be needed. This is a bug of videobuf2 library, which
++        // refuses buffers that are smaller than the size that the device asked for.
++        buffer->setPlaneSize(
++                0, std::max<size_t>(bytesUsed, mInputLayout->mPlanes[0].mSize + planes[0].mOffset));
+         buffer->setPlaneBytesUsed(0, bytesUsed);
+         // We only have one memory plane so we shall submit only one FD. The others are duplicates
+         // of the first one anyway.

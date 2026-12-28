@@ -11,6 +11,12 @@ black until it is opened again (open). 10-bit HEVC and VP9 are decoded to P010
 and keep their HDR10 metadata, for the composer's and the GPU's tone mapping
 (to be tested; needs the patches to v4l2_codec2, minigbm and Mesa, and the
 kernel's HEVC controls).
+The encoders are H.264, VP8 and HEVC, the last with 10 bits per sample for HDR10
+and HLG, too, which stock doesn't have. The streams say which colours they
+have, and an app's bounds for the quantization and intra refresh reach the
+driver (to be tested; needs the patches and the kernel's encoder controls).
+MPEG-2 is decoded too, and apps can ask the other decoders for a low latency
+(to be tested).
 
 See also: the kernel tree's bringup-notes/video-codecs.md, for the other tree's side, where it has one.
 
@@ -184,3 +190,35 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-27 `f51a6e9` **patches: minigbm: Let the display scan out P010**
   The GPU's import doesn't depend on it, the display's does.
+
+- 2026-12-28 `38bfdbf` **media: Give the encoder the colours that the stream claims**
+  A screen recording said that it had sRGB's full range, and had video's limited
+  one. The test checks the matrices, ranges and depths, and passes on a PC with
+  Mesa's software renderer. To be tested on the tablet, as the six below.
+
+- 2026-12-28 `cb0fcf2` **media: Don't leave ten bits per sample to the CPU**
+  It would read them as something else.
+
+- 2026-12-28 `96c8756` **patches: Let the video encoder take P010**
+  A patch to minigbm, on top of the one for the display.
+
+- 2026-12-28 `7f9ad92` **patches: Give the video encoder buffers of the size that it asks for**
+  For 640x480 or 352x288, for instance.
+
+- 2026-12-28 `fdeb561` **patches: Pass an app's settings on to the video encoder**
+  The settings were tried in a host build of v4l2_codec2's interface.
+
+- 2026-12-28 `ec7a0f4` **media: Add the HEVC encoder**
+  Camera recordings stay H.264 until recording with the Camera app works.
+
+- 2026-12-28 `c3c5f00` **media: Encode HEVC with ten bits per sample**
+  V4L2 has no number for HLG, so v4l2_codec2 writes it into the stream's
+  header. Tried on a PC with streams of x265's: FFmpeg reads HLG from them, and
+  the pictures are the same as before.
+
+- 2026-12-28 `004b69b` **media: Add the MPEG-2 decoder**
+  To be tested on the tablet, as the one below, with interlaced video as well.
+
+- 2026-12-28 `ee83e8d` **media: Decode with a low latency for apps that ask for it**
+  Which videos reorder frames was tried on a PC, with streams of x264's and
+  x265's and with random changes to them.
