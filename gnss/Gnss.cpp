@@ -64,6 +64,7 @@ ScopedAStatus Gnss::setCallback(const std::shared_ptr<IGnssCallback>& callback) 
     callback->gnssSetCapabilitiesCb(
             IGnssCallback::CAPABILITY_SCHEDULING | IGnssCallback::CAPABILITY_SINGLE_SHOT |
             IGnssCallback::CAPABILITY_GEOFENCING | IGnssCallback::CAPABILITY_MEASUREMENTS |
+            IGnssCallback::CAPABILITY_LOW_POWER_MODE |
             IGnssCallback::CAPABILITY_SATELLITE_BLOCKLIST);
     callback->gnssSetSystemInfoCb({.yearOfHw = 2019, .name = "Qualcomm SM8150 modem"});
     ReportSignals();
@@ -93,8 +94,9 @@ ScopedAStatus Gnss::setPositionMode(const PositionModeOptions& options) {
     if (options.minIntervalMs < 0 || options.preferredAccuracyMeters < 0) return InvalidArgument();
     engine_.SetPositionConfig(
             {.single = options.recurrence == GnssPositionRecurrence::RECURRENCE_SINGLE,
-             .interval_ms = static_cast<uint32_t>(std::max(options.minIntervalMs, kMinIntervalMs)),
-             .accuracy_m = static_cast<uint32_t>(options.preferredAccuracyMeters)});
+             .interval_ms = ToIntervalMs(options.minIntervalMs),
+             .accuracy_m = static_cast<uint32_t>(options.preferredAccuracyMeters),
+             .power = options.lowPowerMode ? PowerMode::kLow : PowerMode::kNormal});
     return ScopedAStatus::ok();
 }
 

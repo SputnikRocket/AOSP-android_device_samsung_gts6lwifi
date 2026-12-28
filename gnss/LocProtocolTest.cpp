@@ -378,8 +378,17 @@ TEST(LocProtocolTest, EncodesSessions) {
     ASSERT_TRUE(QmiFields(periodic).Get(0x1a, &power_mode, &time_between_measurements));
     EXPECT_EQ(power_mode, 2u);
     EXPECT_EQ(time_between_measurements, 0u);
-    const Bytes full_tracking = fields_of({.full_tracking = true});
+    const Bytes full_tracking = fields_of({.power = PowerMode::kFullTracking});
     EXPECT_EQ(QmiFields(full_tracking).Get<uint32_t>(0x1a), 1u);
+    const Bytes low_power = fields_of({.interval_ms = 5000, .power = PowerMode::kLow});
+    ASSERT_TRUE(QmiFields(low_power).Get(0x1a, &power_mode, &time_between_measurements));
+    EXPECT_EQ(power_mode, 4u);
+    EXPECT_EQ(time_between_measurements, 5000u);
+    // Not for long intervals, as in stock
+    const Bytes rare = fields_of({.interval_ms = 600000, .power = PowerMode::kLow});
+    ASSERT_TRUE(QmiFields(rare).Get(0x1a, &power_mode, &time_between_measurements));
+    EXPECT_EQ(power_mode, 2u);
+    EXPECT_EQ(time_between_measurements, 0u);
     const Bytes single = fields_of({.single = true});
     EXPECT_EQ(QmiFields(single).Get<uint32_t>(0x10), 2u);
     EXPECT_EQ(QmiFields(single).Get<uint32_t>(0x11), 3u);

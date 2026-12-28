@@ -126,12 +126,17 @@ enum class LocLock : uint32_t {
     kAll = 4,
 };
 
+enum class PowerMode : uint32_t {
+    kFullTracking = 1,  // the receiver stays on between measurements
+    kNormal = 2,
+    kLow = 4,  // for the background
+};
+
 struct SessionConfig {
     bool single = false;
     uint32_t interval_ms = 1000;
     uint32_t accuracy_m = 0;
-    // Keeps the receiver on between measurements
-    bool full_tracking = false;
+    PowerMode power = PowerMode::kNormal;
 
     bool operator==(const SessionConfig&) const = default;
 };

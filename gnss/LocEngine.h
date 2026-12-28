@@ -29,11 +29,17 @@
 
 namespace gts6lwifi::gnss {
 
-// The engine reports no more often than this
-constexpr int32_t kMinIntervalMs = 1000;
+// Unless a client asks for more, or for less
+constexpr int32_t kDefaultIntervalMs = 1000;
+
+// The shortest interval that stock asks the engine for
+constexpr int32_t kMinIntervalMs = 100;
+
+// From one of Android's, where 0 is for no particular one
+uint32_t ToIntervalMs(int32_t interval_ms);
 
 struct MeasurementConfig {
-    uint32_t interval_ms = kMinIntervalMs;
+    uint32_t interval_ms = kDefaultIntervalMs;
     bool full_tracking = false;
 };
 
@@ -137,6 +143,7 @@ class LocEngine {
     std::optional<SessionConfig> WantedSession() const;
     uint64_t WantedEvents() const;
     void Update();
+    void StartSession(const SessionConfig& config);
     void EnableSecondBand();
     void RequestEnergy();
     void StartOrbitTransfer(std::vector<uint8_t> file);
@@ -158,6 +165,8 @@ class LocEngine {
     std::optional<SessionConfig> session_;
     std::optional<uint64_t> events_;
     std::optional<LocLock> lock_;
+    // It refused a session with a mode or an interval of its own
+    bool plain_sessions_only_ = false;
 
     std::vector<SatelliteSignal> signals_used_;
     MeasurementAssembler assembler_;

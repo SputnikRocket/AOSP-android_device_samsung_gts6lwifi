@@ -42,7 +42,18 @@ bool IsBadFile(LocStatus status) {
     return status == LocStatus::kInvalidParameter || status == LocStatus::kXtraVersionCheckFailed;
 }
 
+// One that every version of the engine takes
+SessionConfig ToPlain(SessionConfig config) {
+    config.power = PowerMode::kNormal;
+    config.interval_ms = std::max<uint32_t>(config.interval_ms, kDefaultIntervalMs);
+    return config;
+}
+
 }  // namespace
+
+uint32_t ToIntervalMs(int32_t interval_ms) {
+    return interval_ms == 0 ? kDefaultIntervalMs : std::max(interval_ms, kMinIntervalMs);
+}
 
 LocEngine::LocEngine(Listener* listener)
     : listener_(listener),
@@ -223,6 +234,7 @@ void LocEngine::OnDisconnected() {
     session_.reset();
     events_.reset();
     lock_.reset();
+    plain_sessions_only_ = false;
     assembler_ = {};
     batching_.OnDisconnected();
     geofences_.OnDisconnected();
@@ -245,7 +257,7 @@ void LocEngine::OnIndication(uint16_t message, const QmiFields& fields) {
             break;
         case kLocMeasurementReport:
             if (auto report = assembler_.Add(fields)) {
-                report->full_tracking = session_ && session_->full_tracking;
+                report->full_tracking = session_ && session_->power == PowerMode::kFullTracking;
                 listener_->OnMeasurements(*report);
             }
             break;
@@ -277,14 +289,16 @@ void LocEngine::OnIndication(uint16_t message, const QmiFields& fields) {
 std::optional<SessionConfig> LocEngine::WantedSession() const {
     if (!enabled_) return std::nullopt;
     if (!measurement_config_) {
-        return positions_wanted_ ? std::optional(position_config_) : std::nullopt;
+        if (!positions_wanted_) return std::nullopt;
+        return plain_sessions_only_ ? ToPlain(position_config_) : position_config_;
     }
     SessionConfig config = {.interval_ms = measurement_config_->interval_ms,
-                            .full_tracking = measurement_config_->full_tracking};
+                            .power = measurement_config_->full_tracking ? PowerMode::kFullTracking
+                                                                        : PowerMode::kNormal};
     if (positions_wanted_) {
         config.interval_ms = std::min(config.interval_ms, position_config_.interval_ms);
     }
-    return config;
+    return plain_sessions_only_ ? ToPlain(config) : config;
 }
 
 uint64_t LocEngine::WantedEvents() const {
@@ -330,16 +344,27 @@ void LocEngine::Update() {
             assembler_ = {};
         }
         // Starting the session that's running changes its configuration
-        client_.Request(kLocSetOperationMode, EncodeSetStandaloneMode());
-        client_.Request(kLocStart, EncodeStart(*session),
-                        [this](LocStatus status, const QmiFields&) {
-                            // The next change is another chance
-                            if (status != LocStatus::kSuccess) session_.reset();
-                        });
-        session_ = session;
+        StartSession(*session);
     }
 
     batching_.Update();
+}
+
+void LocEngine::StartSession(const SessionConfig& config) {
+    client_.Request(kLocSetOperationMode, EncodeSetStandaloneMode());
+    client_.Request(kLocStart, EncodeStart(config), [=, this](LocStatus status, const QmiFields&) {
+        // Unless another has been asked for since
+        if (status == LocStatus::kSuccess || session_ != config) return;
+        // The next change is another chance
+        session_.reset();
+        if (status != LocStatus::kRejected) return;
+        // If that's not even for a plain one, it's not about the mode
+        plain_sessions_only_ = config != ToPlain(config);
+        if (!plain_sessions_only_) return;
+        LOG(WARNING) << "Trying a session without a power mode or a short interval";
+        Update();
+    });
+    session_ = config;
 }
 
 // The modem keeps this setting, so it's only written if it has to be

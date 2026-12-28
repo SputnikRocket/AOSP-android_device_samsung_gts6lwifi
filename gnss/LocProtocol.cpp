@@ -47,11 +47,8 @@ enum Accuracy : uint32_t {
     kAccuracyHigh = 3,
 };
 
-enum PowerMode : uint32_t {
-    kPowerModeFullTracking = 1,
-    kPowerModeNormal = 2,
-    // From 3 on, for the background, with a time between measurements
-};
+// Stock doesn't use the low power mode for longer intervals
+constexpr uint32_t kMaxLowPowerIntervalMs = 8 * 60 * 1000;
 
 constexpr uint32_t kIntermediateReportsOff = 2;
 constexpr uint32_t kAltitudeAssumedOff = 2;
@@ -724,7 +721,12 @@ std::vector<uint8_t> EncodeRegisterEvents(uint64_t events) {
 }
 
 std::vector<uint8_t> EncodeStart(const SessionConfig& config) {
-    constexpr uint32_t kNoTimeBetweenMeasurements = 0;
+    PowerMode power = config.power;
+    if (power == PowerMode::kLow && config.interval_ms > kMaxLowPowerIntervalMs) {
+        power = PowerMode::kNormal;
+    }
+    // Only the low power mode has one
+    const uint32_t between_measurements_ms = power == PowerMode::kLow ? config.interval_ms : 0;
     uint32_t accuracy = kAccuracyLow;
     if (config.accuracy_m <= 100) {
         accuracy = kAccuracyHigh;
@@ -738,8 +740,7 @@ std::vector<uint8_t> EncodeStart(const SessionConfig& config) {
             .Put(0x12, kIntermediateReportsOff)
             .Put(0x13, config.interval_ms)
             .Put(0x15, kAltitudeAssumedOff)
-            .Put(0x1a, config.full_tracking ? kPowerModeFullTracking : kPowerModeNormal,
-                 kNoTimeBetweenMeasurements)
+            .Put(0x1a, power, between_measurements_ms)
             .data();
 }
 
