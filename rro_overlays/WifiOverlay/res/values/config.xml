@@ -27,6 +27,17 @@
          scan, in nl80211's terms), also while the tablet sleeps -->
     <bool translatable="false" name="config_wifi_background_scan_support">true</bool>
 
+    <!-- When Wi-Fi is turned on, the channels of the networks used last are
+         scanned before all the others -->
+    <bool translatable="false" name="config_wifiEnablePartialInitialScan">true</bool>
+
+    <!-- Faster roaming between a network's access points (802.11r), and what
+         wpa_supplicant can do for WPA3 (SAE's hash to element) and for
+         networks set up with Easy Connect (the DPP key exchange) -->
+    <bool translatable="false" name="config_wifi_fast_bss_transition_enabled">true</bool>
+    <bool translatable="false" name="config_wifiSaeH2eSupported">true</bool>
+    <bool translatable="false" name="config_wifiDppAkmSupported">true</bool>
+
     <!-- ath10k's access point does 802.11ac (VHT) on 5 GHz -->
     <bool translatable="false" name="config_wifi_softap_ieee80211ac_supported">true</bool>
 
