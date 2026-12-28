@@ -87,6 +87,7 @@
 
 #include "interface.h"
 #include "link_layer_stats.h"
+#include "nan.h"
 #include "nl80211.h"
 #include "packet_filter.h"
 #include "rssi_monitor.h"
@@ -133,6 +134,7 @@ struct PhyCaps {
     bool sched_scan = false;
     bool scan_random_mac = false;
     bool rtt = false;
+    bool nan = false;
 };
 
 // One part of a (split) wiphy dump: the attributes come spread over several
@@ -185,6 +187,16 @@ int wiphyHandler(nl_msg* msg, void* arg) {
 
     // The one kind of peer measurement there is
     if (tb[NL80211_ATTR_PEER_MEASUREMENTS]) caps->rtt = true;
+
+    if (tb[NL80211_ATTR_VENDOR_DATA]) {
+        nla_for_each_nested(pos, tb[NL80211_ATTR_VENDOR_DATA], rem) {
+            nl80211_vendor_cmd_info info;
+
+            if (nla_len(pos) != sizeof(info)) continue;
+            memcpy(&info, nla_data(pos), sizeof(info));
+            if (isNanVendorCommand(info)) caps->nan = true;
+        }
+    }
 
     return NL_SKIP;
 }
@@ -614,6 +626,7 @@ wifi_error halWaitForDriverReady() {
 
 void halCleanup(wifi_handle handle, wifi_cleaned_up_handler handler) {
     stopRtt();
+    stopNan();
 
     if (handle) {
         const uint64_t stop = 1;
@@ -723,6 +736,7 @@ wifi_error halGetSupportedFeatureSet(wifi_interface_handle iface, feature_set* s
     if (caps.sched_scan) *set |= WIFI_FEATURE_PNO;
     if (caps.scan_random_mac) *set |= WIFI_FEATURE_SCAN_RAND;
     if (caps.rtt) *set |= WIFI_FEATURE_D2AP_RTT;
+    if (caps.nan) *set |= WIFI_FEATURE_NAN;
 
     return WIFI_SUCCESS;
 }
@@ -899,6 +913,16 @@ wifi_error init_wifi_vendor_hal_func_table(wifi_hal_fn* fn) {
     fn->wifi_get_rtt_capabilities = halGetRttCapabilities;
     fn->wifi_rtt_range_request = halRttRangeRequest;
     fn->wifi_rtt_range_cancel = halRttRangeCancel;
+    fn->wifi_nan_register_handler = halNanRegisterHandler;
+    fn->wifi_nan_get_capabilities = halNanGetCapabilities;
+    fn->wifi_nan_enable_request = halNanEnable;
+    fn->wifi_nan_disable_request = halNanDisable;
+    fn->wifi_nan_config_request = halNanConfig;
+    fn->wifi_nan_publish_request = halNanPublish;
+    fn->wifi_nan_publish_cancel_request = halNanPublishCancel;
+    fn->wifi_nan_subscribe_request = halNanSubscribe;
+    fn->wifi_nan_subscribe_cancel_request = halNanSubscribeCancel;
+    fn->wifi_nan_transmit_followup_request = halNanTransmitFollowup;
     fn->wifi_get_packet_filter_capabilities = halGetPacketFilterCapabilities;
     fn->wifi_set_packet_filter = halSetPacketFilter;
     fn->wifi_read_packet_filter = halReadPacketFilter;

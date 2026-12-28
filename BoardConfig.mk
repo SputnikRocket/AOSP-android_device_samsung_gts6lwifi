@@ -214,6 +214,8 @@ BOARD_HOSTAPD_DRIVER := NL80211
 WIFI_HIDL_UNIFIED_SUPPLICANT_SERVICE_RC_ENTRY := true
 # An access point (wlan1) or Wi-Fi Direct beside the station, as stock has
 WIFI_HIDL_FEATURE_DUAL_INTERFACE := true
+# Wi-Fi Aware beside the station, in place of Wi-Fi Direct
+WIFI_HIDL_FEATURE_AWARE := true
 
 # Bluetooth: the WCN3998 over UART (hci_qca), through the kernel's HCI user
 # channel (android.hardware.bluetooth-service.default)

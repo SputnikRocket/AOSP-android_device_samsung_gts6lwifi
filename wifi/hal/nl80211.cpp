@@ -19,6 +19,7 @@
 #include <errno.h>
 #include <linux/nl80211.h>
 
+#include <atomic>
 #include <memory>
 
 #include <netlink/genl/ctrl.h>
@@ -44,6 +45,20 @@ int errorHandler(sockaddr_nl* /*nla*/, nlmsgerr* err, void* arg) {
     return NL_STOP;
 }
 
+// Asked for once, and on a socket of its own: on a request's, events could come
+// before the answer, and get lost
+int familyId() {
+    static std::atomic<int> id = -1;
+
+    if (id < 0) {
+        std::unique_ptr<nl_sock, decltype(&nl_socket_free)> sock(nl_socket_alloc(), nl_socket_free);
+
+        if (sock && !genl_connect(sock.get()))
+            id = genl_ctrl_resolve(sock.get(), NL80211_GENL_NAME);
+    }
+    return id;
+}
+
 }  // namespace
 
 int nl80211Request(uint8_t cmd, int flags, const std::function<int(nl_msg*)>& fill,
@@ -65,7 +80,7 @@ int nl80211Request(nl_sock* sock, uint8_t cmd, int flags, const std::function<in
 
     if (!msg || !cb) return -ENOMEM;
 
-    int family = genl_ctrl_resolve(sock, NL80211_GENL_NAME);
+    const int family = familyId();
     if (family < 0) return -ENOENT;
 
     if (!genlmsg_put(msg.get(), NL_AUTO_PORT, NL_AUTO_SEQ, family, 0, flags, cmd, 0))
