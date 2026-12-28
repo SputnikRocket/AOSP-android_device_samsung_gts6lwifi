@@ -70,7 +70,7 @@ class StreamOutDisplayPort final : public StreamOut,
             const std::optional<::aidl::android::media::audio::common::AudioOffloadInfo>&
                     offloadInfo,
             bool direct, std::shared_ptr<DisplayPortOwner> owner,
-            std::shared_ptr<EchoReference> echo);
+            std::shared_ptr<SharedPcm> sharedPcm, std::shared_ptr<EchoReference> echo);
     ~StreamOutDisplayPort();
 
     // DriverInterface, on the stream's worker thread
@@ -108,6 +108,7 @@ class StreamOutDisplayPort final : public StreamOut,
     const bool mDirect;
     const Pcm& mPcmDevice;
     const std::shared_ptr<DisplayPortOwner> mOwner;
+    const std::shared_ptr<SharedPcm> mSharedPcm;  // the direct output's
     const int mSampleRate;
     const size_t mChannels;
     const bool m16Bit;    // to the sound card: otherwise 24 bits in 32
