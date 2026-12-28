@@ -29,6 +29,8 @@ import com.android.settingslib.widget.SettingsBasePreferenceFragment;
 public class BluetoothSettingsActivity extends PageActivity {
     /** Read by the stack (patches/packages/modules/Bluetooth) as headphones connect */
     static final String SBC_DUAL_CHANNEL_PROPERTY = "persist.bluetooth.a2dp_sbc.dual_channel";
+    /** Read by the stack, too */
+    static final String DUAL_AUDIO_PROPERTY = "persist.bluetooth.a2dp_dual_audio";
     /** Read by init (init.gts6lwifi.rc), which turns the profiles on at boot */
     static final String SPEAKER_PROPERTY = "persist.sys.gts6lwifi.bluetooth_speaker";
 
@@ -40,6 +42,7 @@ public class BluetoothSettingsActivity extends PageActivity {
     public static class BluetoothFragment extends SettingsBasePreferenceFragment
             implements Preference.OnPreferenceChangeListener {
         private SwitchPreferenceCompat mSbcDualChannel;
+        private SwitchPreferenceCompat mDualAudio;
         private SwitchPreferenceCompat mSpeaker;
 
         @Override
@@ -47,6 +50,8 @@ public class BluetoothSettingsActivity extends PageActivity {
             setPreferencesFromResource(R.xml.bluetooth_settings, rootKey);
             mSbcDualChannel = findPreference("sbc_dual_channel");
             mSbcDualChannel.setOnPreferenceChangeListener(this);
+            mDualAudio = findPreference("dual_audio");
+            mDualAudio.setOnPreferenceChangeListener(this);
             mSpeaker = findPreference("bluetooth_speaker");
             mSpeaker.setOnPreferenceChangeListener(this);
         }
@@ -56,13 +61,20 @@ public class BluetoothSettingsActivity extends PageActivity {
             super.onResume();
             mSbcDualChannel.setChecked(
                     SystemProperties.getBoolean(SBC_DUAL_CHANNEL_PROPERTY, false));
+            mDualAudio.setChecked(SystemProperties.getBoolean(DUAL_AUDIO_PROPERTY, false));
             mSpeaker.setChecked(SystemProperties.getBoolean(SPEAKER_PROPERTY, false));
         }
 
         @Override
         public boolean onPreferenceChange(Preference preference, Object value) {
-            String property =
-                    preference == mSpeaker ? SPEAKER_PROPERTY : SBC_DUAL_CHANNEL_PROPERTY;
+            String property;
+            if (preference == mSpeaker) {
+                property = SPEAKER_PROPERTY;
+            } else if (preference == mDualAudio) {
+                property = DUAL_AUDIO_PROPERTY;
+            } else {
+                property = SBC_DUAL_CHANNEL_PROPERTY;
+            }
             SystemProperties.set(property, (Boolean) value ? "1" : "0");
             return true;
         }

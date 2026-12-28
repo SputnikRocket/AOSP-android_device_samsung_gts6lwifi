@@ -24,6 +24,12 @@
         android:persistent="false" />
 
     <SwitchPreferenceCompat
+        android:key="dual_audio"
+        android:title="@string/dual_audio_title"
+        android:summary="@string/dual_audio_summary"
+        android:persistent="false" />
+
+    <SwitchPreferenceCompat
         android:key="bluetooth_speaker"
         android:title="@string/bluetooth_speaker_title"
         android:summary="@string/bluetooth_speaker_summary"
