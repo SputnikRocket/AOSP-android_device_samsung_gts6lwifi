@@ -92,6 +92,9 @@ constexpr float kNoise = 0.007f;
 constexpr float kFastSharpness = 0.4f;
 constexpr float kHighQualitySharpness = 0.6f;
 
+// Often enough for faces to be followed, on a part of one of the CPU's cores
+constexpr int64_t kFaceIntervalNs = 150'000'000;
+
 BufferUsage combine(std::initializer_list<BufferUsage> usages) {
     int64_t combined = 0;
     for (const BufferUsage usage : usages) combined |= static_cast<int64_t>(usage);
@@ -152,6 +155,19 @@ std::vector<uint8_t> makeExif(const CameraMetadata& metadata, Size size,
 uint8_t stabilizationMode(const CameraMetadata& settings) {
     const camera_metadata_ro_entry entry = settings.find(ANDROID_CONTROL_VIDEO_STABILIZATION_MODE);
     return entry.count > 0 ? entry.data.u8[0] : ANDROID_CONTROL_VIDEO_STABILIZATION_MODE_OFF;
+}
+
+bool wantsFaceRectangles(const CameraMetadata& settings) {
+    const camera_metadata_ro_entry entry = settings.find(ANDROID_STATISTICS_FACE_DETECT_MODE);
+    return entry.count > 0 && entry.data.u8[0] != ANDROID_STATISTICS_FACE_DETECT_MODE_OFF;
+}
+
+// Whether exposure and focus are to follow faces
+bool hasFacePriority(const CameraMetadata& settings) {
+    const camera_metadata_ro_entry mode = settings.find(ANDROID_CONTROL_MODE);
+    const camera_metadata_ro_entry scene = settings.find(ANDROID_CONTROL_SCENE_MODE);
+    return mode.count > 0 && mode.data.u8[0] == ANDROID_CONTROL_MODE_USE_SCENE_MODE &&
+           scene.count > 0 && scene.data.u8[0] == ANDROID_CONTROL_SCENE_MODE_FACE_PRIORITY;
 }
 
 int jpegQuality(const CameraMetadata& metadata, uint32_t tag) {
@@ -412,6 +428,10 @@ bool CameraSession::configureCamera(Size frameSize, bool raw) {
     const auto limits = available.find(&libcamera::controls::FrameDurationLimits);
     const int64_t shortestUs = limits != available.end() ? limits->second.min().get<int64_t>() : 0;
     mReadout = mInfo.readoutOf(frameSize);
+    // All of the frame, however wide it is
+    mFacePictureSize = {FaceDetector::kMaxPictureLength,
+                        (FaceDetector::kMaxPictureLength * frameSize.height / frameSize.width) &
+                                ~1};
     mLineNs = static_cast<float>(shortestUs) * 1000 / static_cast<float>(mReadout.frameLength);
     const float pixelsPerMillimeter = 1000 / mInfo.pixelMicrometers() *
                                       static_cast<float>(frameSize.width) /
@@ -434,8 +454,12 @@ void CameraSession::releaseCamera() {
         std::lock_guard slotLock(mSlotLock);
         mFreeSlots.clear();
     }
+    mFaceThread.sync();
     // The frames are the GPU's, too
-    mProcessingThread.post([this] { mSlots.clear(); });
+    mProcessingThread.post([this] {
+        mSlots.clear();
+        mFacePicture.reset();
+    });
     mProcessingThread.sync();
     mTranslator.reset();
     mAllocator.reset();
@@ -578,7 +602,12 @@ CameraSession::Status CameraSession::processRequest(const CaptureRequest& reques
     }
     mLastRequest = std::chrono::steady_clock::now();
     slot->capture = std::move(capture);
-    slot->request->controls().merge(mTranslator->toControls(mSettings));
+    std::optional<Rect> face;
+    if (hasFacePriority(mSettings)) {
+        std::lock_guard faceLock(mFaceLock);
+        if (!mFaces.empty()) face = mFaces.front().bounds;
+    }
+    slot->request->controls().merge(mTranslator->toControls(mSettings, face));
     if (!startCamera() || mCamera->queueRequest(slot->request.get()) != 0) {
         LOG(ERROR) << mInfo.id() << ": cannot start a request";
         returnSlot(slot);
@@ -744,6 +773,8 @@ void CameraSession::processFrame(Slot* slot) {
 
     followMotion(capture, region, readoutNs - exposureNs, readoutNs);
 
+    addFaces(&metadata);
+
     // All the pictures of the frame, then the results
     GpuProcessor::Settings settings = processingSettings(metadata);
     const std::optional<ToneCurve> toneCurve = toneCurveOf(metadata);
@@ -767,7 +798,13 @@ void CameraSession::processFrame(Slot* slot) {
         if (!filled) failedStreams.push_back(output.streamId);
         finished.push_back(finishBuffer(&output, filled));
     }
-    if (!mProcessor->finish()) {
+    const std::optional<Rect> facePart = drawFacePicture(*slot->frame, region, metadata);
+    if (mProcessor->finish()) {
+        if (facePart) {
+            mFindingFaces = true;
+            mFaceThread.post([this, shown = *facePart] { findFaces(shown); });
+        }
+    } else {
         failedStreams.clear();
         for (StreamBuffer& buffer : finished) {
             buffer.status = BufferStatus::ERROR;
@@ -820,6 +857,82 @@ void CameraSession::followMotion(const Capture& capture, const Rect& region,
     const int64_t firstLineNs = std::midpoint(exposureStartNs, exposureEndNs) +
                                 static_cast<int64_t>(linesAbove * mLineNs);
     mStabilizer->nextFrame(mGyroscope.motion(), {firstLineNs, mLineNs}, crops);
+}
+
+std::optional<Rect> CameraSession::drawFacePicture(const GpuProcessor::Frame& frame,
+                                                   const Rect& region,
+                                                   const CameraMetadata& settings) {
+    if (!wantsFaceRectangles(settings) && !hasFacePriority(settings)) {
+        std::lock_guard lock(mFaceLock);
+        mFaces.clear();
+        return std::nullopt;
+    }
+    const int64_t now = monotonicNs();
+    if (mFindingFaces || now - mLastFacePictureNs < kFaceIntervalNs) return std::nullopt;
+    mLastFacePictureNs = now;
+
+    if (!mFacePicture) {
+        mFacePicture = GrallocBuffer::allocateNv12(mFacePictureSize);
+        if (!mFacePicture) return std::nullopt;
+    }
+    const Rect shown = cropToAspect(region, mFacePictureSize);
+    if (!drawPicture(frame, *mFacePicture, mFacePictureSize,
+                     activeArrayToFrame(shown, mInfo.activeArray(), mFrameSize),
+                     false /* not stabilized */, Encoding::BT601_FULL, {})) {
+        return std::nullopt;
+    }
+    return shown;
+}
+
+void CameraSession::findFaces(const Rect& shown) {
+    if (!mFaceDetector) mFaceDetector = FaceDetector::create();
+    std::vector<Face> faces;
+    if (mFaceDetector) {
+        const auto width = static_cast<size_t>(mFacePictureSize.width);
+        std::vector<uint8_t> luma(width * mFacePictureSize.height);
+        const bool read = mFacePicture->readNv12(mFacePictureSize, [&](const Nv12View& view) {
+            for (int32_t y = 0; y < mFacePictureSize.height; y++) {
+                std::copy_n(view.luma + y * view.lumaStride, width, luma.begin() + y * width);
+            }
+        });
+        if (read) faces = mFaceDetector->detect(luma, mFacePictureSize);
+    }
+    const float scale = shown.width / static_cast<float>(mFacePictureSize.width);
+    for (Face& face : faces) {
+        face.bounds = {shown.left + face.bounds.left * scale, shown.top + face.bounds.top * scale,
+                       face.bounds.width * scale, face.bounds.height * scale};
+    }
+
+    // A face that is gone for only a moment stays: the tablet may have been
+    // turned, or its owner may have blinked
+    mPicturesWithoutFaces = faces.empty() ? mPicturesWithoutFaces + 1 : 0;
+    if (!faces.empty() || mPicturesWithoutFaces >= FaceDetector::kSides) {
+        std::lock_guard lock(mFaceLock);
+        mFaces = std::move(faces);
+    }
+    mFindingFaces = false;
+}
+
+void CameraSession::addFaces(CameraMetadata* metadata) {
+    if (!wantsFaceRectangles(*metadata)) return;
+    // Room for one, as there has to be something to point at without faces
+    std::vector<int32_t> rectangles;
+    std::vector<uint8_t> scores;
+    rectangles.reserve(4);
+    scores.reserve(1);
+    {
+        std::lock_guard lock(mFaceLock);
+        for (const Face& face : mFaces) {
+            const Rect& bounds = face.bounds;
+            rectangles.insert(rectangles.end(), {static_cast<int32_t>(bounds.left),
+                                                 static_cast<int32_t>(bounds.top),
+                                                 static_cast<int32_t>(bounds.left + bounds.width),
+                                                 static_cast<int32_t>(bounds.top + bounds.height)});
+            scores.push_back(static_cast<uint8_t>(std::clamp(face.score * 100, 1.0f, 100.0f)));
+        }
+    }
+    metadata->update(ANDROID_STATISTICS_FACE_RECTANGLES, rectangles.data(), rectangles.size());
+    metadata->update(ANDROID_STATISTICS_FACE_SCORES, scores.data(), scores.size());
 }
 
 bool CameraSession::copyRawFrame(const RawFrame& frame, const Output& output) {

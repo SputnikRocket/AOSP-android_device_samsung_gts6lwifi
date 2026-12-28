@@ -1,0 +1,54 @@
+Build the face detector for a camera HAL
+
+Only a JNI library of the system has it, for android.media.FaceDetector.
+This tablet's camera HAL finds faces with it, for Android's face
+detection: add a static library for the vendor partition, and the data
+that is made for speed.
+
+--- a/Android.bp
++++ b/Android.bp
+@@ -162,3 +162,44 @@ prebuilt_usr_share {
+     src: "Embedded/common/data/APIEm/Modules/RFFstd_501.bmd",
+     sub_dir: "bmd",
+ }
++
++// The detector alone, for the camera HAL of device/samsung/gts6lwifi
++cc_library_static {
++    name: "libneven",
++    vendor: true,
++    visibility: ["//device/samsung/gts6lwifi/camera/hal"],
++
++    srcs: [
++        "Embedded/common/src/**/*.c",
++        "FaceRecEm/common/src/**/*.c",
++    ],
++    exclude_srcs: [
++        "Embedded/common/src/b_BasicEm/MathSSE2.c",
++        "Embedded/common/src/b_ImageEm/HistoEq16.c",
++        "Embedded/common/src/b_ImageEm/ToneDownBGSupp.c",
++    ],
++
++    cflags: [
++        "-Wall",
++        "-Werror",
++        "-Wno-enum-conversion",
++        "-Depl_LINUX",
++        "-Wno-unused-parameter",
++    ],
++
++    local_include_dirs: [
++        "Embedded/common/conf",
++        "Embedded/common/src",
++        "FaceRecEm/common/src",
++    ],
++    export_include_dirs: ["FaceRecEm/common/src/b_FDSDK"],
++}
++
++prebuilt_etc {
++    name: "gts6lwifi_face_detector_data",
++    vendor: true,
++    visibility: ["//device/samsung/gts6lwifi/camera/hal"],
++    src: "Embedded/common/data/APIEm/Modules/RFFspeed_501.bmd",
++    filename_from_src: true,
++    sub_dir: "camera",
++}

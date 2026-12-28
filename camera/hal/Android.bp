@@ -62,6 +62,7 @@ cc_binary {
     relative_install_path: "hw",
     init_rc: ["android.hardware.camera.provider-service.gts6lwifi.rc"],
     vintf_fragments: ["android.hardware.camera.provider-service.gts6lwifi.xml"],
+    required: ["gts6lwifi_face_detector_data"],
     srcs: [
         "CameraDevice.cpp",
         "CameraInfo.cpp",
@@ -70,6 +71,7 @@ cc_binary {
         "CameraSession.cpp",
         "ControlTranslator.cpp",
         "DngColors.cpp",
+        "FaceDetector.cpp",
         "Geometry.cpp",
         "GpuProcessor.cpp",
         "GrallocBuffer.cpp",
@@ -84,6 +86,7 @@ cc_binary {
     static_libs: [
         "android.hardware.camera.common-helper",
         "libaidlcommonsupport",
+        "libneven",
     ],
     shared_libs: [
         "//external/libcamera-upstream:libcamera",
@@ -122,6 +125,8 @@ cc_test {
     srcs: [
         "DngColors.cpp",
         "DngColorsTest.cpp",
+        "FaceDetector.cpp",
+        "FaceDetectorTest.cpp",
         "Geometry.cpp",
         "GeometryTest.cpp",
         "GpuProcessor.cpp",
@@ -137,6 +142,7 @@ cc_test {
     static_libs: [
         "android.hardware.camera.common-helper",
         "libaidlcommonsupport",
+        "libneven",
     ],
     shared_libs: [
         "android.hardware.common-V2-ndk",

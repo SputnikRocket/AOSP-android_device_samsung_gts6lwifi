@@ -172,15 +172,17 @@ void ControlTranslator::set(libcamera::ControlList* list, const Control& control
     if (mAvailable.count(&control) != 0) list->set(control, value);
 }
 
-libcamera::ControlList ControlTranslator::toControls(const CameraMetadata& settings) {
+libcamera::ControlList ControlTranslator::toControls(const CameraMetadata& settings,
+                                                     const std::optional<Rect>& face) {
     libcamera::ControlList result(mAvailable);
-    exposureControls(settings, &result);
+    exposureControls(settings, face, &result);
     colorControls(settings, &result);
-    if (mAvailable.count(&controls::AfMode) != 0) focusControls(settings, &result);
+    if (mAvailable.count(&controls::AfMode) != 0) focusControls(settings, face, &result);
     return result;
 }
 
 void ControlTranslator::exposureControls(const CameraMetadata& settings,
+                                         const std::optional<Rect>& face,
                                          libcamera::ControlList* result) const {
     if (isExposureOff(settings)) {
         set(result, controls::ExposureTimeMode, controls::ExposureTimeModeManual);
@@ -239,7 +241,14 @@ void ControlTranslator::exposureControls(const CameraMetadata& settings,
 
     // Without a region, what the zoom shows
     const Rect crop = mInfo.cropRegion(settings);
-    const std::optional<Rect> region = meteringRegion(settings, ANDROID_CONTROL_AE_REGIONS);
+    std::optional<Rect> region = meteringRegion(settings, ANDROID_CONTROL_AE_REGIONS);
+    if (!region && face) {
+        // With as much of what is around it, which keeps dark and light skin
+        // from looking the same
+        const Rect around = {face->left - face->width / 2, face->top - face->height / 2,
+                             face->width * 2, face->height * 2};
+        region = visiblePart(around, settings);
+    }
     if (region || crop.width < static_cast<float>(mInfo.activeArray().width)) {
         const std::array<libcamera::Rectangle, 1> windows = {
                 mInfo.toSensor(region.value_or(crop))};
@@ -315,16 +324,23 @@ std::optional<Rect> ControlTranslator::meteringRegion(const CameraMetadata& sett
     const Rect requested = {static_cast<float>(corners[0]), static_cast<float>(corners[1]),
                             static_cast<float>(corners[2]) - static_cast<float>(corners[0]),
                             static_cast<float>(corners[3]) - static_cast<float>(corners[1])};
-    const Rect region = intersect(requested, mInfo.cropRegion(settings));
-    if (region.width < 1 || region.height < 1) return std::nullopt;
-    return region;
+    return visiblePart(requested, settings);
+}
+
+std::optional<Rect> ControlTranslator::visiblePart(const Rect& rect,
+                                                   const CameraMetadata& settings) const {
+    const Rect visible = intersect(rect, mInfo.cropRegion(settings));
+    if (visible.width < 1 || visible.height < 1) return std::nullopt;
+    return visible;
 }
 
 void ControlTranslator::focusControls(const CameraMetadata& settings,
+                                      const std::optional<Rect>& face,
                                       libcamera::ControlList* result) {
     // Without a region, the middle of what the zoom shows
     const Rect crop = mInfo.cropRegion(settings);
-    const std::optional<Rect> region = meteringRegion(settings, ANDROID_CONTROL_AF_REGIONS);
+    std::optional<Rect> region = meteringRegion(settings, ANDROID_CONTROL_AF_REGIONS);
+    if (!region && face) region = visiblePart(*face, settings);
     if (region || crop.width < static_cast<float>(mInfo.activeArray().width)) {
         const Rect middle = {crop.left + crop.width / 3, crop.top + crop.height / 3,
                              crop.width / 3, crop.height / 3};
