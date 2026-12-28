@@ -31,3 +31,8 @@ add_service(hal_sensors_default, gts6lwifi_spen_service)
 # among the raw HID devices as these come and go
 allow hal_sensors_default device:dir r_dir_perms;
 allow hal_sensors_default hidraw_device:chr_file rw_file_perms;
+
+# The sub-HAL for the touchscreen's single tap (sensors/tap), which reads the
+# input device, as above: turns it on and off, if the user wants it
+allow hal_sensors_default sysfs_gts6lwifi_touch_single_tap:file rw_file_perms;
+get_prop(hal_sensors_default, gesture_prop)

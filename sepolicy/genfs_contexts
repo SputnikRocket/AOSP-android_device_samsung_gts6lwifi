@@ -47,11 +47,16 @@ genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c8c000.serial/wakeup		u:
 # The keyboard cover's, whose keys wake the tablet
 genfscon sysfs   /devices/platform/soc@0/ac0000.geniqup/a80000.i2c/i2c-7/7-002a/wakeup	u:object_r:sysfs_wakeup:s0
 # The touchscreen's, which wakes the tablet on a double tap, and whether it
-# may, which the power HAL sets
+# does, which the power HAL sets
 genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c80000.i2c/i2c-3/3-0049/wakeup	u:object_r:sysfs_wakeup:s0
-genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c80000.i2c/i2c-3/3-0049/power/wakeup	u:object_r:sysfs_gts6lwifi_touch_wakeup:s0
+genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c80000.i2c/i2c-3/3-0049/double_tap	u:object_r:sysfs_gts6lwifi_touch_wakeup:s0
 # Its game mode, which the power HAL sets while a game is in front
 genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c80000.i2c/i2c-3/3-0049/game_mode	u:object_r:sysfs_gts6lwifi_touch_game_mode:s0
+# Whether it reports a single tap, which the sensors HAL sets
+genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c80000.i2c/i2c-3/3-0049/single_tap	u:object_r:sysfs_gts6lwifi_touch_single_tap:s0
+# What init sets: the glove mode, and whether there is an external display
+genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c80000.i2c/i2c-3/3-0049/external_display	u:object_r:sysfs_gts6lwifi_touch_control:s0
+genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c80000.i2c/i2c-3/3-0049/glove_mode	u:object_r:sysfs_gts6lwifi_touch_control:s0
 # The S Pen's digitizer (I2C14, bus 6): its wakeup sources, the pen's battery,
 # which the health HAL lists, and what the sensors HAL sets: whether the pen may
 # wake the tablet, and whether it may be charged

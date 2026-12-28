@@ -54,13 +54,21 @@ type sysfs_gts6lwifi_fw_path, sysfs_type, fs_type;
 # The MAC address given to the Wi-Fi driver, which init sets
 type sysfs_gts6lwifi_wlan_mac, sysfs_type, fs_type;
 
-# The touchscreen's power/wakeup: whether a double tap wakes the tablet,
-# which the power HAL sets (power/powerhint.json)
+# The touchscreen's double_tap: whether a double tap wakes the tablet, which
+# the power HAL sets (power/powerhint.json)
 type sysfs_gts6lwifi_touch_wakeup, sysfs_type, fs_type;
 
 # The touchscreen's game mode, which the power HAL sets while a game is in
 # front (power/powerhint.json)
 type sysfs_gts6lwifi_touch_game_mode, sysfs_type, fs_type;
+
+# The touchscreen's single_tap: whether it reports a tap with the screen off,
+# which the sensors HAL sets (sensors/tap)
+type sysfs_gts6lwifi_touch_single_tap, sysfs_type, fs_type;
+
+# The touchscreen's glove mode, and whether there is an external display, which
+# init sets (init.gts6lwifi.rc)
+type sysfs_gts6lwifi_touch_control, sysfs_type, fs_type;
 
 # Whether the USB-C port may carry USB data, which the USB HAL sets
 type sysfs_gts6lwifi_usb_data, sysfs_type, fs_type;

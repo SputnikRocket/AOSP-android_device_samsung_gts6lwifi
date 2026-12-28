@@ -92,9 +92,9 @@
             "Type": "Property"
         },
         {
-            "Name": "TouchscreenWakeup",
-            "Paths": ["/sys/devices/platform/soc@0/cc0000.geniqup/c80000.i2c/i2c-3/3-0049/power/wakeup"],
-            "Values": ["enabled", "disabled"],
+            "Name": "TouchscreenDoubleTap",
+            "Paths": ["/sys/devices/platform/soc@0/cc0000.geniqup/c80000.i2c/i2c-3/3-0049/double_tap"],
+            "Values": ["1", "0"],
             "DefaultIndex": 1,
             "ResetOnInit": true
         },
@@ -382,9 +382,9 @@
         },
         {
             "PowerHint": "DOUBLE_TAP_TO_WAKE",
-            "Node": "TouchscreenWakeup",
+            "Node": "TouchscreenDoubleTap",
             "Duration": 0,
-            "Value": "enabled"
+            "Value": "1"
         },
         {
             "PowerHint": "GAME",

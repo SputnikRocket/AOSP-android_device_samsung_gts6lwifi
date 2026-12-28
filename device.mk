@@ -100,8 +100,9 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     Gts6lwifiSettings
 
-# Keeps the interface's brightness under HDR with the sunlight boost on: loaded
-# by the display service, from the path in the framework's overlay. Not in
+# Keeps the interface's brightness under HDR with the sunlight boost on, and
+# tells the touchscreen of an external display: loaded by the display service,
+# from the path in the framework's overlay. Not in
 # PRODUCT_STANDALONE_SYSTEM_SERVER_JARS: the build looks for those outside of
 # any Soong namespace, and this tree is one.
 PRODUCT_PACKAGES += \
@@ -212,17 +213,26 @@ PRODUCT_VENDOR_PROPERTIES += \
     vendor.hwc.drm.device=/dev/dri/card1
 
 # HDR (HDR10 and HLG) and wide colour. The panel takes neither as a signal:
-# SurfaceFlinger tone-maps HDR on the GPU, to Display P3, which is the panel's
-# native gamut to within a few percent, and the composer switches the panel
-# between that (the driver's auto) and the stock calibration's sRGB
-# (patches/external/drm_hwcomposer). The luminance is stock's, from its
-# panel's device tree: at most, at most on average, and black, in nits.
+# HDR is tone-mapped, to Display P3, which is the panel's native gamut to
+# within a few percent, and the composer switches the panel between that (the
+# driver's auto) and the stock calibration's sRGB. The display controller
+# converts each window's colours, with the curves that SurfaceFlinger has the
+# GPU use otherwise: convert_layer_colors, for which the kernel has to offer
+# colour pipelines (without them, the GPU goes on doing it). All this is in
+# patches/external/drm_hwcomposer. The luminance is stock's, from its panel's
+# device tree: at most, at most on average, and black, in nits.
 PRODUCT_VENDOR_PROPERTIES += \
     ro.surface_flinger.has_HDR_display=true \
     ro.surface_flinger.has_wide_color_display=true \
+    ro.vendor.hwc.drm.convert_layer_colors=true \
     ro.vendor.hwc.drm.panel_color_mode_path=/sys/bus/mipi-dsi/devices/ae94000.dsi.0/screen_mode \
     ro.vendor.hwc.drm.panel_color_modes=native:auto,srgb:srgb,display_p3:auto \
     ro.vendor.hwc.drm.panel_hdr_luminance=564.3,200,0.6134
+
+# The panel is lit at the backlight's level 0, its darkest (2 nits), where
+# the composer otherwise starts at level 1
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.vendor.hwc.drm.backlight_lit_at_zero=true
 
 # 2560x1600 on 10.5": 287 dpi
 PRODUCT_VENDOR_PROPERTIES += \
@@ -432,8 +442,9 @@ PRODUCT_PACKAGES += \
     gts6lwifi_hexagonrpcd_ssc_core
 
 # The sensors HAL: AOSP's multi-HAL, with this device's sub-HALs, which
-# hals.conf lists: for the sensor core (sensors/hal), for the grip sensors,
-# which the kernel drives (sensors/grip), and for the S Pen (sensors/spen).
+# hals.conf lists: for the sensor core (sensors/hal), for the grip sensors and
+# the touchscreen's tap with the screen off, which the kernel drives
+# (sensors/grip, sensors/tap), and for the S Pen (sensors/spen).
 # AOSP's own brings the sensors of Bluetooth and USB devices, such as
 # headphones that track the head.
 PRODUCT_PACKAGES += \
@@ -442,7 +453,8 @@ PRODUCT_PACKAGES += \
     sensors.grip.gts6lwifi \
     sensors.spen.gts6lwifi \
     sensors.ssc.gts6lwifi \
-    sensors.ssc.gts6lwifi.hals.conf
+    sensors.ssc.gts6lwifi.hals.conf \
+    sensors.tap.gts6lwifi
 
 # The sensors stock declares (as LineageOS's tree for the LTE model does), and
 # head trackers

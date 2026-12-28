@@ -4,6 +4,10 @@ persist.sys.gts6lwifi.surround_mode	u:object_r:gts6lwifi_settings_prop:s0 exact 
 persist.sys.gts6lwifi.surround_multichannel	u:object_r:gts6lwifi_settings_prop:s0 exact bool
 persist.sys.gts6lwifi.usb_dsp		u:object_r:gts6lwifi_settings_prop:s0 exact bool
 persist.sys.gts6lwifi.bluetooth_speaker	u:object_r:gts6lwifi_settings_prop:s0 exact bool
+persist.sys.gts6lwifi.touch_sensitivity	u:object_r:gts6lwifi_settings_prop:s0 exact bool
+
+# Set by the display service's plugin (display/plugin/)
+sys.gts6lwifi.external_display		u:object_r:gts6lwifi_display_prop:s0 exact bool
 
 # The Bluetooth stack's, by patches (patches/packages/modules/Bluetooth)
 persist.bluetooth.a2dp_dual_audio	u:object_r:gts6lwifi_settings_prop:s0 exact bool

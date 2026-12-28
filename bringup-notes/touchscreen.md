@@ -3,6 +3,16 @@
 The touchscreen needs no HAL: the framework reads it as an input device, and
 the power HAL arms double tap to wake and the game mode.
 
+Two more of its modes, by properties that init hands to the driver: touches
+through gloves and thick screen protectors (Settings, Display, Touch
+sensitivity), and one against a monitor's noise, while there is one on the
+USB-C port. And a single tap with the screen off shows the lock screen, if
+turned on (Settings, System, Gestures, "Tap to check tablet"), through a
+sensors sub-HAL ([`sensors/tap`](../sensors/tap)). All to be tested, with a
+kernel that has them: `glove_mode`, `external_display` and `single_tap` in
+`/sys/bus/i2c/devices/3-0049/`. The controller's firmware may not know the
+glove mode: stock never offered it on this tablet.
+
 The kernel reports a contact that the controller takes for a palm as
 MT_TOOL_PALM, for which the framework cancels that touch, not the others. To be
 tested, with the S Pen, and in games, for fingers taken for a palm.
@@ -35,3 +45,12 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   high touch polling rate. The kernel driver now has it (game_mode). Android
   tells the power HAL when a game is in front with its GAME mode: the power
   HAL sets the touchscreen's game mode for as long as it lasts.
+
+- 2026-12-28 `762781a` **power: Give the double tap to wake an attribute of its own**
+  The touchscreen has to stay a wakeup source for the single tap.
+
+- 2026-12-28 `befa32a` **sensors: Add the touchscreen's single tap, for "Tap to check tablet"**
+  Off by default.
+
+- 2026-12-28 `244e764` **Touch through gloves, and beside a monitor**
+  A switch in Settings, and the display service's plugin.
