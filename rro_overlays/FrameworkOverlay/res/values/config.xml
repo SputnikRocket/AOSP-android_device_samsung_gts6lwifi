@@ -126,6 +126,10 @@
     <bool name="config_supportsMicToggle">true</bool>
     <bool name="config_supportsCamToggle">true</bool>
 
+    <!-- A default notes app (Settings, Apps, Default apps), which the S Pen
+         opens with its button held over the dark screen (input/) -->
+    <bool name="config_enableDefaultNotes">true</bool>
+
     <!-- A setting of its own for the keyboard's vibration, without a strength:
          the motor is on or off -->
     <bool name="config_keyboardVibrationSettingsSupported">true</bool>

@@ -468,9 +468,11 @@ PRODUCT_PACKAGES += \
     gts6lwifi_regulatory.db
 
 # The S Pen: its app, for the pen's button and battery over Bluetooth (spen/),
-# on system_ext
+# on system_ext, and the keys of its digitizer
 PRODUCT_PACKAGES += \
     Gts6lwifiSPen
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/input/Wacom_W9021_Digitizer.kl:$(TARGET_COPY_OUT_VENDOR)/usr/keylayout/Wacom_W9021_Digitizer.kl
 
 # The keyboard cover: the image of the FPGA it is behind, which its driver
 # loads, and its input devices' configuration
