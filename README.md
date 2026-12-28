@@ -285,8 +285,8 @@ with the files from the new run.
     `9`.
 
   `qseecomtee`, the driver for the secure world's trusted applications, is
-  there too, but isn't loaded: nothing uses it yet
-  ([how to test it](qsee-supplicant/README.md)).
+  there too, but only loaded with a HAL that uses it
+  ([KeyMint's](keymint/README.md), if built in).
 * **`on post-fs-data`** starts rmtfs, which serves the modem its file
   system (read-only) and starts it, and tqftpserv, which serves the modem
   its configuration and the WLAN firmware. The modem then starts the WLAN
@@ -679,8 +679,9 @@ persist.dbg.keep_debugfs_mounted 1`, then a restart, keeps it).
   gives it no random seed, and the SoC has no instruction for one.
 * **Data** is encrypted: files with their own keys, and the file system's
   metadata, by the UFS controller. The keys are protected by software KeyMint
-  and Gatekeeper, as no HAL uses Qualcomm's TEE yet: this is weaker than
-  stock.
+  and Gatekeeper, which is weaker than stock.
+  [Those in the secure world](keymint/README.md) are there, but have yet to be
+  tried on the tablet.
 * **Verified boot** is off: the bootloader is unlocked, and only accepts
   Samsung's keys.
 
