@@ -23,6 +23,12 @@
         android:summary="@string/sbc_dual_channel_summary"
         android:persistent="false" />
 
+    <SwitchPreferenceCompat
+        android:key="bluetooth_speaker"
+        android:title="@string/bluetooth_speaker_title"
+        android:summary="@string/bluetooth_speaker_summary"
+        android:persistent="false" />
+
     <com.android.settingslib.widget.FooterPreference
         android:key="bluetooth_footer"
         android:title="@string/bluetooth_details"

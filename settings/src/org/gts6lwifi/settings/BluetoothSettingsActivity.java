@@ -29,6 +29,8 @@ import com.android.settingslib.widget.SettingsBasePreferenceFragment;
 public class BluetoothSettingsActivity extends PageActivity {
     /** Read by the stack (patches/packages/modules/Bluetooth) as headphones connect */
     static final String SBC_DUAL_CHANNEL_PROPERTY = "persist.bluetooth.a2dp_sbc.dual_channel";
+    /** Read by init (init.gts6lwifi.rc), which turns the profiles on at boot */
+    static final String SPEAKER_PROPERTY = "persist.sys.gts6lwifi.bluetooth_speaker";
 
     @Override
     Fragment createPage() {
@@ -38,12 +40,15 @@ public class BluetoothSettingsActivity extends PageActivity {
     public static class BluetoothFragment extends SettingsBasePreferenceFragment
             implements Preference.OnPreferenceChangeListener {
         private SwitchPreferenceCompat mSbcDualChannel;
+        private SwitchPreferenceCompat mSpeaker;
 
         @Override
         public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
             setPreferencesFromResource(R.xml.bluetooth_settings, rootKey);
             mSbcDualChannel = findPreference("sbc_dual_channel");
             mSbcDualChannel.setOnPreferenceChangeListener(this);
+            mSpeaker = findPreference("bluetooth_speaker");
+            mSpeaker.setOnPreferenceChangeListener(this);
         }
 
         @Override
@@ -51,11 +56,14 @@ public class BluetoothSettingsActivity extends PageActivity {
             super.onResume();
             mSbcDualChannel.setChecked(
                     SystemProperties.getBoolean(SBC_DUAL_CHANNEL_PROPERTY, false));
+            mSpeaker.setChecked(SystemProperties.getBoolean(SPEAKER_PROPERTY, false));
         }
 
         @Override
         public boolean onPreferenceChange(Preference preference, Object value) {
-            SystemProperties.set(SBC_DUAL_CHANNEL_PROPERTY, (Boolean) value ? "1" : "0");
+            String property =
+                    preference == mSpeaker ? SPEAKER_PROPERTY : SBC_DUAL_CHANNEL_PROPERTY;
+            SystemProperties.set(property, (Boolean) value ? "1" : "0");
             return true;
         }
     }
