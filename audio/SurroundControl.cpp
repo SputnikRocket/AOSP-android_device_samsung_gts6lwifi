@@ -30,11 +30,12 @@ namespace aidl::android::hardware::audio::core::gts6lwifi {
 
 namespace {
 
-// Off unless "1", the second for sound with more channels than stereo; and
-// "auto" (also for what isn't known), "movie", "music" or "voice".
-// SoundSettingsActivity.java sets them.
+// Off unless "1", the second for sound with more channels than stereo, the third
+// to follow the tablet's pitch; and "auto" (also for what isn't known), "movie",
+// "music" or "voice". SoundSettingsActivity.java sets them.
 constexpr char kEnabledProperty[] = "persist.sys.gts6lwifi.surround";
 constexpr char kMultichannelProperty[] = "persist.sys.gts6lwifi.surround_multichannel";
+constexpr char kPitchProperty[] = "persist.sys.gts6lwifi.surround_pitch";
 constexpr char kModeProperty[] = "persist.sys.gts6lwifi.surround_mode";
 
 SurroundSound::Mode modeFor(std::string_view name) {
@@ -66,13 +67,19 @@ SurroundControl::SurroundControl(bool multichannel)
     : mMultichannel(multichannel),
       mEnabledProperty(std::string(kEnabledProperty)),
       mMultichannelProperty(std::string(kMultichannelProperty)),
-      mModeProperty(std::string(kModeProperty)) {}
+      mModeProperty(std::string(kModeProperty)),
+      mPitchProperty(std::string(kPitchProperty)) {}
+
+bool SurroundControl::isOn(::android::base::CachedProperty& property) {
+    return std::string_view(property.Get()) == "1";
+}
 
 bool SurroundControl::isEnabled() {
-    const auto isOn = [](::android::base::CachedProperty& property) {
-        return std::string_view(property.Get()) == "1";
-    };
     return isOn(mEnabledProperty) && (!mMultichannel || isOn(mMultichannelProperty));
+}
+
+bool SurroundControl::followsPitch() {
+    return isEnabled() && isOn(mPitchProperty);
 }
 
 // The loudest track is what is heard: its volume is in the sound already.

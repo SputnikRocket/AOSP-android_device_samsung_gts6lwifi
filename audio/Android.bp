@@ -23,18 +23,18 @@ package {
 // channels, as the screen is turned (StreamOutSpeakers.cpp), with the stock
 // firmware's tuning for them (SpeakerDsp.h), protected by their amplifiers'
 // DSPs (SpeakerAmps.h); the two microphones (StreamInMics.cpp), with the stock
-// firmware's processing for recordings (MicTuning.h); and an
-// external display's speakers, over DisplayPort (StreamOutDisplayPort.cpp),
-// with music decoded by the ADSP (StreamOutDisplayPortOffload.cpp). Its
-// surround sound (SurroundSound.h) is for media on the speakers and for
-// Bluetooth, whose module is AOSP's but for that (BluetoothModule.cpp). It has
-// the sound trigger HAL as well (SoundTrigger.h): hotwords, which the
-// microphones' codec listens for by itself (HotwordDsp.h). USB headphones are
-// AOSP's module's, or with a switch in Settings, the ADSP's to play on
-// (UsbModule.h). The remote submix module is AOSP's. It runs in place of the
-// core service of AOSP's audio APEX (com.android.hardware.audio), which
-// provides the rest: the effects, their service, and the VINTF declarations
-// (see the init script).
+// firmware's processing for recordings (MicTuning.h); and an external
+// display's speakers, over DisplayPort (StreamOutDisplayPort.cpp), with music
+// decoded by the ADSP (StreamOutDisplayPortOffload.cpp). Its surround sound
+// (SurroundSound.h) is for media on the speakers, where it can follow how the
+// tablet is held (GravitySensor.h), and for Bluetooth, whose module is AOSP's
+// but for that (BluetoothModule.cpp). It has the sound trigger HAL as well
+// (SoundTrigger.h): hotwords, which the microphones' codec listens for by
+// itself (HotwordDsp.h). USB headphones are AOSP's module's, or with a switch
+// in Settings, the ADSP's to play on (UsbModule.h). The remote submix module
+// is AOSP's. It runs in place of the core service of AOSP's audio APEX
+// (com.android.hardware.audio), which provides the rest: the effects, their
+// service, and the VINTF declarations (see the init script).
 //
 // It is installed in an APEX of its own, as AOSP's is in its APEX, with the
 // libraries it links: on /vendor, AOSP's Bluetooth audio provider
@@ -80,7 +80,9 @@ cc_binary {
         "webrtc_audio_processing", // see patches/external/webrtc
     ],
     shared_libs: [
+        "android.frameworks.sensorservice-V1-ndk",
         "android.hardware.bluetooth.audio-impl",
+        "android.hardware.sensors-V3-ndk", // the version sensorservice-V1 has
         "libaudio_aidl_conversion_common_ndk",
         "libbluetooth_audio_session_aidl",
         "liblog",
@@ -94,10 +96,12 @@ cc_binary {
         "ChannelBed.cpp",
         "DisplayFormats.cpp",
         "EchoCanceller.cpp",
+        "GravitySensor.cpp",
         "HotwordDsp.cpp",
         "MicInput.cpp",
         "MicTuning.cpp",
         "PrimaryModule.cpp",
+        "ScreenPitch.cpp",
         "SoundTrigger.cpp",
         "SpeakerAmps.cpp",
         "SpeakerCalibration.cpp",
@@ -164,6 +168,21 @@ cc_test {
     srcs: [
         "SpeakerRouting.cpp",
         "SpeakerRoutingTest.cpp",
+    ],
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+}
+
+// How far the tablet is raised, by its accelerometer and the screen's rotation
+cc_test {
+    name: "gts6lwifi_screen_pitch_test",
+    host_supported: true,
+    srcs: [
+        "ScreenPitch.cpp",
+        "ScreenPitchTest.cpp",
     ],
     cflags: [
         "-Wall",
