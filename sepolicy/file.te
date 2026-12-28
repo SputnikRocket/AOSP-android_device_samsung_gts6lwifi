@@ -66,6 +66,10 @@ type sysfs_gts6lwifi_touch_game_mode, sysfs_type, fs_type;
 # which the sensors HAL sets (sensors/tap)
 type sysfs_gts6lwifi_touch_single_tap, sysfs_type, fs_type;
 
+# The touchscreen's glove mode, and whether there is an external display, which
+# init sets (init.gts6lwifi.rc)
+type sysfs_gts6lwifi_touch_control, sysfs_type, fs_type;
+
 # Whether the USB-C port may carry USB data, which the USB HAL sets
 type sysfs_gts6lwifi_usb_data, sysfs_type, fs_type;
 

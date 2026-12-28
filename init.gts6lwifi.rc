@@ -109,6 +109,16 @@ on property:sys.boot_completed=1
 on property:persist.sys.gts6lwifi.sunlight_boost=*
     write /sys/bus/mipi-dsi/devices/ae94000.dsi.0/sunlight_boost ${persist.sys.gts6lwifi.sunlight_boost}
 
+# The touch sensitivity, from there too: touches through a glove or a thick
+# screen protector
+on property:persist.sys.gts6lwifi.touch_sensitivity=*
+    write /sys/bus/i2c/devices/3-0049/glove_mode ${persist.sys.gts6lwifi.touch_sensitivity}
+
+# A monitor on the USB-C port brings noise into the touchscreen, which copes
+# with it if told. The display service's plugin (display/plugin/) sets this.
+on property:sys.gts6lwifi.external_display=*
+    write /sys/bus/i2c/devices/3-0049/external_display ${sys.gts6lwifi.external_display}
+
 # The tablet as a Bluetooth speaker, from the tablet's settings (settings/). At
 # boot only: the Bluetooth stack reads these as it runs, too, and must not see
 # them change. With them, it receives music and plays it as an app does, and

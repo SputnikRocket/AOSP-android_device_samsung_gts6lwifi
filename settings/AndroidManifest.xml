@@ -40,6 +40,21 @@
         </activity>
 
         <activity
+            android:name=".TouchSettingsActivity"
+            android:exported="true"
+            android:label="@string/touch_sensitivity_title">
+            <intent-filter>
+                <action android:name="com.android.settings.action.IA_SETTINGS" />
+            </intent-filter>
+            <meta-data
+                android:name="com.android.settings.category"
+                android:value="com.android.settings.category.ia.display" />
+            <meta-data
+                android:name="com.android.settings.summary"
+                android:resource="@string/touch_sensitivity_summary" />
+        </activity>
+
+        <activity
             android:name=".BatterySettingsActivity"
             android:exported="true"
             android:label="@string/charge_limit_title">
