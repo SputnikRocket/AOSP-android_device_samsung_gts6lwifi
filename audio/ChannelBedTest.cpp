@@ -154,6 +154,38 @@ TEST(ChannelBedTest, ConversionHoldsToWhatFits) {
     std::vector<int16_t> out(in.size());
     toInt16(in.data(), out.data(), in.size());
     EXPECT_EQ(out, (std::vector<int16_t>{0, 32767, -32768, 32767, -32768, 16384}));
+
+    std::vector<uint8_t> out24(in.size() * 3);
+    toInt24(in.data(), out24.data(), in.size());
+    EXPECT_EQ(out24, (std::vector<uint8_t>{0, 0, 0, 0xff, 0xff, 0x7f, 0, 0, 0x80,  //
+                                           0xff, 0xff, 0x7f, 0, 0, 0x80, 0, 0, 0x40}));
+
+    std::vector<int32_t> out32(in.size());
+    toInt32(in.data(), out32.data(), in.size());
+    EXPECT_EQ(out32, (std::vector<int32_t>{0, INT32_MAX - 127, INT32_MIN, INT32_MAX - 127,
+                                           INT32_MIN, 1 << 30}));
+}
+
+// A float has room for every 24-bit sample
+TEST(ChannelBedTest, ConversionOf24BitsIsExact) {
+    std::vector<uint8_t> in24;
+    std::vector<int32_t> in32;
+    for (int32_t sample = -(1 << 23); sample < 1 << 23; sample += 997) {
+        for (int shift : {0, 8, 16}) in24.push_back(static_cast<uint8_t>(sample >> shift));
+        in32.push_back(sample * 256);
+    }
+    std::vector<float> from24(in32.size()), from32(in32.size());
+    toFloat24(in24.data(), from24.data(), from24.size());
+    toFloat(in32.data(), from32.data(), from32.size());
+    EXPECT_EQ(from24, from32);
+    EXPECT_EQ(from24.front(), -1);
+
+    std::vector<uint8_t> out24(in24.size());
+    std::vector<int32_t> out32(in32.size());
+    toInt24(from24.data(), out24.data(), from24.size());
+    toInt32(from32.data(), out32.data(), from32.size());
+    EXPECT_EQ(out24, in24);
+    EXPECT_EQ(out32, in32);
 }
 
 }  // namespace

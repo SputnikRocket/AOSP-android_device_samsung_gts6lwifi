@@ -42,6 +42,8 @@ namespace {
 
 constexpr float kLowsToHz = 200;
 constexpr float kFullScale = 32768;
+constexpr float kFullScale24 = 1 << 23;
+constexpr float kFullScale32 = 1u << 31;
 
 // The positions, in the order of their bits, on the bed: left, right, centre,
 // surround left and right
@@ -159,6 +161,39 @@ void toInt16(const float* samples, int16_t* out, size_t count) {
 
 void toFloat(const int16_t* samples, float* out, size_t count) {
     for (size_t i = 0; i < count; i++) out[i] = static_cast<float>(samples[i]) / kFullScale;
+}
+
+void toInt24(const float* samples, uint8_t* out, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        const auto sample = static_cast<uint32_t>(std::lrint(
+                std::clamp(samples[i] * kFullScale24, -kFullScale24, kFullScale24 - 1)));
+        *out++ = static_cast<uint8_t>(sample);
+        *out++ = static_cast<uint8_t>(sample >> 8);
+        *out++ = static_cast<uint8_t>(sample >> 16);
+    }
+}
+
+void toFloat24(const uint8_t* samples, float* out, size_t count) {
+    for (size_t i = 0; i < count; i++, samples += 3) {
+        // In the upper bytes, for the sign
+        const auto sample = static_cast<int32_t>(uint32_t{samples[0]} << 8 |
+                                                 uint32_t{samples[1]} << 16 |
+                                                 uint32_t{samples[2]} << 24);
+        out[i] = static_cast<float>(sample) / kFullScale32;
+    }
+}
+
+void toInt32(const float* samples, int32_t* out, size_t count) {
+    // The largest float below full scale
+    constexpr float kMax = kFullScale32 - 128;
+    for (size_t i = 0; i < count; i++) {
+        out[i] = static_cast<int32_t>(
+                std::lrint(std::clamp(samples[i] * kFullScale32, -kFullScale32, kMax)));
+    }
+}
+
+void toFloat(const int32_t* samples, float* out, size_t count) {
+    for (size_t i = 0; i < count; i++) out[i] = static_cast<float>(samples[i]) / kFullScale32;
 }
 
 }  // namespace aidl::android::hardware::audio::core::gts6lwifi
