@@ -73,8 +73,10 @@ cc_binary {
         "Geometry.cpp",
         "GpuProcessor.cpp",
         "GrallocBuffer.cpp",
+        "Gyroscope.cpp",
         "JpegEncoder.cpp",
         "RawFrame.cpp",
+        "Stabilizer.cpp",
         "ToneCurve.cpp",
         "Worker.cpp",
         "service.cpp",
@@ -86,6 +88,7 @@ cc_binary {
     shared_libs: [
         "//external/libcamera-upstream:libcamera",
         "//external/libcamera-upstream:libcamera-base",
+        "android.frameworks.sensorservice-V1-ndk",
         "android.hardware.camera.common-V1-ndk",
         "android.hardware.camera.device-V4-ndk",
         "android.hardware.camera.metadata-V3-ndk",
@@ -93,6 +96,7 @@ cc_binary {
         "android.hardware.common-V2-ndk",
         "android.hardware.common.fmq-V1-ndk",
         "android.hardware.graphics.common-V7-ndk",
+        "android.hardware.sensors-V3-ndk",
         "libbinder_ndk",
         "libcamera_metadata",
         "libcutils",
@@ -110,7 +114,7 @@ cc_binary {
     ],
 }
 
-// The geometry, the tone curves, and the GPU's processing against its formula, with its time.
+// The geometry, the stabilisation, the tone curves, and the GPU's processing against its formula, with its time.
 // It needs the tablet: run it there.
 cc_test {
     name: "gts6lwifi_camera_hal_test",
@@ -125,6 +129,8 @@ cc_test {
         "GrallocBuffer.cpp",
         "RawFrame.cpp",
         "RawFrameTest.cpp",
+        "Stabilizer.cpp",
+        "StabilizerTest.cpp",
         "ToneCurve.cpp",
         "ToneCurveTest.cpp",
     ],

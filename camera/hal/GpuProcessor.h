@@ -82,6 +82,8 @@ class GpuProcessor {
 
     struct Settings {
         Rect crop;  // in pixels of the frame
+        // What the picture shows in place of the crop, which is about as large
+        const Warp* warp = nullptr;
         Encoding encoding = Encoding::BT601_FULL;
         // The noise's standard deviation in the frame, of 1.0
         float noise = 0;
@@ -110,7 +112,6 @@ class GpuProcessor {
   private:
     struct Program {
         GLuint id = 0;
-        GLint crop = -1;
         GLint step = -1;
         GLint taps = -1;
         GLint radius = -1;
@@ -124,6 +125,8 @@ class GpuProcessor {
     GpuProcessor() = default;
     bool initialize();
     static bool linkPrograms(const char* options, Programs* programs);
+    // Gives the vertex shader the triangles to draw. Returns how many vertices.
+    static GLsizei setTriangles(const Settings& settings);
     bool attachPlane(Picture* picture, int plane, int fd, EGLint format, size_t offset,
                      size_t stride);
 
@@ -134,6 +137,7 @@ class GpuProcessor {
     // of the frame
     Programs mToneCurvePrograms;
     GLuint mToneCurveTexture = 0;
+    GLuint mVertexBuffer = 0;
 };
 
 }  // namespace gts6lwifi

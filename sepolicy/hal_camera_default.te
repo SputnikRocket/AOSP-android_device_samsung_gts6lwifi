@@ -17,3 +17,8 @@ dontaudit hal_camera_default dmabuf_heap_device:chr_file r_file_perms;
 
 # The mains' frequency, for flicker (persist.vendor.gts6lwifi.mains_hz)
 get_prop(hal_camera_default, vendor_gts6lwifi_camera_prop)
+
+# The gyroscope, for video stabilisation: the sensor service, which sends its
+# events to the HAL
+binder_call(hal_camera_default, system_server)
+binder_call(system_server, hal_camera_default)

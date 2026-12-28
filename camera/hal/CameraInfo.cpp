@@ -60,6 +60,8 @@ struct CameraInfo::Module {
     // From its tuning (camera/tuning)
     LightTuning incandescent;  // 2850 K
     LightTuning daylight;      // 5000 K
+    // Of the sensor's modes (its driver), the smallest first
+    std::array<Readout, 2> readouts;
 };
 
 namespace {
@@ -80,13 +82,16 @@ constexpr Matrix kDaylight = {2.2087f,  -1.2345f, 0.0258f,   //
 const CameraInfo::Module CameraInfo::kModules[] = {
         // 26 mm
         {"s5k3m5", ANDROID_LENS_FACING_BACK, 1.0f, 2.0f, 3.15f,
-         {{1.18f, 2.602f}, kIncandescentS5k3m5}, {{1.983f, 1.48f}, kDaylight}},
+         {{1.18f, 2.602f}, kIncandescentS5k3m5}, {{1.983f, 1.48f}, kDaylight},
+         {{{1184, 1634}, {3120, 3322}}}},
         // 26 mm
         {"s5k4ha", ANDROID_LENS_FACING_FRONT, 1.12f, 2.0f, 2.75f,
-         {{1.0635f, 2.705f}, kIncandescent}, {{1.7272f, 1.7391f}, kDaylight}},
+         {{1.0635f, 2.705f}, kIncandescent}, {{1.7272f, 1.7391f}, kDaylight},
+         {{{1836, 2516}, {2448, 2516}}}},
         // 12 mm
         {"s5k5e9", ANDROID_LENS_FACING_BACK, 1.12f, 2.2f, 1.0f,
-         {{1.169f, 2.994f}, kIncandescent}, {{1.8614f, 1.8668f}, kDaylight}},
+         {{1.169f, 2.994f}, kIncandescent}, {{1.8614f, 1.8668f}, kDaylight},
+         {{{1932, 2030}}}},
 };
 
 namespace controls = libcamera::controls;
@@ -381,6 +386,17 @@ float CameraInfo::focalLength() const {
     return mModule.focalLength;
 }
 
+int32_t CameraInfo::orientation() const {
+    return mCharacteristics.find(ANDROID_SENSOR_ORIENTATION).data.i32[0];
+}
+
+CameraInfo::Readout CameraInfo::readoutOf(Size frameSize) const {
+    for (const Readout& readout : mModule.readouts) {
+        if (readout.lines >= frameSize.height) return readout;
+    }
+    return {frameSize.height, frameSize.height};
+}
+
 float CameraInfo::pixelMicrometers() const {
     return mModule.pixelMicrometers;
 }
@@ -516,8 +532,6 @@ void CameraInfo::addCapabilities(const libcamera::Camera& camera) {
     setBytes(info, ANDROID_FLASH_INFO_AVAILABLE, {ANDROID_FLASH_INFO_AVAILABLE_FALSE});
     setBytes(info, ANDROID_CONTROL_AVAILABLE_EFFECTS, {ANDROID_CONTROL_EFFECT_MODE_OFF});
     setBytes(info, ANDROID_CONTROL_AVAILABLE_SCENE_MODES, {ANDROID_CONTROL_SCENE_MODE_DISABLED});
-    setBytes(info, ANDROID_CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES,
-             {ANDROID_CONTROL_VIDEO_STABILIZATION_MODE_OFF});
     setBytes(info, ANDROID_COLOR_CORRECTION_AVAILABLE_ABERRATION_MODES,
              {ANDROID_COLOR_CORRECTION_ABERRATION_MODE_OFF});
     setBytes(info, ANDROID_HOT_PIXEL_AVAILABLE_HOT_PIXEL_MODES, {ANDROID_HOT_PIXEL_MODE_OFF});
@@ -535,6 +549,10 @@ void CameraInfo::addCapabilities(const libcamera::Camera& camera) {
               ANDROID_NOISE_REDUCTION_MODE_HIGH_QUALITY});
     setBytes(info, ANDROID_EDGE_AVAILABLE_EDGE_MODES,
              {ANDROID_EDGE_MODE_OFF, ANDROID_EDGE_MODE_FAST, ANDROID_EDGE_MODE_HIGH_QUALITY});
+    setBytes(info, ANDROID_CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES,
+             {ANDROID_CONTROL_VIDEO_STABILIZATION_MODE_OFF,
+              ANDROID_CONTROL_VIDEO_STABILIZATION_MODE_ON,
+              ANDROID_CONTROL_VIDEO_STABILIZATION_MODE_PREVIEW_STABILIZATION});
     // The camera service makes the zoom ratio of this and the crop region
     setFloats(info, ANDROID_SCALER_AVAILABLE_MAX_DIGITAL_ZOOM, {kMaxZoom});
     setBytes(info, ANDROID_SCALER_CROPPING_TYPE, {ANDROID_SCALER_CROPPING_TYPE_CENTER_ONLY});
@@ -664,7 +682,8 @@ void CameraInfo::addKeys() {
                        ANDROID_LENS_FILTER_DENSITY, ANDROID_LENS_FOCAL_LENGTH, ANDROID_LENS_STATE,
                        ANDROID_REQUEST_PIPELINE_DEPTH, ANDROID_SENSOR_EXPOSURE_TIME,
                        ANDROID_SENSOR_FRAME_DURATION, ANDROID_SENSOR_SENSITIVITY,
-                       ANDROID_SENSOR_TIMESTAMP, ANDROID_STATISTICS_SCENE_FLICKER});
+                       ANDROID_SENSOR_ROLLING_SHUTTER_SKEW, ANDROID_SENSOR_TIMESTAMP,
+                       ANDROID_STATISTICS_SCENE_FLICKER});
     if (hasFocusDistance()) resultKeys.push_back(ANDROID_LENS_FOCUS_RANGE);
     if (mHasManualPostProcessing) resultKeys.push_back(ANDROID_STATISTICS_LENS_SHADING_MAP);
     if (mHasRawFrames) {
@@ -878,7 +897,8 @@ bool CameraInfo::isSupported(const StreamConfiguration& configuration) const {
     const camera_metadata_ro_entry stabilization =
             parameters.find(ANDROID_CONTROL_VIDEO_STABILIZATION_MODE);
     return stabilization.count == 0 ||
-           stabilization.data.u8[0] == ANDROID_CONTROL_VIDEO_STABILIZATION_MODE_OFF;
+           stabilization.data.u8[0] <=
+                   ANDROID_CONTROL_VIDEO_STABILIZATION_MODE_PREVIEW_STABILIZATION;
 }
 
 Size CameraInfo::frameSizeFor(const std::vector<Stream>& streams) const {

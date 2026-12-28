@@ -41,7 +41,9 @@
 #include "ControlTranslator.h"
 #include "GpuProcessor.h"
 #include "GrallocBuffer.h"
+#include "Gyroscope.h"
 #include "RawFrame.h"
+#include "Stabilizer.h"
 #include "Worker.h"
 
 namespace gts6lwifi {
@@ -117,6 +119,7 @@ class CameraSession : public ::aidl::android::hardware::camera::device::BnCamera
         Size size;
         bool isJpeg = false;
         bool isRaw = false;
+        bool isVideo = false;   // stabilised in Android's mode ON
         size_t bufferSize = 0;  // of a JPEG stream
         Encoding encoding = Encoding::BT601_FULL;
     };
@@ -186,13 +189,21 @@ class CameraSession : public ::aidl::android::hardware::camera::device::BnCamera
 
     // On the processing thread
     void processFrame(Slot* slot);
+    // Gets the stabiliser ready for the frame's pictures that are to be stable.
+    // Its first line is exposed from one time to the other.
+    void followMotion(const Capture& capture, const Rect& region, int64_t exposureStartNs,
+                      int64_t exposureEndNs);
+    static bool isStabilized(const CameraMetadata& settings, const StreamInfo& stream);
+    // What a stream shows of the frame
+    Rect cropFor(const StreamInfo& stream, const Rect& region) const;
     void failCapture(Capture* capture);
     static bool copyRawFrame(const RawFrame& frame, const Output& output);
     // Gives a buffer back to Android
     static StreamBuffer finishBuffer(Output* output, bool filled);
     GpuProcessor::Settings processingSettings(const CameraMetadata& settings) const;
     bool drawPicture(const GpuProcessor::Frame& frame, GrallocBuffer& buffer, Size size,
-                     const Rect& crop, Encoding encoding, GpuProcessor::Settings settings);
+                     const Rect& crop, bool stabilized, Encoding encoding,
+                     GpuProcessor::Settings settings);
     Photo preparePhoto(int32_t frameNumber, const CameraMetadata& metadata, Output output,
                        const GpuProcessor::Frame& frame, const Rect& crop,
                        const GpuProcessor::Settings& settings);
@@ -214,6 +225,8 @@ class CameraSession : public ::aidl::android::hardware::camera::device::BnCamera
     std::atomic<bool> mClosed = false;
     std::promise<void> mReleased;
 
+    Gyroscope mGyroscope;  // started and stopped with mLock
+
     std::mutex mLock;
     std::map<int32_t, StreamInfo> mStreams GUARDED_BY(mLock);
     std::map<std::pair<int32_t, int64_t>, std::shared_ptr<GrallocBuffer>> mBuffers
@@ -228,9 +241,11 @@ class CameraSession : public ::aidl::android::hardware::camera::device::BnCamera
     // These only change while no slot is in use
     Size mFrameSize;
     bool mHasRawFrames = false;
-    int64_t mReadoutNs = 0;
+    CameraInfo::Readout mReadout = {};
+    float mLineNs = 0;  // that the sensor takes for one of its lines
     std::unique_ptr<ControlTranslator> mTranslator;
     std::vector<std::unique_ptr<Slot>> mSlots;
+    std::unique_ptr<Stabilizer> mStabilizer;
 
     std::mutex mSlotLock;
     std::condition_variable mSlotReturned;
