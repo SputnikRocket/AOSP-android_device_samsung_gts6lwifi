@@ -3,8 +3,8 @@
 How stock's libraries talk to Samsung's keymaster, Gatekeeper and fingerprint
 applications, for HALs of this device's own. Read from the code of stock's
 `gatekeeper.mdfpp.so`, `libskeymaster4device.so`, `libkeymaster_helper.so`,
-`libbauthtzcommon.so`, `libbauthserver.so`, `libegis_fp_normal_sensor_test.so`
-and, where named, its kernel. No code of theirs is here, and **nothing here has
+`libbauthtzcommon.so`, `libbauthserver.so`, `libegis_fp_normal_sensor_test.so`,
+its fingerprint service and, where named, its kernel. No code of theirs is here, and **nothing here has
 been tried on the tablet**.
 
 Numbers are little-endian and offsets are in bytes unless a line says
@@ -151,9 +151,10 @@ the HMAC is shared, moves a saved key box into it and deletes the original.
 ## Fingerprint
 
 The tablet's sensor is an Egis ET713 (Samsung's sensor type 8). Stock has two
-applications for that type, `securefp` and `dualfp`, for two versions of the
-matching, and remembers which one its templates are for. With no templates it
-takes `securefp`. Which of them the firmware partition has is to be checked.
+applications for that type, `securefp` and `dualfp`. This tablet uses
+**`dualfp`**: the library takes it for the model in the sensor's device tree
+node ("T865", on the Wi-Fi tablet too), and only the A505, A705, A707 and A805
+can switch to the other, with control operation 0x5c.
 The buffer is 0x1f41c0 bytes.
 
 ### Commands
@@ -181,23 +182,31 @@ A command starts with its number. Sizes include padding to 64 bytes. *ret* is
 | --- | --- | --- |
 | Prepare | +8 step, +0xc calibration, +0x8000c its length | +0 next, +4 ret, +8 wait in ms, +0xc calibration, +0x8000c its length |
 | Enroll, start | +8 step, +0xc user (0x100), +0x10c its number for the finger, +0x110 7, +0x114 store path (up to 100) | +0 next, +4 ret, +8 wait |
-| Enroll, capture | +8 step | +0 next, +4 ret, +8 wait, +0x10 progress in %, +0x1c template (up to 0x8c000), +0x8c01c its length |
-| Identify, start | +8 step, +0xc user, +0x10c templates (up to 0x8c000), +0x8c10c their length, +0x8c110 the user's secure ID blob (up to 0x400), +0x8c510 its length, +0x8c514 token (69) with the challenge, +0x8c559 store path | +0 next, +4 ret, +8 wait, +0xc IDs of the templates (up to 400), +0x19c their length |
-| Identify, capture | +8 step | +0 next, +4 ret, +8 wait, +0x10 and +0x14 the result (the finger, or why there is no match), +0x38 updated template, +0x8c038 its length, +0xfa040 token (69), good only if the word at +0xfa085 is 1 |
+| Enroll, capture | +8 step | +0 next, +4 ret, +8 wait, +0xc what is wrong with the image, +0x10 progress in %, +0x1c template (up to 0x8c000), +0x8c01c its length |
+| Identify, start | +4 which piece of the templates, +8 step, +0xc user, +0x10c templates (up to 0x8c000), +0x8c10c their length, +0x8c110 the user's secure ID blob (up to 0x400), +0x8c510 its length, +0x8c514 token (69) with the challenge, +0x8c559 store path | +0 next, +4 ret, +8 wait, +0xc IDs of the templates (up to 400), +0x19c their length |
+| Identify, capture | +8 step | +0 next, +4 ret, +8 wait, +0xc what is wrong with the image, +0x10 why there is no match, +0x14 the finger, +0x38 updated template, +0x8c038 its length, +0xfa040 token (69), good only if the word at +0xfa085 is 1 |
 | Finish, both | +8 step | +0 next, +4 ret, +0x10 wait, +0x14 data (up to 0x6e000), +0x6e014 its length |
 | Cancel | +4 0x19 | +4 ret |
-| Control | +4 argument, +8 operation, +0xc user, +0x10c data (up to 0xfa000), +0xfa10c its length | +0 next, +4 ret, +0xc data, +0xfa00c its length |
+| Control | +4 argument, +8 operation, +0xc user, +0x10c data (up to 0xfa000), +0xfa10c its length | +0 next, +4 ret, +0xc data, +0xfa00c its length, which holds the room for it **before** the command is sent |
 | Token | +4 token (69), +0x49 operation, +0x4d data (up to 0x400), +0x44d its length | +4 ret, +8 data, +0x408 its length |
-| Set the token key | +4 wrapped key (up to 0x400), +0x404 its length | +4 ret |
+| Set the token key | +4 wrapped key (up to 0x400), +0x404 its length | +4 ret, +8 the key for control 0x31, +0x80008 its length |
 
-Identify takes the templates in pieces of 0x8c000 bytes, one start for each.
+Identify takes the templates in pieces of 0x8c000 bytes, one start for each. A
+piece that isn't full is the last.
+
+Results (*ret*): 0x1c the calibration doesn't fit, 0x20 no match, 0x26 the
+sensor is broken, 0x27 a bad image, 0x29 the finger can't be enrolled, 0x30
+too long a wait. What is wrong with an image is in bits: 0x8000000 only a part
+of the finger, 0x80000000 too little of it, 0x2000 dirt, 0x100 too slow, 0x2
+too fast.
 
 Control operations seen: 0x18 pause or resume, 0x2b begin enrolling (returns
 the challenge, 8 bytes, big-endian), 0x2c end enrolling, 0x2d make the user's
 secure ID blob, 0x2e get the authenticator ID from it (8 bytes, big-endian),
 0x31 set the token key again, 0x41 SPI state, 0x50 battery temperature (tenths
 of a degree), 0x51 and 0x52 load and save the background data (in pieces of
-0xfa000), 0x57 whether the finger is lit (one byte), 0x58 the tablet's model.
+0xfa000), 0x57 whether the finger is lit (one byte), 0x58 the tablet's model ("T865", in
+10 bytes). Stock loads the background data empty, and never saves it.
 Stock's library also numbers calls that never reach the application: 0x53,
 0x54, 0x5b and 0x5c.
 
@@ -255,9 +264,9 @@ wrapped for it:
    bytes. The answer is written **over the command**, not in the response.
 2. A second application, `authhat` (buffer 0x800): command 1 with the wrapped
    key (0x400: +4 key, +0x3ec its length; response 0x40), then command 2
-   (0x40: +4 1 or 2, by sensor type), which answers with the key wrapped for
+   (0x40: +4 1 for `securefp`, 2 for `dualfp`), which answers with the key wrapped for
    the fingerprint application (0x400: key, +0x3e8 its length, +0x3ec ret).
-3. That key goes to `securefp` with command 0xf.
+3. That key goes to `dualfp` with command 0xf.
 
 So fingerprints can only unlock keys once KeyMint is on `skeymast` too.
 
@@ -276,7 +285,8 @@ The finger comes from the touchscreen. LineageOS tells stock's library when
 the panel is lit, and that is what ends step 4. In AOSP 17 it is
 `ISession.onUiReady()`, which comes once the light is on, and `onPointerUp()`
 for step 3. Sensor position, from LineageOS: centre (800, 2386), radius 83
-pixels.
+pixels, on the upright tablet. On the panel, a landscape one, that is
+(2386, 800).
 
 The light is stock's "finger mask": the panel at high brightness with ACL off,
 from the frame that has the green circle, set after the panel's tearing effect
@@ -285,23 +295,25 @@ signal and undone the same way.
 ## What the kernel's driver allows
 
 `qseecomtee` puts the command and the response in one buffer, one after the
-other, and takes up to 16 MiB, so every command above fits but one: it copies
-back only the response, and `skeymast`'s 0x203 answers over the command. It
-needs the command to be allowed as an input and output parameter for that.
+other, and takes up to 16 MiB, so every command above fits. A command passed as
+an input and output parameter comes back with what the application wrote over
+it, for `skeymast`'s 0x203. A response passed as one goes to the application as
+the caller filled it, for the fingerprint application's control operations.
 
-## What can be built
+## What is built from it
 
-* **Gatekeeper HAL**: everything needed is above. It can't be used alone.
-* **KeyMint HAL**: keys in the secure world, with shared secret and secure
-  clock, can be written from the above. It can't be all of Android 17's
+* **Gatekeeper and KeyMint HALs** ([`keymint/`](../keymint/README.md)): keys in
+  the secure world, with shared secret and secure clock. It can't be all of Android 17's
   KeyMint, because the application is a keymaster 4 one. It has no attest keys
   (`ATTEST_KEY`), ECDH, Curve 25519, ML-DSA, remote key provisioning, or
   commands for `earlyBootEnded()` and `deviceLocked()`. keystore2's
   `km_compat` meets the same gap for old keymasters, and sends ECDH keys to
   software KeyMint.
-* **Fingerprint HAL**: enroll and identify can be written from the above. It
-  also needs the sensor's power and reset, the light in the display driver,
-  and the 0x203 change to the kernel's driver.
+* **Fingerprint HAL** ([`fingerprint/`](../fingerprint/README.md)): enroll and
+  identify. The light under the finger is SystemUI's and the backlight's, as
+  mainline's display driver has no finger mask.
 
 The first thing to check on the tablet is the same for all of them: that
-`skeymast` and `securefp` load ([how](../qsee-supplicant/README.md)).
+`skeymast`, `authhat` and `dualfp` load ([how](../qsee-supplicant/README.md)).
+Then, whether `dualfp` takes the token that ends a lockout (Token, operation 1):
+Android's has 0 for its challenge.

@@ -40,7 +40,7 @@ and the kernel tree has its own.
 | KeyMint, Gatekeeper | Software implementations (see [Security](#security)). The kernel's driver for Samsung's trusted applications (qseecom), and [the daemon that serves them](qsee-supplicant/README.md), are there to be tested. [HALs on them](keymint/README.md) can be built in with `GTS6LWIFI_SECURE_KEYS=true`, untested too | [secure world](bringup-notes/secure-world.md) |
 | S Pen (Wacom W9021) | To be tested: position, pressure, tilt, hovering and the side button, through the kernel's input driver, without a HAL. Not there: the pen's Bluetooth button and gestures | [S Pen](bringup-notes/s-pen.md) |
 | Location (GNSS) | To be tested: positions, satellites, NMEA, raw measurements (with full tracking, and the satellites' positions), the second band (L5), a low power mode, up to 10 reports per second, energy use, geofences, batches and a satellite blocklist from the modem's GNSS engine, through this device's HAL, with predicted orbits from Qualcomm's servers for a faster first fix | [location](bringup-notes/location.md) |
-| Fingerprint | Not yet | |
+| Fingerprint | Written, not tried yet: [this device's HAL](fingerprint/README.md) on Samsung's trusted application, built in with `GTS6LWIFI_SECURE_KEYS=true`, as it needs KeyMint in the secure world | [Secure world](bringup-notes/secure-world.md) |
 
 ## Partitions
 
@@ -860,8 +860,8 @@ depended on, and the AIDL HALs that replace them here.
 * **Untested on the tablet**, for Wi-Fi: the packet filter and the search for
   known networks in the WLAN firmware, faster roaming, and the choice of the
   hotspot's channel.
-* No fingerprint sensor yet, and the S Pen, the cameras and location are to be
-  tested.
+* The fingerprint sensor has yet to be tried, and the S Pen, the cameras and
+  location are to be tested.
 
 ## Diagnostic builds
 

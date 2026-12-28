@@ -24,7 +24,7 @@ instead, for the HALs that will use the [secure world](secure-world.md).
 | [Remote processors](remote-processors.md) | 12 |
 | [Location](location.md) | 20 |
 | [Sensors](sensors.md) | 41 |
-| [Secure world](secure-world.md) | 3 |
+| [Secure world](secure-world.md) | 11 |
 | [Vibrator](vibrator.md) | 12 |
 | [Keys and cover](keys-and-cover.md) | 8 |
 | [Storage](storage.md) | 26 |

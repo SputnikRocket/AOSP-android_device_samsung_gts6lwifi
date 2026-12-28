@@ -38,7 +38,7 @@ device uses AOSP's, on the mainline drivers.
 | `android.hardware.vibrator` (AIDL, sysfs), `vendor.samsung.hardware.vibrator@2.2` | The downstream motor driver (msm_vibrator: a coin motor on a regulator) | `android.hardware.vibrator`: this device's ([`vibrator`](vibrator)), over mainline's regulator-haptic input device |
 | `vendor.samsung.hardware.light` | | Not needed: drm_hwcomposer sets the backlight |
 | `android.hardware.usb@1.3` | Samsung's CCIC driver's sysfs | `android.hardware.usb`: this tablet's (`usb/`), over the kernel's Type-C port (`/sys/class/typec`) and its two chips' attributes, for Settings' USB preferences, turning USB data off, and moisture warnings; init sets up the USB gadget |
-| `vendor.samsung.hardware.biometrics.fingerprint@3.0` | The sensor's trusted app, through qseecom | None |
+| `vendor.samsung.hardware.biometrics.fingerprint@3.0` | The sensor's trusted app, through qseecom; the panel's finger mask in Samsung's display driver | With `GTS6LWIFI_SECURE_KEYS=true`, `android.hardware.biometrics.fingerprint`: this device's ([`fingerprint`](fingerprint)), on the same trusted app, with the light by SystemUI. Unlike stock's, a lockout survives a restart |
 | `android.hardware.memtrack@1.0` | kgsl | Not needed (optional) |
 | `android.hardware.configstore@1.1`, `android.hardware.atrace@1.0`, `android.hardware.dumpstate@1.1`, `android.hardware.neuralnetworks@1.3` | | Not needed: deprecated, or optional |
 
