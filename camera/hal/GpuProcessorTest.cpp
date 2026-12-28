@@ -138,6 +138,39 @@ TEST_F(GpuProcessorTest, ScalesAndConverts) {
     EXPECT_LE(worst, 2.0f);
 }
 
+TEST_F(GpuProcessorTest, FollowsAWarp) {
+    // The frame turned by a half around its middle, and larger towards the bottom
+    Warp warp;
+    for (int row = 0; row <= Warp::kRows; row++) {
+        for (int column = 0; column <= Warp::kColumns; column++) {
+            const float y = static_cast<float>(row) / Warp::kRows;
+            const float x = static_cast<float>(column) / Warp::kColumns;
+            warp.at(column, row) = {(0.9f - 0.8f * x) * kFrame.width,
+                                    (0.9f - 0.8f * y * y) * kFrame.height};
+        }
+    }
+    GpuProcessor::Settings settings;
+    settings.crop = {0, 0, 0.8f * kFrame.width, 0.8f * kFrame.height};
+    settings.warp = &warp;
+    ASSERT_TRUE(mProcessor->draw(*mFrame, *mPicture, settings));
+    ASSERT_TRUE(mProcessor->finish());
+
+    float worst = 0;
+    ASSERT_TRUE(mPictureBuffer->readNv12(kPicture, [&](const Nv12View& view) {
+        for (int y = 0; y < kPicture.height; y++) {
+            for (int x = 0; x < kPicture.width; x++) {
+                const float across = (static_cast<float>(x) + 0.5f) / kPicture.width;
+                const float down = (static_cast<float>(y) + 0.5f) / kPicture.height;
+                const float red = 0.9f - 0.8f * across;
+                const float green = 0.9f - 0.8f * down * down;
+                const float luma = 255 * (0.299f * red + 0.587f * green + 0.114f * kBlue);
+                worst = std::max(worst, std::abs(luma - view.luma[y * view.lumaStride + x]));
+            }
+        }
+    }));
+    EXPECT_LE(worst, 2.5f);
+}
+
 TEST_F(GpuProcessorTest, AppliesTheToneCurve) {
     // Turns the brightness around, and gives the channels different ranges
     ToneCurve curve;

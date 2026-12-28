@@ -16,6 +16,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -34,6 +35,24 @@ struct Rect {
     float top = 0;
     float width = 0;
     float height = 0;
+};
+
+struct Point {
+    float x = 0;
+    float y = 0;
+};
+
+// What a picture shows of a frame, if that isn't a rectangle: where the nodes of
+// a grid over all of the picture are in the frame, row by row from the top
+struct Warp {
+    // More rows, because the sensor reads the frame's lines one after the other
+    static constexpr int kColumns = 4;
+    static constexpr int kRows = 16;
+
+    std::array<Point, (kColumns + 1) * (kRows + 1)> nodes;
+
+    Point& at(int column, int row) { return nodes[row * (kColumns + 1) + column]; }
+    const Point& at(int column, int row) const { return nodes[row * (kColumns + 1) + column]; }
 };
 
 // The largest part of a rectangle with the size's aspect ratio, in its middle

@@ -24,7 +24,9 @@
 #include <drm_fourcc.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <string>
 
 namespace gts6lwifi {
@@ -37,11 +39,22 @@ constexpr EGLTimeKHR kTimeoutNs = 1'000'000'000;
 // each the average of four pixels of the frame: enough to scale down by 16
 constexpr int kMaxTaps = 8;
 
-// One triangle over the whole picture
+// A corner of a triangle, as the vertex shader takes it
+struct Vertex {
+    Point place;     // in the picture, from 0 to 1
+    Point position;  // in the frame, in pixels
+};
+
+constexpr GLuint kPlaceAttribute = 0;
+constexpr GLuint kPositionAttribute = 1;
+
 constexpr char kVertexShader[] = R"(#version 300 es
+layout(location = 0) in vec2 place;
+layout(location = 1) in vec2 frame_position;
+out highp vec2 position;
 void main() {
-    vec2 corner = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
-    gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
+    position = frame_position;
+    gl_Position = vec4(place * 2.0 - 1.0, 0.0, 1.0);
 }
 )";
 
@@ -50,7 +63,7 @@ constexpr char kVersion[] = "#version 300 es\n";
 constexpr char kCommonShader[] = R"(
 precision highp float;
 uniform highp sampler2D frame;
-uniform vec2 crop;        // its corner in the frame, in pixels
+in vec2 position;         // of the plane's pixel in the frame, in pixels
 uniform vec2 step_size;   // one pixel of the plane in the frame, in pixels
 uniform int taps;         // samples in each direction for a pixel
 uniform int radius;       // of the noise reduction, in pixels of the plane
@@ -98,7 +111,6 @@ vec3 average(vec2 position) {
 constexpr char kLumaShader[] = R"(
 out float value;
 void main() {
-    vec2 position = crop + gl_FragCoord.xy * step_size;
     float center = dot(average(position), weights);
     float luma = center;
     if (radius > 0 || sharpness > 0.0) {
@@ -137,7 +149,6 @@ vec3 convert(vec3 rgb) {
     return vec3(luma, rgb.b - luma, rgb.r - luma);
 }
 void main() {
-    vec2 position = crop + gl_FragCoord.xy * step_size;
     vec3 center = convert(average(position));
     vec2 chroma = center.yz;
     if (radius > 0) {
@@ -306,6 +317,15 @@ bool GpuProcessor::initialize() {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glActiveTexture(GL_TEXTURE0);
 
+    glGenBuffers(1, &mVertexBuffer);
+    glBindBuffer(GL_ARRAY_BUFFER, mVertexBuffer);
+    glEnableVertexAttribArray(kPlaceAttribute);
+    glVertexAttribPointer(kPlaceAttribute, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                          reinterpret_cast<const void*>(offsetof(Vertex, place)));
+    glEnableVertexAttribArray(kPositionAttribute);
+    glVertexAttribPointer(kPositionAttribute, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                          reinterpret_cast<const void*>(offsetof(Vertex, position)));
+
     // The planes take the values as they are. The frame is texture unit 0, the
     // tone curve unit 1.
     glDisable(GL_DITHER);
@@ -318,7 +338,6 @@ bool GpuProcessor::linkPrograms(const char* options, Programs* programs) {
         Program& program = (*programs)[plane];
         program.id = linkProgram(std::string(kVersion) + options + kCommonShader + sources[plane]);
         if (program.id == 0) return false;
-        program.crop = glGetUniformLocation(program.id, "crop");
         program.step = glGetUniformLocation(program.id, "step_size");
         program.taps = glGetUniformLocation(program.id, "taps");
         program.radius = glGetUniformLocation(program.id, "radius");
@@ -336,6 +355,7 @@ GpuProcessor::~GpuProcessor() {
         for (const Program& program : mPrograms) glDeleteProgram(program.id);
         for (const Program& program : mToneCurvePrograms) glDeleteProgram(program.id);
         glDeleteTextures(1, &mToneCurveTexture);
+        glDeleteBuffers(1, &mVertexBuffer);
         eglMakeCurrent(mDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
         eglDestroyContext(mDisplay, mContext);
     }
@@ -397,6 +417,40 @@ std::unique_ptr<GpuProcessor::Picture> GpuProcessor::importPicture(int fd, Size 
     return picture;
 }
 
+GLsizei GpuProcessor::setTriangles(const Settings& settings) {
+    // Two triangles for each field of the grid, or one over the whole picture
+    std::array<Vertex, Warp::kColumns * Warp::kRows * 6> vertices;
+    size_t count = 0;
+    if (settings.warp != nullptr) {
+        const Warp& warp = *settings.warp;
+        const auto add = [&](int column, int row) {
+            vertices[count++] = {{static_cast<float>(column) / Warp::kColumns,
+                                  static_cast<float>(row) / Warp::kRows},
+                                 warp.at(column, row)};
+        };
+        for (int row = 0; row < Warp::kRows; row++) {
+            for (int column = 0; column < Warp::kColumns; column++) {
+                add(column, row);
+                add(column + 1, row);
+                add(column, row + 1);
+                add(column, row + 1);
+                add(column + 1, row);
+                add(column + 1, row + 1);
+            }
+        }
+    } else {
+        const Rect& crop = settings.crop;
+        for (const Point place : {Point{0, 0}, Point{2, 0}, Point{0, 2}}) {
+            vertices[count++] = {
+                    place, {crop.left + place.x * crop.width, crop.top + place.y * crop.height}};
+        }
+    }
+
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(count * sizeof(Vertex)), vertices.data(),
+                 GL_STREAM_DRAW);
+    return static_cast<GLsizei>(count);
+}
+
 bool GpuProcessor::draw(const Frame& frame, const Picture& picture, const Settings& settings) {
     const EncodingValues values = valuesOf(settings.encoding);
 
@@ -408,6 +462,7 @@ bool GpuProcessor::draw(const Frame& frame, const Picture& picture, const Settin
     }
     const Programs& programs = settings.toneCurve != nullptr ? mToneCurvePrograms : mPrograms;
 
+    const GLsizei vertices = setTriangles(settings);
     glBindTexture(GL_TEXTURE_2D, frame.mTexture);
     for (int plane = 0; plane < 2; plane++) {
         const Program& program = programs[plane];
@@ -426,7 +481,6 @@ bool GpuProcessor::draw(const Frame& frame, const Picture& picture, const Settin
         glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &attachment);
         glViewport(0, 0, size.width, size.height);
         glUseProgram(program.id);
-        glUniform2f(program.crop, settings.crop.left, settings.crop.top);
         glUniform2f(program.step, stepX, stepY);
         glUniform1i(program.taps, taps);
         glUniform1i(program.radius, filter ? settings.denoiseRadius : 0);
@@ -434,7 +488,7 @@ bool GpuProcessor::draw(const Frame& frame, const Picture& picture, const Settin
         glUniform1f(program.sharpness, filter ? settings.sharpness : 0);
         glUniform3fv(program.weights, 1, values.weights);
         glUniform4fv(program.range, 1, values.range);
-        glDrawArrays(GL_TRIANGLES, 0, 3);
+        glDrawArrays(GL_TRIANGLES, 0, vertices);
     }
     return succeeded("draw");
 }
