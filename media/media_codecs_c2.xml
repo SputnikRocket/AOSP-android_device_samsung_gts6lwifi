@@ -31,6 +31,7 @@
             <Limit name="frame-rate" range="1-480" />
             <Limit name="concurrent-instances" max="16" />
             <Feature name="adaptive-playback" />
+            <Feature name="low-latency" />
             <Feature name="can-swap-width-height" required="true" />
             <Limit name="performance-point-4096x2304" value="60" />
             <Limit name="performance-point-4096x2160" value="96" />
@@ -47,6 +48,7 @@
             <Limit name="frame-rate" range="1-480" />
             <Limit name="concurrent-instances" max="16" />
             <Feature name="adaptive-playback" />
+            <Feature name="low-latency" />
             <Feature name="can-swap-width-height" required="true" />
             <Limit name="performance-point-4096x2304" value="60" />
             <Limit name="performance-point-4096x2160" value="96" />
@@ -74,6 +76,7 @@
             <Limit name="frame-rate" range="1-240" />
             <Limit name="concurrent-instances" max="16" />
             <Feature name="adaptive-playback" />
+            <Feature name="low-latency" />
             <Feature name="can-swap-width-height" required="true" />
             <Limit name="performance-point-4096x2304" value="24" />
             <Limit name="performance-point-4096x2160" value="30" />
@@ -90,6 +93,7 @@
             <Limit name="frame-rate" range="1-480" />
             <Limit name="concurrent-instances" max="6" />
             <Feature name="adaptive-playback" />
+            <Feature name="low-latency" />
             <Feature name="can-swap-width-height" required="true" />
             <Limit name="performance-point-4096x2304" value="60" />
             <Limit name="performance-point-4096x2160" value="96" />
