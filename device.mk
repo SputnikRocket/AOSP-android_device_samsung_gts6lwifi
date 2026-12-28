@@ -207,6 +207,11 @@ PRODUCT_COPY_FILES += \
 # chasing GPU faults: setprop persist.vendor.gts6lwifi.ubwc 0, then reboot
 # (init.gts6lwifi.rc)
 
+# UBWC for the pictures of videos too, off until it has been tried on the
+# tablet: the decoder then writes each picture once, not twice, and the display
+# controller and the GPU read less. To try it:
+# setprop persist.vendor.gts6lwifi.video_ubwc 1, then reboot
+
 # The MSM display driver takes over from simpledrm (the bootloader's splash)
 # but keeps DRM minor 1: there is no card0 for drm_hwcomposer to start from.
 PRODUCT_VENDOR_PROPERTIES += \
