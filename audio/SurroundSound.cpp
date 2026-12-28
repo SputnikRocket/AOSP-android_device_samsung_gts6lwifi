@@ -39,6 +39,12 @@
  *     to the listener with the tablet on a table. The ambience is also a little
  *     later there, so that it is around and not between the speakers. The lows
  *     are the same at both: one pair alone has little of them.
+ *     That is for a tablet in any position. Given its pitch, it goes by where
+ *     the listener is instead: lying flat, its bottom is nearer to them, by
+ *     some centimetres. So that the middle stays in the middle for them, the
+ *     nearer pair plays quieter and later, as loudspeakers at unequal distances
+ *     are aligned. The ambience moves from the bottom, beneath the listener,
+ *     to the top as the tablet is raised, where it is above the picture.
  *     A bed's front channels are taken apart in the same way; its centre is in
  *     the middle, and its surround is placed as the sides are. The front and
  *     the surround play at both pairs as well, but louder at their own.
@@ -90,6 +96,15 @@ constexpr float kSidesBottom = 0.9f;
 constexpr float kAmbienceTop = 0.8f;
 constexpr float kAmbienceBottom = 1.2f;
 constexpr size_t kBottomDelay = 2;
+// The same for the sides with the tablet facing the listener; the ambience has
+// the two the other way around then
+constexpr float kSidesFacing = 1;
+// The listener, with a known pitch: how far away, and how far off the screen's
+// middle, towards its bottom, as the tablet lies flat. Raised by as much, it
+// faces them, and as it is raised further, they hold it so that it does.
+constexpr float kListenerMetres = 0.45f;
+constexpr float kFlatDegrees = 50;
+constexpr float kSpeedOfSound = 343;
 // How loud a bed's front and its surround are at their own end of the screen,
 // and at the other one: as loud in all as from their own alone
 constexpr float kBedOwnEnd = 0.87f;
@@ -161,7 +176,6 @@ float keep(float seconds, size_t block, float sampleRate) {
 // lifts the high frequencies at the near ear and takes them off at the far)
 Complex headResponse(float frequencyHz, float incidenceDegrees) {
     constexpr float kRadius = 0.0875f;
-    constexpr float kSpeedOfSound = 343;
     constexpr float kAlphaMin = 0.1f;
     constexpr float kThetaMin = 150;
     const float theta = std::abs(incidenceDegrees);
@@ -436,7 +450,43 @@ SurroundSound::Amounts SurroundSound::targetAmounts() const {
         amounts.ambienceDb = std::min(amounts.ambienceDb, 0.0f);
         amounts.reflections = 0;
     }
+    amounts.ends = targetEnds();
     return amounts;
+}
+
+SurroundSound::Ends SurroundSound::targetEnds() const {
+    Ends ends = {.sidesTop = kSidesTop,
+                 .sidesBottom = kSidesBottom,
+                 .ambienceTop = kAmbienceTop,
+                 .ambienceBottom = kAmbienceBottom};
+    if (!mPitchDegrees.has_value() || !isTablet()) {
+        return ends;
+    }
+    // Past upright, the screen looks down, on a listener who lies: from there
+    // to upside down it faces them, too
+    const float pitch = *mPitchDegrees < -90 ? 180 : std::max(*mPitchDegrees, 0.0f);
+    const float facing = step(pitch, 0, kFlatDegrees);
+    ends.sidesTop = between(kSidesTop, kSidesFacing, facing);
+    ends.sidesBottom = between(kSidesBottom, kSidesFacing, facing);
+    ends.ambienceTop = between(kAmbienceTop, kAmbienceBottom, facing);
+    ends.ambienceBottom = between(kAmbienceBottom, kAmbienceTop, facing);
+
+    // The distances of the pairs from the listener, in relation to that of the
+    // screen's middle. How far up a pair is on the screen is how far to the
+    // side it is with the screen turned.
+    const float up = std::tan(
+            (mOutput == Output::kSpeakersWide ? kNarrowSpeakerDegrees : kWideSpeakerDegrees) * kPi /
+            180);
+    const float off = std::sin(kFlatDegrees * (1 - facing) * kPi / 180);
+    const float top = std::sqrt(1 + up * up + 2 * up * off);
+    const float bottom = std::sqrt(1 + up * up - 2 * up * off);
+    // The sound of each falls with its distance. The power of both together
+    // stays what it is without the gains.
+    const float level = std::sqrt(1 + up * up);
+    ends.gainTop = top / level;
+    ends.gainBottom = bottom / level;
+    ends.bottomLagSeconds = (top - bottom) * kListenerMetres / kSpeedOfSound;
+    return ends;
 }
 
 // The filters that place the sides and the ambience: what a head does to
@@ -527,6 +577,13 @@ void SurroundSound::processBlock() {
     glide(mAmounts.leveling, target.leveling);
     glide(mAmounts.maxBoostDb, target.maxBoostDb);
     glide(mAmounts.tone, target.tone);
+    glide(mAmounts.ends.sidesTop, target.ends.sidesTop);
+    glide(mAmounts.ends.sidesBottom, target.ends.sidesBottom);
+    glide(mAmounts.ends.ambienceTop, target.ends.ambienceTop);
+    glide(mAmounts.ends.ambienceBottom, target.ends.ambienceBottom);
+    glide(mAmounts.ends.gainTop, target.ends.gainTop);
+    glide(mAmounts.ends.gainBottom, target.ends.gainBottom);
+    glide(mAmounts.ends.bottomLagSeconds, target.ends.bottomLagSeconds);
 
     render();
     limit();
@@ -724,6 +781,10 @@ void SurroundSound::render() {
     const bool bed = isBed();
     const bool tablet = isTablet();
     const float width = mAmounts.width;
+    const Ends& ends = mAmounts.ends;
+    // The bottom's lag, as a phase that grows from bin to bin
+    const Complex lagPerBin = std::polar(1.0f, -2 * kPi * mBinHz * ends.bottomLagSeconds);
+    Complex lag = 1;
     Complex* const sumsNow = mAmbienceSums[mHistoryIndex].data();
     Complex* const differencesNow = mAmbienceDifferences[mHistoryIndex].data();
     const Complex* const sumsAtBottom = mAmbienceSums[ago(kBottomDelay)].data();
@@ -780,7 +841,7 @@ void SurroundSound::render() {
 
         // One pair of channels, with so much of each part
         const auto pair = [&](Spectrum& pairLeft, Spectrum& pairRight, float sides, Complex ambSum,
-                              Complex ambDifference, float surround) {
+                              Complex ambDifference, float surround, Complex aligned) {
             const Complex placedSum = sidesSum * sides + surroundSum * surround;
             const Complex placedDifference =
                     sidesDifference * sides + surroundDifference * surround;
@@ -789,28 +850,29 @@ void SurroundSound::render() {
             const Complex difference = (times(placedDifference, sideFilter) +
                                         times(ambDifference + reflections, ambienceFilter)) *
                                        restGain;
-            pairLeft[k] = (sum + difference) * gain;
-            pairRight[k] = (sum - difference) * gain;
+            pairLeft[k] = times(sum + difference, aligned) * gain;
+            pairRight[k] = times(sum - difference, aligned) * gain;
         };
         if (!tablet) {
             pair(mOutSpectrum[0], mOutSpectrum[1], 1, ambienceSum * ambienceGain,
-                 ambienceDifference * ambienceGain, 1);
+                 ambienceDifference * ambienceGain, 1, 1);
             continue;
         }
         const float ownEnd = between(1, kBedOwnEnd, apart);
         const float otherEnd = between(1, kBedOtherEnd, apart);
-        const float sidesTop = bed ? ownEnd : between(1, kSidesTop, placed);
-        const float sidesBottom = bed ? otherEnd : between(1, kSidesBottom, placed);
-        const float top = between(1, kAmbienceTop, placed) * ambienceGain * front;
-        const float bottom = between(1, kAmbienceBottom, placed) * ambienceGain * front;
+        const float sidesTop = bed ? ownEnd : between(1, ends.sidesTop, placed);
+        const float sidesBottom = bed ? otherEnd : between(1, ends.sidesBottom, placed);
+        const float top = between(1, ends.ambienceTop, placed) * ambienceGain * front;
+        const float bottom = between(1, ends.ambienceBottom, placed) * ambienceGain * front;
         const Complex sumLater = sumsAtBottom[k];
         const Complex differenceLater = differencesAtBottom[k];
         pair(mOutSpectrum[kTopLeft], mOutSpectrum[kTopRight], sidesTop, ambienceSum * top,
-             ambienceDifference * top, otherEnd);
+             ambienceDifference * top, otherEnd, between(1, ends.gainTop, apart));
         pair(mOutSpectrum[kBottomLeft], mOutSpectrum[kBottomRight], sidesBottom,
              (ambienceSum + (sumLater - ambienceSum) * placed) * bottom,
              (ambienceDifference + (differenceLater - ambienceDifference) * placed) * bottom,
-             ownEnd);
+             ownEnd, lag * between(1, ends.gainBottom, apart));
+        lag = times(lag, lagPerBin);
     }
     mHistoryIndex = (mHistoryIndex + 1) % kHistory;
 }

@@ -20,6 +20,7 @@
 #include <complex>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "ChannelBed.h"
@@ -56,6 +57,11 @@ class SurroundSound {
     // The gain is the volume that is already in the sound: its loudness is
     // evened out as if at full volume, so that the volume stays the user's
     void setContent(Content content, float gain);
+    // How far the tablet is raised from lying on its back, by the top of the
+    // screen: 90 degrees upright (ScreenPitch.h). The tablet's speakers then
+    // make up for where that puts them. Without it, they play as if it didn't
+    // matter.
+    void setPitch(std::optional<float> degrees) { mPitchDegrees = degrees; }
 
     // The corners of the screen for the tablet's speakers, stereo for others
     size_t outputChannels() const { return isTablet() ? kCornerCount : kStereoChannelCount; }
@@ -75,6 +81,17 @@ class SurroundSound {
     float speechScore() const { return mSpeech; }
 
   private:
+    // How loud the sides and the ambience are at the top and at the bottom of
+    // the screen, for the tablet's speakers; and for both ends to be as loud
+    // and as early at the listener as each other, a gain for each, and by how
+    // much the bottom is later
+    struct Ends {
+        float sidesTop = 1, sidesBottom = 1;
+        float ambienceTop = 1, ambienceBottom = 1;
+        float gainTop = 1, gainBottom = 1;
+        float bottomLagSeconds = 0;
+    };
+
     // How much of each: they glide from one mode's to the next one's
     struct Amounts {
         float width = 0;        // of the sides' placement, 0 to 1
@@ -85,6 +102,7 @@ class SurroundSound {
         float leveling = 0;     // of the distance to the target loudness
         float maxBoostDb = 0;   // the most the leveling adds
         float tone = 0;         // of the distance to a typical spectrum
+        Ends ends = {};
     };
 
     using Spectrum = std::vector<std::complex<float>>;
@@ -114,6 +132,7 @@ class SurroundSound {
     bool isBed() const { return mInputChannels == kBedChannelCount; }
 
     Amounts targetAmounts() const;
+    Ends targetEnds() const;
     void makeFilters();
     void processBlock();
     void analyse();
@@ -145,6 +164,7 @@ class SurroundSound {
     Mode mMode = Mode::kAuto;
     Content mContent = Content::kUnknown;
     float mContentGain = 1;
+    std::optional<float> mPitchDegrees;
 
     // The placement's filters, for the difference of the channels, and for
     // the sum of the ambience, which has no phase
