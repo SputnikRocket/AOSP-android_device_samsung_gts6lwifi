@@ -28,6 +28,7 @@ cc_library_shared {
     compile_multilib: "first",
     srcs: [
         "nl80211.cpp",
+        "packet_filter.cpp",
         "wifi_hal.cpp",
     ],
     header_libs: ["wifi_legacy_headers"],

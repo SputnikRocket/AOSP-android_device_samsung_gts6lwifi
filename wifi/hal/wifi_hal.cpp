@@ -36,6 +36,9 @@
  *  - wake on WLAN, so that the tablet stays connected while it sleeps;
  *  - another interface for the access point beside the station's.
  *
+ * One thing has no standard command, but one of Qualcomm's that our ath10k
+ * takes as well: the packet filter in the firmware (packet_filter.cpp).
+ *
  * The rest is left to the HAL's stubs (WIFI_ERROR_NOT_SUPPORTED): Android
  * then uses wpa_supplicant, hostapd and nl80211 itself, as it does with no HAL.
  */
@@ -81,6 +84,7 @@
 
 #include "interface.h"
 #include "nl80211.h"
+#include "packet_filter.h"
 
 struct wifi_info {
     std::mutex lock;
@@ -858,6 +862,9 @@ wifi_error init_wifi_vendor_hal_func_table(wifi_hal_fn* fn) {
     fn->wifi_get_firmware_version = halGetFirmwareVersion;
     fn->wifi_virtual_interface_create = halCreateVirtualInterface;
     fn->wifi_virtual_interface_delete = halDeleteVirtualInterface;
+    fn->wifi_get_packet_filter_capabilities = halGetPacketFilterCapabilities;
+    fn->wifi_set_packet_filter = halSetPacketFilter;
+    fn->wifi_read_packet_filter = halReadPacketFilter;
 
     return WIFI_SUCCESS;
 }
