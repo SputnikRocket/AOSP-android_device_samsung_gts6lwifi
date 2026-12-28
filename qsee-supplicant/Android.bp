@@ -1,0 +1,63 @@
+//
+// qsee-supplicant (https://github.com/wrobelda/qsee-supplicant), which
+// serves the secure world's trusted applications their files, and its loader
+// of applications, as its Makefile builds them (see README.md).
+//
+
+package {
+    default_applicable_licenses: ["device_samsung_gts6lwifi_qsee-supplicant_license"],
+}
+
+license {
+    name: "device_samsung_gts6lwifi_qsee-supplicant_license",
+    visibility: [":__subpackages__"],
+    license_kinds: [
+        "SPDX-license-identifier-BSD-2-Clause",
+        "SPDX-license-identifier-BSD-3-Clause-Clear",
+    ],
+    license_text: [
+        "LICENSE",
+        "LICENSES/BSD-3-Clause-Clear.txt",
+    ],
+}
+
+cc_defaults {
+    name: "gts6lwifi_qsee_defaults",
+    cflags: [
+        "-D_GNU_SOURCE",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+    local_include_dirs: ["include"],
+}
+
+cc_binary {
+    name: "gts6lwifi_qsee-supplicant",
+    stem: "qsee-supplicant",
+    defaults: ["gts6lwifi_qsee_defaults"],
+    vendor: true,
+    srcs: [
+        "src/fs.c",
+        "src/gpfs.c",
+        "src/handle_db.c",
+        "src/main.c",
+        "src/notify.c",
+        "src/path.c",
+        "src/services.c",
+        "src/transport_qseecom.c",
+    ],
+    init_rc: ["qsee-supplicant.rc"],
+}
+
+cc_binary {
+    name: "gts6lwifi_qsee-app-loader",
+    stem: "qsee-app-loader",
+    defaults: ["gts6lwifi_qsee_defaults"],
+    vendor: true,
+    srcs: [
+        "src/app_acquire.c",
+        "src/app_loader.c",
+        "src/notify.c",
+    ],
+}

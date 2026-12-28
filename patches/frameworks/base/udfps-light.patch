@@ -1,0 +1,374 @@
+SystemUI: Light the finger on an optical under-display fingerprint sensor
+
+AOSP leaves the light under the finger to the panel or the HAL. A HAL can raise
+the brightness of the panel, but has nothing to show on it, and mainline's
+display driver has no layer for it as stock kernels do.
+
+Add a color, config_udfpsLight, for devices that need SystemUI to show a spot
+of it over the sensor. The HAL is told that the UI is ready once the spot is on
+the screen, and then has the panel at its maximum brightness until it has the
+picture. The rest of the screen is dimmed by as much meanwhile, so that it
+looks as before.
+
+---
+diff --git a/packages/SystemUI/multivalentTests/src/com/android/systemui/biometrics/UdfpsDisplayModeTest.java b/packages/SystemUI/multivalentTests/src/com/android/systemui/biometrics/UdfpsDisplayModeTest.java
+index 5239966f..46d9ce5a 100644
+--- a/packages/SystemUI/multivalentTests/src/com/android/systemui/biometrics/UdfpsDisplayModeTest.java
++++ b/packages/SystemUI/multivalentTests/src/com/android/systemui/biometrics/UdfpsDisplayModeTest.java
+@@ -16,13 +16,19 @@
+ 
+ package com.android.systemui.biometrics;
+ 
++import static com.google.common.truth.Truth.assertThat;
++
++import static org.mockito.ArgumentMatchers.any;
+ import static org.mockito.ArgumentMatchers.eq;
++import static org.mockito.Mockito.doAnswer;
++import static org.mockito.Mockito.never;
+ import static org.mockito.Mockito.spy;
+ import static org.mockito.Mockito.verify;
+ import static org.mockito.Mockito.verifyNoMoreInteractions;
+ import static org.mockito.Mockito.when;
+ 
+ import android.content.Context;
++import android.graphics.Color;
+ import android.hardware.fingerprint.IUdfpsRefreshRateRequestCallback;
+ import android.os.RemoteException;
+ import android.testing.TestableLooper.RunWithLooper;
+@@ -33,6 +39,9 @@ import androidx.test.filters.SmallTest;
+ import com.android.systemui.SysuiTestCase;
+ import com.android.systemui.util.concurrency.FakeExecution;
+ 
++import kotlin.Unit;
++import kotlin.jvm.functions.Function0;
++
+ import org.junit.Before;
+ import org.junit.Test;
+ import org.junit.runner.RunWith;
+@@ -56,7 +65,11 @@ public class UdfpsDisplayModeTest extends SysuiTestCase {
+     @Mock
+     private Runnable mOnDisabled;
+ 
++    @Mock
++    private UdfpsLight mLight;
++
+     private final FakeExecution mExecution = new FakeExecution();
++    private Context mContextSpy;
+     private UdfpsDisplayMode mHbmController;
+ 
+     @Before
+@@ -64,15 +77,15 @@ public class UdfpsDisplayModeTest extends SysuiTestCase {
+         MockitoAnnotations.initMocks(this);
+ 
+         // Force mContext to always return DISPLAY_ID
+-        Context contextSpy = spy(mContext);
+-        when(contextSpy.getDisplayId()).thenReturn(DISPLAY_ID);
++        mContextSpy = spy(mContext);
++        when(mContextSpy.getDisplayId()).thenReturn(DISPLAY_ID);
+ 
+         // Set up mocks.
+         when(mAuthController.getUdfpsRefreshRateCallback()).thenReturn(mDisplayCallback);
+ 
+         // Create a real controller with mock dependencies.
+-        mHbmController = new UdfpsDisplayMode(contextSpy, mExecution, mAuthController,
+-                mUdfpsLogger);
++        mHbmController = new UdfpsDisplayMode(mContextSpy, mExecution, mAuthController,
++                mUdfpsLogger, null /* light */);
+     }
+ 
+     @Test
+@@ -92,6 +105,34 @@ public class UdfpsDisplayModeTest extends SysuiTestCase {
+         verify(mDisplayCallback).onRequestDisabled(eq(DISPLAY_ID));
+     }
+ 
++    @Test
++    public void lightsFingerBeforeItIsEnabled() {
++        final Function0<Unit>[] onShown = new Function0[1];
++        doAnswer(invocation -> {
++            onShown[0] = invocation.getArgument(0);
++            return null;
++        }).when(mLight).show(any());
++        final UdfpsDisplayMode displayMode = new UdfpsDisplayMode(mContextSpy, mExecution,
++                mAuthController, mUdfpsLogger, mLight);
++
++        displayMode.enable(mOnEnabled);
++        verify(mOnEnabled, never()).run();
++        onShown[0].invoke();
++        verify(mOnEnabled).run();
++
++        displayMode.disable(mOnDisabled);
++        verify(mLight).hide();
++        verify(mOnDisabled).run();
++    }
++
++    @Test
++    public void lightDimsTheRestOfTheScreen() {
++        assertThat(Color.alpha(UdfpsLight.Companion.dimColor(1f))).isEqualTo(0);
++        assertThat(Color.alpha(UdfpsLight.Companion.dimColor(0f))).isEqualTo(255);
++        // Half of the brightness is 73% of the color value
++        assertThat(Color.alpha(UdfpsLight.Companion.dimColor(0.5f))).isEqualTo(69);
++    }
++
+     @Test
+     public void mustNotEnableMoreThanOnce() throws RemoteException {
+         // First request to enable the UDFPS mode.
+diff --git a/packages/SystemUI/res/values/config.xml b/packages/SystemUI/res/values/config.xml
+index bc3f3ca8..929f3665 100644
+--- a/packages/SystemUI/res/values/config.xml
++++ b/packages/SystemUI/res/values/config.xml
+@@ -725,6 +725,12 @@
+         58.0001 29.2229,56.9551 26.8945,55.195
+     </string>
+ 
++    <!-- Color of the spot that lights a finger on an optical under-display fingerprint sensor, if
++         SystemUI has to show it. While it does, the HAL is expected to have the panel at its
++         maximum brightness, and SystemUI dims the rest of the screen by as much. Transparent, the
++         default, for devices whose panel or HAL lights the finger. -->
++    <color name="config_udfpsLight">@android:color/transparent</color>
++
+     <!-- The time (in ms) needed to trigger the device entry icon view's long-press affordance -->
+     <integer name="config_lockIconLongPress" translatable="false">200</integer>
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/biometrics/UdfpsDisplayMode.kt b/packages/SystemUI/src/com/android/systemui/biometrics/UdfpsDisplayMode.kt
+index 9de0189f..2ad2bf0f 100644
+--- a/packages/SystemUI/src/com/android/systemui/biometrics/UdfpsDisplayMode.kt
++++ b/packages/SystemUI/src/com/android/systemui/biometrics/UdfpsDisplayMode.kt
+@@ -19,6 +19,7 @@ package com.android.systemui.biometrics
+ import android.content.Context
+ import android.os.RemoteException
+ import android.os.Trace
++import androidx.annotation.VisibleForTesting
+ import com.android.systemui.auth.biometrics.fingerprint.udfps.UdfpsDisplayModeProvider
+ import com.android.systemui.util.concurrency.Execution
+ 
+@@ -26,15 +27,23 @@ private const val TAG = "UdfpsDisplayMode"
+ 
+ /**
+  * UdfpsDisplayMode configures the display for optimal UDFPS operation. For example, sets the
+- * display refresh rate that's optimal for UDFPS.
++ * display refresh rate that's optimal for UDFPS, and lights the finger if the device needs that.
+  */
+ class UdfpsDisplayMode
++@VisibleForTesting
+ constructor(
+     private val context: Context,
+     private val execution: Execution,
+     private val authController: AuthController,
+-    private val logger: UdfpsLogger
++    private val logger: UdfpsLogger,
++    private val light: UdfpsLight?,
+ ) : UdfpsDisplayModeProvider {
++    constructor(
++        context: Context,
++        execution: Execution,
++        authController: AuthController,
++        logger: UdfpsLogger,
++    ) : this(context, execution, authController, logger, UdfpsLight.create(context, authController))
+ 
+     // The request is reset to null after it's processed.
+     private var currentRequest: Request? = null
+@@ -67,7 +76,11 @@ constructor(
+             logger.e(TAG, "enable", e)
+         }
+ 
+-        onEnabled?.run() ?: logger.w(TAG, "enable | onEnabled is null")
++        if (light != null) {
++            light.show { onEnabled?.run() }
++        } else {
++            onEnabled?.run() ?: logger.w(TAG, "enable | onEnabled is null")
++        }
+         Trace.endSection()
+     }
+ 
+@@ -82,6 +95,7 @@ constructor(
+         }
+ 
+         Trace.beginSection("UdfpsDisplayMode.disable")
++        light?.hide()
+ 
+         try {
+             // Allow DisplayManager to unset the UDFPS refresh rate.
+diff --git a/packages/SystemUI/src/com/android/systemui/biometrics/UdfpsLight.kt b/packages/SystemUI/src/com/android/systemui/biometrics/UdfpsLight.kt
+new file mode 100644
+index 00000000..b0134913
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/biometrics/UdfpsLight.kt
+@@ -0,0 +1,178 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.systemui.biometrics
++
++import android.annotation.SuppressLint
++import android.content.Context
++import android.graphics.Canvas
++import android.graphics.Color
++import android.graphics.Paint
++import android.graphics.PixelFormat
++import android.graphics.Rect
++import android.util.RotationUtils
++import android.view.Choreographer
++import android.view.Gravity
++import android.view.Surface
++import android.view.View
++import android.view.WindowManager
++import androidx.annotation.ColorInt
++import androidx.annotation.VisibleForTesting
++import com.android.systemui.res.R
++import kotlin.math.pow
++import kotlin.math.roundToInt
++
++/** How the panel's light goes with the color values that it shows. */
++private const val DISPLAY_GAMMA = 2.2f
++
++/**
++ * Lights a finger on an optical under-display fingerprint sensor, for panels that can't do that by
++ * themselves: a spot of [R.color.config_udfpsLight] over the sensor.
++ *
++ * The fingerprint HAL raises the panel's brightness to its maximum when it is told that the UI is
++ * ready. The rest of the screen is dimmed here, so that it looks as it did before.
++ */
++class UdfpsLight
++private constructor(
++    private val context: Context,
++    private val authController: AuthController,
++    @param:ColorInt private val color: Int,
++) {
++    private val windowManager = context.getSystemService(WindowManager::class.java)!!
++    private var view: LightView? = null
++
++    /** Turns it on. [onShown] runs on this thread once it is on the screen, or never if hidden. */
++    fun show(onShown: () -> Unit) {
++        hide()
++        val brightness = context.display.brightnessInfo?.adjustedBrightness ?: 1f
++        view =
++            LightView(context, dimColor(brightness), color, ::sensorBounds, onShown).also {
++                windowManager.addView(it, layoutParams())
++            }
++    }
++
++    /** Turns it off, if it is on. */
++    fun hide() {
++        view?.let {
++            it.cancel()
++            windowManager.removeViewImmediate(it)
++        }
++        view = null
++    }
++
++    /** Where the sensor is in a window of this size, which fills the screen. */
++    private fun sensorBounds(width: Int, height: Int): Rect {
++        val center = authController.udfpsLocation ?: return Rect()
++        val radius = authController.udfpsRadius.roundToInt()
++        val rotation = context.display.rotation
++        val isTurned = rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270
++        return Rect(center.x - radius, center.y - radius, center.x + radius, center.y + radius)
++            .also {
++                RotationUtils.rotateBounds(
++                    it,
++                    if (isTurned) height else width,
++                    if (isTurned) width else height,
++                    rotation,
++                )
++            }
++    }
++
++    private fun layoutParams() =
++        WindowManager.LayoutParams(
++                WindowManager.LayoutParams.TYPE_NAVIGATION_BAR_PANEL,
++                Utils.FINGERPRINT_OVERLAY_LAYOUT_PARAM_FLAGS or
++                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
++                PixelFormat.TRANSLUCENT,
++            )
++            .apply {
++                title = "UdfpsLight"
++                fitInsetsTypes = 0
++                gravity = Gravity.TOP or Gravity.LEFT
++                layoutInDisplayCutoutMode =
++                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
++                privateFlags =
++                    WindowManager.LayoutParams.PRIVATE_FLAG_TRUSTED_OVERLAY or
++                        WindowManager.LayoutParams.PRIVATE_FLAG_EXCLUDE_FROM_SCREEN_MAGNIFICATION
++                // Not for screen readers
++                accessibilityTitle = " "
++            }
++
++    @SuppressLint("ViewConstructor")
++    private class LightView(
++        context: Context,
++        @param:ColorInt private val dimColor: Int,
++        @ColorInt lightColor: Int,
++        private val sensorBounds: (width: Int, height: Int) -> Rect,
++        private var onShown: (() -> Unit)?,
++    ) : View(context) {
++        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = lightColor }
++
++        init {
++            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
++        }
++
++        fun cancel() {
++            onShown = null
++        }
++
++        override fun onAttachedToWindow() {
++            super.onAttachedToWindow()
++            // The window is shown with the frame after its first one
++            viewTreeObserver.registerFrameCommitCallback {
++                post { Choreographer.getInstance().postFrameCallback { shown() } }
++            }
++        }
++
++        private fun shown() {
++            onShown?.invoke()
++            onShown = null
++        }
++
++        override fun onDraw(canvas: Canvas) {
++            val bounds = sensorBounds(width, height)
++            canvas.drawColor(dimColor)
++            canvas.drawCircle(
++                bounds.exactCenterX(),
++                bounds.exactCenterY(),
++                bounds.width() / 2f,
++                paint,
++            )
++        }
++    }
++
++    companion object {
++        /** Returns null if [R.color.config_udfpsLight] isn't set: the panel or the HAL does it. */
++        fun create(context: Context, authController: AuthController): UdfpsLight? {
++            val color = context.getColor(R.color.config_udfpsLight)
++            return if (color == Color.TRANSPARENT) {
++                null
++            } else {
++                UdfpsLight(context, authController, color)
++            }
++        }
++
++        /**
++         * What makes the panel at its maximum look as it does at [brightness], from 0 to 1 (the
++         * maximum), to which its light is proportional.
++         */
++        @VisibleForTesting
++        @ColorInt
++        fun dimColor(brightness: Float): Int {
++            val visible = brightness.coerceIn(0f, 1f).pow(1 / DISPLAY_GAMMA)
++            return Color.argb(1 - visible, 0f, 0f, 0f)
++        }
++    }
++}

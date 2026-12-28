@@ -30,6 +30,9 @@ type gts6lwifi_fastrpc_device, dev_type;
 # The kernel's switch for radios, which the Bluetooth HAL sets
 type gts6lwifi_rfkill_device, dev_type;
 
+# The kernel's GPIO chips. The fingerprint HAL has one for its sensor's lines.
+type gts6lwifi_gpio_device, dev_type;
+
 # The battery's charge cycles, counted by the health HAL (health/)
 type gts6lwifi_health_data_file, file_type, data_file_type;
 

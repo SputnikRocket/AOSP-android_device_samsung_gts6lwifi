@@ -1,0 +1,30 @@
+# The secure world's driver, before the services below. vold and keystore2 need
+# keys before there is a /data.
+on post-fs
+    exec u:r:vendor_modprobe:s0 -- /vendor/bin/modprobe -a -d /vendor/lib/modules qseecomtee
+    wait /dev/teepriv0 2
+
+# Loads Samsung's trusted application for keys and passwords from the firmware
+# partition, and keeps it loaded
+service vendor.qsee-skeymast /vendor/bin/qsee-app-loader qcom/sm8150/samsung/gts6lwifi/skeymast
+    class early_hal
+    user system
+    group system
+    capabilities SYS_ADMIN
+    stdio_to_kmsg
+
+service vendor.keymint-gts6lwifi /vendor/bin/hw/android.hardware.security.keymint-service.gts6lwifi
+    interface aidl android.hardware.security.keymint.IKeyMintDevice/default
+    interface aidl android.hardware.security.sharedsecret.ISharedSecret/default
+    interface aidl android.hardware.security.secureclock.ISecureClock/default
+    interface aidl android.hardware.gatekeeper.IGatekeeper/default
+    class early_hal
+    user system
+    group system
+
+# The application counts wrong passwords in a file, on /data as stock's does.
+# The service is qsee-supplicant's, and so is the directory (qsee-supplicant.rc,
+# which may come after this).
+on post-fs-data
+    mkdir /data/vendor/qsee 0700 system system
+    start qsee_supplicant

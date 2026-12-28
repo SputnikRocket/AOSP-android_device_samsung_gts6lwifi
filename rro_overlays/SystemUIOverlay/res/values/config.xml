@@ -26,4 +26,12 @@
          screen's edge -->
     <bool name="config_communalServiceEnabled">true</bool>
     <bool name="config_swipeToOpenGlanceableHub">true</bool>
+
+    <!-- The light under a finger on the fingerprint sensor (fingerprint/README.md): green, as
+         stock's -->
+    <color name="config_udfpsLight">#ff00ff00</color>
+
+    <!-- The size of the panel's pixels in micrometres (25.4 mm at 286.2 pixels per inch), by
+         which SystemUI draws the sensor's icon as large as it has to be -->
+    <item name="pixel_pitch" format="float" type="dimen">88.75</item>
 </resources>
