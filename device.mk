@@ -343,7 +343,7 @@ PRODUCT_VENDOR_PROPERTIES += \
 USE_XML_AUDIO_POLICY_CONF := 1
 PRODUCT_COPY_FILES += \
     hardware/interfaces/audio/aidl/default/audio_effects_config.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_effects_config.xml \
-    frameworks/av/services/audiopolicy/config/bluetooth_audio_policy_configuration_7_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/bluetooth_audio_policy_configuration_7_0.xml \
+    $(LOCAL_PATH)/audio/bluetooth_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/bluetooth_audio_policy_configuration.xml \
     frameworks/av/services/audiopolicy/config/r_submix_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/r_submix_audio_policy_configuration.xml \
     frameworks/av/services/audiopolicy/config/usb_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/usb_audio_policy_configuration.xml \
     frameworks/av/services/audiopolicy/config/default_volume_tables.xml:$(TARGET_COPY_OUT_VENDOR)/etc/default_volume_tables.xml \
@@ -510,8 +510,8 @@ PRODUCT_COPY_FILES += \
 # The Bluetooth profiles, which the stack only enables when told to (db845c's
 # set, less the ones that need a SIM or telephony: SIM access and the message
 # server), and the class of device: networking, capturing and object
-# transfer services, computer, tablet. No LE Audio: the controller and the
-# audio HAL have no support for it. The battery service client, which
+# transfer services, computer, tablet. No LE Audio: the controller has no
+# isochronous channels, which it needs. The battery service client, which
 # shows LE devices' battery levels, isn't LE Audio: it's on.
 PRODUCT_VENDOR_PROPERTIES += \
     bluetooth.device.class_of_device=26,1,28 \
@@ -527,6 +527,20 @@ PRODUCT_VENDOR_PROPERTIES += \
     bluetooth.profile.pan.nap.enabled=true \
     bluetooth.profile.pan.panu.enabled=true \
     bluetooth.profile.pbap.server.enabled=true
+
+# Calls (HFP): the controller has a link to the ADSP for their sound, which
+# nothing here drives. It goes over HCI instead, as the rest does: the stack
+# encodes mSBC and LC3 (the controller CVSD), and the audio HAL's Bluetooth
+# module has the streams, by which Android opens and closes the link.
+PRODUCT_VENDOR_PROPERTIES += \
+    bluetooth.hfp.software_datapath.enabled=true \
+    bluetooth.sco.managed_by_audio=true
+
+# The stack has Opus, but off by default. The property isn't one that /vendor
+# may set. AAC and the codecs above it are still preferred. A patch keeps it if
+# the user picks it (patches/packages/modules/Bluetooth).
+PRODUCT_PRODUCT_PROPERTIES += \
+    persist.bluetooth.opus.enabled=true
 
 DEVICE_MANIFEST_FILE := $(LOCAL_PATH)/manifest.xml
 

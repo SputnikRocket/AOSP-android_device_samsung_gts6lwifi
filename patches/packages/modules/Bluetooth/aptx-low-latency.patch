@@ -1,0 +1,1147 @@
+Bluetooth: Add the aptX Low Latency codec
+
+The sound is encoded as for aptX, whose encoder the stack has. The codec has
+its own IDs, one from CSR and one from Qualcomm, smaller packets (2-DH3
+instead of 2-DH5: 7 or 8 ms of sound, not 14 or 15), and headphones that
+buffer less in exchange. They may let the source set how much: ask for what
+PipeWire found to work, one and a half times the codec's own defaults.
+Formats and values are from PipeWire's description of the codec
+(spa/plugins/bluez5/a2dp-codec-aptx.c), which works with such headphones.
+
+It comes after aptX by default, as less buffering makes gaps likelier. The
+developer options offer it, or bluetooth.a2dp.source.aptx_ll_priority.config
+puts it first. The microphone that some of these headphones send along isn't
+supported: calls go over the hands-free profile.
+
+---
+diff --git a/android/app/res/values/config.xml b/android/app/res/values/config.xml
+index 58dcb1d..0f42956 100644
+--- a/android/app/res/values/config.xml
++++ b/android/app/res/values/config.xml
+@@ -106,6 +106,7 @@
+     <integer name="a2dp_source_codec_priority_sbc">1001</integer>
+     <integer name="a2dp_source_codec_priority_opus">1501</integer>
+     <integer name="a2dp_source_codec_priority_aac">2001</integer>
++    <integer name="a2dp_source_codec_priority_aptx_ll">2501</integer>
+     <integer name="a2dp_source_codec_priority_aptx">3001</integer>
+     <integer name="a2dp_source_codec_priority_aptx_hd">4001</integer>
+     <integer name="a2dp_source_codec_priority_ldac">5001</integer>
+diff --git a/android/app/src/com/android/bluetooth/a2dp/A2dpCodecConfig.java b/android/app/src/com/android/bluetooth/a2dp/A2dpCodecConfig.java
+index 3012b0c..ff053f9 100644
+--- a/android/app/src/com/android/bluetooth/a2dp/A2dpCodecConfig.java
++++ b/android/app/src/com/android/bluetooth/a2dp/A2dpCodecConfig.java
+@@ -55,6 +55,8 @@ class A2dpCodecConfig {
+             BluetoothCodecConfig.CODEC_PRIORITY_DEFAULT;
+     private @CodecPriority int mA2dpSourceCodecPriorityAptxHd =
+             BluetoothCodecConfig.CODEC_PRIORITY_DEFAULT;
++    private @CodecPriority int mA2dpSourceCodecPriorityAptxLl =
++            BluetoothCodecConfig.CODEC_PRIORITY_DEFAULT;
+     private @CodecPriority int mA2dpSourceCodecPriorityLdac =
+             BluetoothCodecConfig.CODEC_PRIORITY_DEFAULT;
+     private @CodecPriority int mA2dpSourceCodecPriorityOpus =
+@@ -285,6 +287,19 @@ class A2dpCodecConfig {
+             mA2dpSourceCodecPriorityAptxHd = value;
+         }
+ 
++        try {
++            value =
++                    SystemProperties.getInt(
++                            "bluetooth.a2dp.source.aptx_ll_priority.config",
++                            resources.getInteger(R.integer.a2dp_source_codec_priority_aptx_ll));
++        } catch (NotFoundException e) {
++            value = BluetoothCodecConfig.CODEC_PRIORITY_DEFAULT;
++        }
++        if ((value >= BluetoothCodecConfig.CODEC_PRIORITY_DISABLED)
++                && (value < BluetoothCodecConfig.CODEC_PRIORITY_HIGHEST)) {
++            mA2dpSourceCodecPriorityAptxLl = value;
++        }
++
+         try {
+             value =
+                     SystemProperties.getInt(
+@@ -329,7 +344,7 @@ class A2dpCodecConfig {
+         }
+ 
+         BluetoothCodecConfig codecConfig;
+-        BluetoothCodecConfig[] codecConfigArray = new BluetoothCodecConfig[7];
++        BluetoothCodecConfig[] codecConfigArray = new BluetoothCodecConfig[8];
+         codecConfig =
+                 new BluetoothCodecConfig.Builder()
+                         .setCodecType(BluetoothCodecConfig.SOURCE_CODEC_TYPE_SBC)
+@@ -374,6 +389,14 @@ class A2dpCodecConfig {
+                         .setCodecPriority(mA2dpSourceCodecPriorityLhdcv5)
+                         .build();
+         codecConfigArray[6] = codecConfig;
++        // Not among the framework's codecs: the type and ID are the native stack's
++        codecConfig =
++                new BluetoothCodecConfig.Builder()
++                        .setExtendedCodecType(
++                                new BluetoothCodecType(8, 0x0002_000a_ffL, "aptX LL"))
++                        .setCodecPriority(mA2dpSourceCodecPriorityAptxLl)
++                        .build();
++        codecConfigArray[7] = codecConfig;
+ 
+         return codecConfigArray;
+     }
+diff --git a/android/app/tests/unit/src/com/android/bluetooth/a2dp/A2dpCodecConfigTest.java b/android/app/tests/unit/src/com/android/bluetooth/a2dp/A2dpCodecConfigTest.java
+index 0f0a3e1..0d24a13 100644
+--- a/android/app/tests/unit/src/com/android/bluetooth/a2dp/A2dpCodecConfigTest.java
++++ b/android/app/tests/unit/src/com/android/bluetooth/a2dp/A2dpCodecConfigTest.java
+@@ -709,7 +709,7 @@ public class A2dpCodecConfigTest {
+     @RequiresFlagsDisabled(
+             "com.android.bluetooth.flags.a2dp_store_optional_codecs_disabled_devices_in_native")
+     public void testDisableOptionalCodecs() {
+-        BluetoothCodecConfig[] codecConfigsArray = new BluetoothCodecConfig[7];
++        BluetoothCodecConfig[] codecConfigsArray = new BluetoothCodecConfig[8];
+         codecConfigsArray[0] =
+                 buildBluetoothCodecConfig(
+                         BluetoothCodecConfig.SOURCE_CODEC_TYPE_SBC,
+@@ -746,7 +746,7 @@ public class A2dpCodecConfigTest {
+     @RequiresFlagsDisabled(
+             "com.android.bluetooth.flags.a2dp_store_optional_codecs_disabled_devices_in_native")
+     public void testEnableOptionalCodecs() {
+-        BluetoothCodecConfig[] codecConfigsArray = new BluetoothCodecConfig[7];
++        BluetoothCodecConfig[] codecConfigsArray = new BluetoothCodecConfig[8];
+         codecConfigsArray[0] =
+                 buildBluetoothCodecConfig(
+                         BluetoothCodecConfig.SOURCE_CODEC_TYPE_SBC,
+diff --git a/system/btif/co/bta_av_co.cc b/system/btif/co/bta_av_co.cc
+index 5d269b8..16359e4 100644
+--- a/system/btif/co/bta_av_co.cc
++++ b/system/btif/co/bta_av_co.cc
+@@ -1540,10 +1540,11 @@ static bool bta_av_co_should_select_hardware_codec(
+     log::debug("select hardware codec: {}", A2DP_CodecIndexStr(hardware_offload_index));
+     return true;
+   }
+-  // Prioritize LDAC, AptX HD and AptX over AAC and SBC offload codecs
++  // Prioritize LDAC and the AptX family over AAC and SBC offload codecs
+   if (software_codec_index == BTAV_A2DP_CODEC_INDEX_SOURCE_LDAC ||
+       software_codec_index == BTAV_A2DP_CODEC_INDEX_SOURCE_APTX_HD ||
+       software_codec_index == BTAV_A2DP_CODEC_INDEX_SOURCE_APTX ||
++      software_codec_index == BTAV_A2DP_CODEC_INDEX_SOURCE_APTX_LL ||
+       software_codec_index == BTAV_A2DP_CODEC_INDEX_SOURCE_LHDCV5) {
+     log::debug("select software codec: {}", A2DP_CodecIndexStr(software_codec_index));
+     return false;
+diff --git a/system/include/hardware/bt_av.h b/system/include/hardware/bt_av.h
+index 452d92a..178159a 100644
+--- a/system/include/hardware/bt_av.h
++++ b/system/include/hardware/bt_av.h
+@@ -71,6 +71,7 @@ typedef enum {
+   BTAV_A2DP_CODEC_INDEX_SOURCE_LC3,
+   BTAV_A2DP_CODEC_INDEX_SOURCE_OPUS,
+   BTAV_A2DP_CODEC_INDEX_SOURCE_LHDCV5,
++  BTAV_A2DP_CODEC_INDEX_SOURCE_APTX_LL,
+ 
+   BTAV_A2DP_CODEC_INDEX_SOURCE_MAX,
+ 
+@@ -236,6 +237,8 @@ struct btav_a2dp_codec_config_t {
+         return "aptX";
+       case BTAV_A2DP_CODEC_INDEX_SOURCE_APTX_HD:
+         return "aptX HD";
++      case BTAV_A2DP_CODEC_INDEX_SOURCE_APTX_LL:
++        return "aptX LL";
+       case BTAV_A2DP_CODEC_INDEX_SOURCE_LDAC:
+         return "LDAC";
+       case BTAV_A2DP_CODEC_INDEX_SOURCE_LHDCV5:
+diff --git a/system/metrics/src/android/metrics.cc b/system/metrics/src/android/metrics.cc
+index 5a72078..484172f 100644
+--- a/system/metrics/src/android/metrics.cc
++++ b/system/metrics/src/android/metrics.cc
+@@ -207,6 +207,9 @@ void LogA2dpSessionReported(const hci::Address& address, const A2dpSession& sess
+     case BTAV_A2DP_CODEC_INDEX_SOURCE_APTX_HD:
+       codec_id = a2dp::CodecId::APTX_HD;
+       break;
++    case BTAV_A2DP_CODEC_INDEX_SOURCE_APTX_LL:
++      codec_id = a2dp::CodecId::APTX_LL;
++      break;
+     case BTAV_A2DP_CODEC_INDEX_SOURCE_LDAC:
+       codec_id = a2dp::CodecId::LDAC;
+       break;
+diff --git a/system/stack/Android.bp b/system/stack/Android.bp
+index 6595224..3653319 100644
+--- a/system/stack/Android.bp
++++ b/system/stack/Android.bp
+@@ -82,6 +82,7 @@ cc_library_static {
+         "a2dp/a2dp_vendor_aptx_encoder.cc",
+         "a2dp/a2dp_vendor_aptx_hd.cc",
+         "a2dp/a2dp_vendor_aptx_hd_encoder.cc",
++        "a2dp/a2dp_vendor_aptx_ll.cc",
+         "a2dp/a2dp_vendor_ldac.cc",
+         "a2dp/a2dp_vendor_ldac_encoder.cc",
+         "a2dp/a2dp_vendor_lhdcv5.cc",
+@@ -1291,6 +1292,7 @@ cc_test {
+         "a2dp/a2dp_vendor_aptx_encoder.cc",
+         "a2dp/a2dp_vendor_aptx_hd.cc",
+         "a2dp/a2dp_vendor_aptx_hd_encoder.cc",
++        "a2dp/a2dp_vendor_aptx_ll.cc",
+         "a2dp/a2dp_vendor_ldac.cc",
+         "a2dp/a2dp_vendor_ldac_encoder.cc",
+         "a2dp/a2dp_vendor_lhdcv5.cc",
+@@ -1302,6 +1304,7 @@ cc_test {
+         "test/a2dp/a2dp_opus_unittest.cc",
+         "test/a2dp/a2dp_sbc_regression_tests.cc",
+         "test/a2dp/a2dp_sbc_unittest.cc",
++        "test/a2dp/a2dp_vendor_aptx_ll_unittest.cc",
+         "test/a2dp/a2dp_vendor_ldac_unittest.cc",
+         "test/a2dp/a2dp_vendor_lhdcv5_unittest.cc",
+         "test/a2dp/a2dp_vendor_regression_tests.cc",
+diff --git a/system/stack/a2dp/a2dp_codec_config.cc b/system/stack/a2dp/a2dp_codec_config.cc
+index 7b57004..57eefd7 100644
+--- a/system/stack/a2dp/a2dp_codec_config.cc
++++ b/system/stack/a2dp/a2dp_codec_config.cc
+@@ -46,6 +46,7 @@
+ #include "stack/include/a2dp_vendor.h"
+ #include "stack/include/a2dp_vendor_aptx_constants.h"
+ #include "stack/include/a2dp_vendor_aptx_hd_constants.h"
++#include "stack/include/a2dp_vendor_aptx_ll.h"
+ #include "stack/include/a2dp_vendor_ldac_constants.h"
+ #include "stack/include/avdt_api.h"
+ 
+@@ -113,6 +114,9 @@ std::string CodecIdToString(CodecId codec_id) {
+       return "APTX";
+     case CodecId::APTX_HD:
+       return "APTX_HD";
++    case CodecId::APTX_LL:
++    case CodecId::APTX_LL_QUALCOMM:
++      return "APTX_LL";
+     case CodecId::LDAC:
+       return "LDAC";
+     case CodecId::OPUS:
+@@ -216,6 +220,9 @@ A2dpCodecConfig* A2dpCodecConfig::createCodec(
+     case BTAV_A2DP_CODEC_INDEX_SOURCE_APTX_HD:
+       codec_config = new A2dpCodecConfigAptxHd(codec_priority);
+       break;
++    case BTAV_A2DP_CODEC_INDEX_SOURCE_APTX_LL:
++      codec_config = new A2dpCodecConfigAptxLl(codec_priority);
++      break;
+     case BTAV_A2DP_CODEC_INDEX_SOURCE_LDAC:
+       codec_config = new A2dpCodecConfigLdacSource(codec_priority);
+       break;
+@@ -1214,6 +1221,9 @@ const char* A2DP_CodecName(const uint8_t* p_codec_info) {
+       return "aptX";
+     case CodecId::APTX_HD:
+       return "aptX-HD";
++    case CodecId::APTX_LL:
++    case CodecId::APTX_LL_QUALCOMM:
++      return "aptX-LL";
+     case CodecId::LDAC:
+       return "LDAC";
+     case CodecId::OPUS:
+@@ -1268,6 +1278,9 @@ bool A2DP_CodecEquals(const uint8_t* p_codec_info_a, const uint8_t* p_codec_info
+       return A2DP_VendorCodecEqualsAptx(p_codec_info_a, p_codec_info_b);
+     case bluetooth::a2dp::CodecId::APTX_HD:
+       return A2DP_VendorCodecEqualsAptxHd(p_codec_info_a, p_codec_info_b);
++    case bluetooth::a2dp::CodecId::APTX_LL:
++    case bluetooth::a2dp::CodecId::APTX_LL_QUALCOMM:
++      return A2DP_VendorCodecEqualsAptxLl(p_codec_info_a, p_codec_info_b);
+     case bluetooth::a2dp::CodecId::LDAC:
+       return A2DP_VendorCodecEqualsLdac(p_codec_info_a, p_codec_info_b);
+     case bluetooth::a2dp::CodecId::OPUS:
+@@ -1300,6 +1313,9 @@ int A2DP_GetTrackSampleRate(const uint8_t* p_codec_info) {
+       return A2DP_VendorGetTrackSampleRateAptx(p_codec_info);
+     case bluetooth::a2dp::CodecId::APTX_HD:
+       return A2DP_VendorGetTrackSampleRateAptxHd(p_codec_info);
++    case bluetooth::a2dp::CodecId::APTX_LL:
++    case bluetooth::a2dp::CodecId::APTX_LL_QUALCOMM:
++      return A2DP_VendorGetTrackSampleRateAptxLl(p_codec_info);
+     case bluetooth::a2dp::CodecId::LDAC:
+       return A2DP_VendorGetTrackSampleRateLdac(p_codec_info);
+     case bluetooth::a2dp::CodecId::OPUS:
+@@ -1332,6 +1348,9 @@ int A2DP_GetTrackBitsPerSample(const uint8_t* p_codec_info) {
+       return A2DP_VendorGetTrackBitsPerSampleAptx(p_codec_info);
+     case bluetooth::a2dp::CodecId::APTX_HD:
+       return A2DP_VendorGetTrackBitsPerSampleAptxHd(p_codec_info);
++    case bluetooth::a2dp::CodecId::APTX_LL:
++    case bluetooth::a2dp::CodecId::APTX_LL_QUALCOMM:
++      return A2DP_VendorGetTrackBitsPerSampleAptxLl(p_codec_info);
+     case bluetooth::a2dp::CodecId::LDAC:
+       return A2DP_VendorGetTrackBitsPerSampleLdac(p_codec_info);
+     case bluetooth::a2dp::CodecId::OPUS:
+@@ -1364,6 +1383,9 @@ int A2DP_GetTrackChannelCount(const uint8_t* p_codec_info) {
+       return A2DP_VendorGetTrackChannelCountAptx(p_codec_info);
+     case bluetooth::a2dp::CodecId::APTX_HD:
+       return A2DP_VendorGetTrackChannelCountAptxHd(p_codec_info);
++    case bluetooth::a2dp::CodecId::APTX_LL:
++    case bluetooth::a2dp::CodecId::APTX_LL_QUALCOMM:
++      return A2DP_VendorGetTrackChannelCountAptxLl(p_codec_info);
+     case bluetooth::a2dp::CodecId::LDAC:
+       return A2DP_VendorGetTrackChannelCountLdac(p_codec_info);
+     case bluetooth::a2dp::CodecId::OPUS:
+@@ -1417,6 +1439,9 @@ bool A2DP_GetPacketTimestamp(const uint8_t* p_codec_info, const uint8_t* p_data,
+       return A2DP_VendorGetPacketTimestampAptx(p_codec_info, p_data, p_timestamp);
+     case bluetooth::a2dp::CodecId::APTX_HD:
+       return A2DP_VendorGetPacketTimestampAptxHd(p_codec_info, p_data, p_timestamp);
++    case bluetooth::a2dp::CodecId::APTX_LL:
++    case bluetooth::a2dp::CodecId::APTX_LL_QUALCOMM:
++      return A2DP_VendorGetPacketTimestampAptxLl(p_codec_info, p_data, p_timestamp);
+     case bluetooth::a2dp::CodecId::LDAC:
+       return A2DP_VendorGetPacketTimestampLdac(p_codec_info, p_data, p_timestamp);
+     case bluetooth::a2dp::CodecId::OPUS:
+@@ -1567,6 +1592,8 @@ std::string A2DP_CodecIndexStr(btav_a2dp_codec_index_t codec_index) {
+       return "AptX";
+     case BTAV_A2DP_CODEC_INDEX_SOURCE_APTX_HD:
+       return "AptX-HD";
++    case BTAV_A2DP_CODEC_INDEX_SOURCE_APTX_LL:
++      return "AptX-LL";
+     case BTAV_A2DP_CODEC_INDEX_SOURCE_LDAC:
+       return "LDAC";
+     case BTAV_A2DP_CODEC_INDEX_SOURCE_LC3:
+diff --git a/system/stack/a2dp/a2dp_hardware_codec_manager.cc b/system/stack/a2dp/a2dp_hardware_codec_manager.cc
+index e4dc959..cfd0307 100644
+--- a/system/stack/a2dp/a2dp_hardware_codec_manager.cc
++++ b/system/stack/a2dp/a2dp_hardware_codec_manager.cc
+@@ -38,6 +38,9 @@ std::optional<btav_a2dp_codec_index_t> HardwareCodecManager::AssignSourceCodecIn
+       return BTAV_A2DP_CODEC_INDEX_SOURCE_APTX;
+     case CodecId::APTX_HD:
+       return BTAV_A2DP_CODEC_INDEX_SOURCE_APTX_HD;
++    case CodecId::APTX_LL:
++    case CodecId::APTX_LL_QUALCOMM:
++      return BTAV_A2DP_CODEC_INDEX_SOURCE_APTX_LL;
+     case CodecId::LDAC:
+       return BTAV_A2DP_CODEC_INDEX_SOURCE_LDAC;
+     case CodecId::OPUS:
+diff --git a/system/stack/a2dp/a2dp_vendor.cc b/system/stack/a2dp/a2dp_vendor.cc
+index 1560de1..0bd6817 100644
+--- a/system/stack/a2dp/a2dp_vendor.cc
++++ b/system/stack/a2dp/a2dp_vendor.cc
+@@ -34,6 +34,7 @@
+ #include "stack/include/a2dp_vendor_aptx_constants.h"
+ #include "stack/include/a2dp_vendor_aptx_hd.h"
+ #include "stack/include/a2dp_vendor_aptx_hd_constants.h"
++#include "stack/include/a2dp_vendor_aptx_ll.h"
+ #include "stack/include/a2dp_vendor_ldac.h"
+ #include "stack/include/a2dp_vendor_ldac_constants.h"
+ #include "stack/include/a2dp_vendor_lhdcv5.h"
+@@ -57,6 +58,11 @@ bool A2DP_IsVendorSourceCodecValid(const uint8_t* p_codec_info) {
+     return A2DP_IsCodecValidAptxHd(p_codec_info);
+   }
+ 
++  // Check for aptX-LL
++  if (A2DP_IsAptxLl(vendor_id, codec_id)) {
++    return A2DP_IsCodecValidAptxLl(p_codec_info);
++  }
++
+   // Check for LDAC
+   if (vendor_id == A2DP_LDAC_VENDOR_ID && codec_id == A2DP_LDAC_CODEC_ID) {
+     return A2DP_IsCodecValidLdac(p_codec_info);
+@@ -125,6 +131,11 @@ bool A2DP_IsVendorPeerSinkCodecValid(const uint8_t* p_codec_info) {
+     return A2DP_IsCodecValidAptxHd(p_codec_info);
+   }
+ 
++  // Check for aptX-LL
++  if (A2DP_IsAptxLl(vendor_id, codec_id)) {
++    return A2DP_IsCodecValidAptxLl(p_codec_info);
++  }
++
+   // Check for LDAC
+   if (vendor_id == A2DP_LDAC_VENDOR_ID && codec_id == A2DP_LDAC_CODEC_ID) {
+     return A2DP_IsCodecValidLdac(p_codec_info);
+@@ -174,6 +185,11 @@ bool A2DP_VendorUsesRtpHeader(bool content_protection_enabled, const uint8_t* p_
+     return A2DP_VendorUsesRtpHeaderAptxHd(content_protection_enabled, p_codec_info);
+   }
+ 
++  // Check for aptX-LL
++  if (A2DP_IsAptxLl(vendor_id, codec_id)) {
++    return A2DP_VendorUsesRtpHeaderAptxLl(content_protection_enabled, p_codec_info);
++  }
++
+   // Check for LDAC
+   if (vendor_id == A2DP_LDAC_VENDOR_ID && codec_id == A2DP_LDAC_CODEC_ID) {
+     return A2DP_VendorUsesRtpHeaderLdac(content_protection_enabled, p_codec_info);
+@@ -207,6 +223,11 @@ bool A2DP_VendorCodecTypeEquals(const uint8_t* p_codec_info_a, const uint8_t* p_
+   uint32_t vendor_id_b = A2DP_VendorCodecGetVendorId(p_codec_info_b);
+   uint16_t codec_id_b = A2DP_VendorCodecGetCodecId(p_codec_info_b);
+ 
++  // Check for aptX-LL, which has two vendor IDs
++  if (A2DP_IsAptxLl(vendor_id_a, codec_id_a) && A2DP_IsAptxLl(vendor_id_b, codec_id_b)) {
++    return A2DP_VendorCodecTypeEqualsAptxLl(p_codec_info_a, p_codec_info_b);
++  }
++
+   if (vendor_id_a != vendor_id_b || codec_id_a != codec_id_b) {
+     return false;
+   }
+@@ -272,6 +293,11 @@ bool A2DP_VendorBuildCodecHeader(const uint8_t* p_codec_info, BT_HDR* p_buf,
+     return A2DP_VendorBuildCodecHeaderAptxHd(p_codec_info, p_buf, frames_per_packet);
+   }
+ 
++  // Check for aptX-LL
++  if (A2DP_IsAptxLl(vendor_id, codec_id)) {
++    return A2DP_VendorBuildCodecHeaderAptxLl(p_codec_info, p_buf, frames_per_packet);
++  }
++
+   // Check for LDAC
+   if (vendor_id == A2DP_LDAC_VENDOR_ID && codec_id == A2DP_LDAC_CODEC_ID) {
+     return A2DP_VendorBuildCodecHeaderLdac(p_codec_info, p_buf, frames_per_packet);
+@@ -306,6 +332,11 @@ const tA2DP_ENCODER_INTERFACE* A2DP_VendorGetEncoderInterface(const uint8_t* p_c
+     return A2DP_VendorGetEncoderInterfaceAptxHd(p_codec_info);
+   }
+ 
++  // Check for aptX-LL
++  if (A2DP_IsAptxLl(vendor_id, codec_id)) {
++    return A2DP_VendorGetEncoderInterfaceAptxLl(p_codec_info);
++  }
++
+   // Check for LDAC
+   if (vendor_id == A2DP_LDAC_VENDOR_ID && codec_id == A2DP_LDAC_CODEC_ID) {
+     return A2DP_VendorGetEncoderInterfaceLdac(p_codec_info);
+@@ -355,6 +386,11 @@ btav_a2dp_codec_index_t A2DP_VendorSourceCodecIndex(const uint8_t* p_codec_info)
+     return BTAV_A2DP_CODEC_INDEX_SOURCE_APTX_HD;
+   }
+ 
++  // Check for aptX-LL
++  if (A2DP_IsAptxLl(vendor_id, codec_id)) {
++    return BTAV_A2DP_CODEC_INDEX_SOURCE_APTX_LL;
++  }
++
+   // Check for LDAC
+   if (vendor_id == A2DP_LDAC_VENDOR_ID && codec_id == A2DP_LDAC_CODEC_ID) {
+     return BTAV_A2DP_CODEC_INDEX_SOURCE_LDAC;
+@@ -403,6 +439,8 @@ bool A2DP_VendorInitCodecConfig(btav_a2dp_codec_sample_rate_t supported_pcm_samp
+       return A2DP_VendorInitCodecConfigAptx(p_cfg);
+     case BTAV_A2DP_CODEC_INDEX_SOURCE_APTX_HD:
+       return A2DP_VendorInitCodecConfigAptxHd(p_cfg);
++    case BTAV_A2DP_CODEC_INDEX_SOURCE_APTX_LL:
++      return A2DP_VendorInitCodecConfigAptxLl(p_cfg);
+     case BTAV_A2DP_CODEC_INDEX_SOURCE_LDAC:
+       return A2DP_VendorInitCodecConfigLdac(p_cfg);
+     case BTAV_A2DP_CODEC_INDEX_SOURCE_LC3:
+@@ -438,6 +476,11 @@ std::string A2DP_VendorCodecInfoString(const uint8_t* p_codec_info) {
+     return A2DP_VendorCodecInfoStringAptxHd(p_codec_info);
+   }
+ 
++  // Check for aptX-LL
++  if (A2DP_IsAptxLl(vendor_id, codec_id)) {
++    return A2DP_VendorCodecInfoStringAptxLl(p_codec_info);
++  }
++
+   // Check for LDAC
+   if (vendor_id == A2DP_LDAC_VENDOR_ID && codec_id == A2DP_LDAC_CODEC_ID) {
+     return A2DP_VendorCodecInfoStringLdac(p_codec_info);
+diff --git a/system/stack/a2dp/a2dp_vendor_aptx.cc b/system/stack/a2dp/a2dp_vendor_aptx.cc
+index 1fbbd44..b6f9ad4 100644
+--- a/system/stack/a2dp/a2dp_vendor_aptx.cc
++++ b/system/stack/a2dp/a2dp_vendor_aptx.cc
+@@ -351,8 +351,13 @@ bool A2DP_VendorInitCodecConfigAptx(AvdtpSepConfig* p_cfg) {
+ }
+ 
+ A2dpCodecConfigAptx::A2dpCodecConfigAptx(btav_a2dp_codec_priority_t codec_priority)
+-    : A2dpCodecConfig(BTAV_A2DP_CODEC_INDEX_SOURCE_APTX, bluetooth::a2dp::CodecId::APTX, "AptX",
+-                      codec_priority) {
++    : A2dpCodecConfigAptx(BTAV_A2DP_CODEC_INDEX_SOURCE_APTX, bluetooth::a2dp::CodecId::APTX, "AptX",
++                          codec_priority) {}
++
++A2dpCodecConfigAptx::A2dpCodecConfigAptx(btav_a2dp_codec_index_t codec_index,
++                                         bluetooth::a2dp::CodecId codec_id, const std::string& name,
++                                         btav_a2dp_codec_priority_t codec_priority)
++    : A2dpCodecConfig(codec_index, codec_id, name, codec_priority) {
+   // Compute the local capability
+   if (a2dp_aptx_source_caps.sampleRate & A2DP_APTX_SAMPLERATE_44100) {
+     codec_local_capability_.sample_rate |= BTAV_A2DP_CODEC_SAMPLE_RATE_44100;
+diff --git a/system/stack/a2dp/a2dp_vendor_aptx_encoder.cc b/system/stack/a2dp/a2dp_vendor_aptx_encoder.cc
+index eb9bbf4..2bf08b6 100644
+--- a/system/stack/a2dp/a2dp_vendor_aptx_encoder.cc
++++ b/system/stack/a2dp/a2dp_vendor_aptx_encoder.cc
+@@ -78,6 +78,7 @@ typedef struct {
+   a2dp_source_enqueue_callback_t enqueue_callback;
+ 
+   bool use_SCMS_T;
++  bool is_low_latency;  // aptX Low Latency, with smaller packets
+   tA2DP_ENCODER_INIT_PEER_PARAMS peer_params;
+   uint32_t timestamp;  // Timestamp for the A2DP frames
+ 
+@@ -137,6 +138,8 @@ void a2dp_vendor_aptx_encoder_init(const tA2DP_ENCODER_INIT_PEER_PARAMS* p_peer_
+ 
+   /* aptX encoder config */
+   a2dp_aptx_encoder_cb.use_SCMS_T = false;
++  a2dp_aptx_encoder_cb.is_low_latency =
++          a2dp_codec_config->codecIndex() == BTAV_A2DP_CODEC_INDEX_SOURCE_APTX_LL;
+ 
+   a2dp_aptx_encoder_cb.aptx_encoder_state = osi_malloc(aptx_api.sizeof_params_func());
+   if (a2dp_aptx_encoder_cb.aptx_encoder_state != nullptr) {
+@@ -174,9 +177,9 @@ static void a2dp_vendor_aptx_encoder_update(A2dpCodecConfig* a2dp_codec_config,
+ 
+   // The feeding parameters
+   tA2DP_FEEDING_PARAMS* p_feeding_params = &a2dp_aptx_encoder_cb.feeding_params;
+-  p_feeding_params->sample_rate = A2DP_VendorGetTrackSampleRateAptx(p_codec_info);
++  p_feeding_params->sample_rate = A2DP_GetTrackSampleRate(p_codec_info);
+   p_feeding_params->bits_per_sample = a2dp_codec_config->getAudioBitsPerSample();
+-  p_feeding_params->channel_count = A2DP_VendorGetTrackChannelCountAptx(p_codec_info);
++  p_feeding_params->channel_count = A2DP_GetTrackChannelCount(p_codec_info);
+   log::info("sample_rate={} bits_per_sample={} channel_count={}", p_feeding_params->sample_rate,
+             p_feeding_params->bits_per_sample, p_feeding_params->channel_count);
+   a2dp_vendor_aptx_feeding_reset();
+@@ -198,7 +201,10 @@ static void aptx_init_framing_params(tAPTX_FRAMING_PARAMS* framing_params) {
+   framing_params->aptx_bytes = 0;
+   framing_params->frame_size_counter = 0;
+ 
+-  if (a2dp_aptx_encoder_cb.feeding_params.sample_rate == 48000) {
++  if (a2dp_aptx_encoder_cb.is_low_latency) {
++    framing_params->sleep_time_ns =
++            a2dp_aptx_encoder_cb.feeding_params.sample_rate == 48000 ? 7000000 : 8000000;
++  } else if (a2dp_aptx_encoder_cb.feeding_params.sample_rate == 48000) {
+     if (a2dp_aptx_encoder_cb.use_SCMS_T) {
+       framing_params->sleep_time_ns = 13000000;
+     } else {
+@@ -230,7 +236,18 @@ static void aptx_init_framing_params(tAPTX_FRAMING_PARAMS* framing_params) {
+ //     number of aptX samples produced = pcm_bytes_per_read / 16
+ //
+ static void aptx_update_framing_params(tAPTX_FRAMING_PARAMS* framing_params) {
+-  if (a2dp_aptx_encoder_cb.feeding_params.sample_rate == 48000) {
++  if (a2dp_aptx_encoder_cb.is_low_latency) {
++    if (a2dp_aptx_encoder_cb.feeding_params.sample_rate == 48000) {
++      framing_params->aptx_bytes = 336;
++    } else if (++framing_params->frame_size_counter < 5) {
++      framing_params->aptx_bytes = 352;
++    } else {
++      framing_params->aptx_bytes = 356;
++      framing_params->frame_size_counter = 0;
++    }
++    framing_params->pcm_bytes_per_read = framing_params->aptx_bytes * 4;
++    framing_params->pcm_reads = 1;
++  } else if (a2dp_aptx_encoder_cb.feeding_params.sample_rate == 48000) {
+     if (a2dp_aptx_encoder_cb.use_SCMS_T) {
+       framing_params->aptx_bytes = 624;
+       framing_params->pcm_bytes_per_read = 208;
+diff --git a/system/stack/a2dp/a2dp_vendor_aptx_ll.cc b/system/stack/a2dp/a2dp_vendor_aptx_ll.cc
+new file mode 100644
+index 0000000..1f636b4
+--- /dev/null
++++ b/system/stack/a2dp/a2dp_vendor_aptx_ll.cc
+@@ -0,0 +1,246 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++// aptX Low Latency's Codec Information Element is aptX's, but for the IDs,
++// with a byte of flags and, optionally, more after it. All that both have is
++// left to aptX's functions, on the element converted to aptX's.
++
++#define LOG_TAG "bluetooth-a2dp"
++
++#include "stack/include/a2dp_vendor_aptx_ll.h"
++
++#include <bluetooth/log.h>
++
++#include <algorithm>
++#include <array>
++#include <cstdint>
++#include <format>
++#include <mutex>
++#include <optional>
++#include <string>
++
++#include "hardware/bt_av.h"
++#include "stack/include/a2dp_codec_api.h"
++#include "stack/include/a2dp_constants.h"
++#include "stack/include/a2dp_vendor.h"
++#include "stack/include/a2dp_vendor_aptx.h"
++#include "stack/include/a2dp_vendor_aptx_constants.h"
++#include "stack/include/a2dp_vendor_aptx_ll_constants.h"
++
++using namespace bluetooth;
++
++namespace {
++
++using CodecInfo = std::array<uint8_t, AVDT_CODEC_SIZE>;
++
++// Where things are in the codec information, with the length at 0
++constexpr size_t kVendorIdOffset = 3;
++constexpr size_t kCodecIdOffset = 7;
++constexpr size_t kSampleRateOffset = 9;  // And the channel mode
++constexpr size_t kFlagsOffset = 10;
++constexpr size_t kTargetLevelOffset = 12;
++constexpr size_t kInitialLevelOffset = 14;
++constexpr size_t kSraMaxRateOffset = 16;
++constexpr size_t kSraAvgTimeOffset = 17;
++constexpr size_t kGoodWorkingLevelOffset = 18;
++
++void SetIds(uint8_t* p_codec_info, uint32_t vendor_id, uint16_t codec_id) {
++  for (size_t i = 0; i < sizeof(vendor_id); i++) {
++    p_codec_info[kVendorIdOffset + i] = static_cast<uint8_t>(vendor_id >> (8 * i));
++  }
++  for (size_t i = 0; i < sizeof(codec_id); i++) {
++    p_codec_info[kCodecIdOffset + i] = static_cast<uint8_t>(codec_id >> (8 * i));
++  }
++}
++
++// Raises the little-endian level at |p_level| to |least|
++void RaiseLevel(uint8_t* p_level, uint16_t least) {
++  const uint16_t level = std::max<uint16_t>(p_level[0] | (p_level[1] << 8), least);
++  p_level[0] = static_cast<uint8_t>(level);
++  p_level[1] = static_cast<uint8_t>(level >> 8);
++}
++
++// Converts aptX Low Latency's codec information to aptX's.
++// Returns std::nullopt if it isn't aptX Low Latency's, or too short.
++std::optional<CodecInfo> ToAptx(const uint8_t* p_codec_info) {
++  if (p_codec_info == nullptr || p_codec_info[0] < A2DP_APTX_LL_CODEC_LEN ||
++      p_codec_info[0] >= AVDT_CODEC_SIZE ||
++      !A2DP_IsAptxLl(A2DP_VendorCodecGetVendorId(p_codec_info),
++                     A2DP_VendorCodecGetCodecId(p_codec_info))) {
++    return std::nullopt;
++  }
++  if ((p_codec_info[kFlagsOffset] & A2DP_APTX_LL_NEW_CAPS) &&
++      p_codec_info[0] < A2DP_APTX_LL_CODEC_LEN_NEW_CAPS) {
++    return std::nullopt;
++  }
++
++  CodecInfo aptx{};
++  std::copy_n(p_codec_info, 1 + A2DP_APTX_CODEC_LEN, aptx.begin());
++  aptx[0] = A2DP_APTX_CODEC_LEN;
++  SetIds(aptx.data(), A2DP_APTX_VENDOR_ID, A2DP_APTX_CODEC_ID_BLUETOOTH);
++  return aptx;
++}
++
++// Makes the configuration for a peer with the codec information |p_peer|, with
++// the sample rate and channel mode that were chosen for aptX in |aptx|. If
++// |is_capability| is false, the peer chose the rest itself, and it is kept.
++CodecInfo ConfigFor(const uint8_t* p_peer, bool is_capability, const CodecInfo& aptx) {
++  const bool new_caps = p_peer[kFlagsOffset] & A2DP_APTX_LL_NEW_CAPS;
++  CodecInfo config{};
++  config[0] = new_caps ? A2DP_APTX_LL_CODEC_LEN_NEW_CAPS : A2DP_APTX_LL_CODEC_LEN;
++  std::copy_n(p_peer + 1, config[0], config.begin() + 1);
++  config[kSampleRateOffset] = aptx[kSampleRateOffset];
++  if (!is_capability) {
++    return config;
++  }
++
++  config[kFlagsOffset] &= A2DP_APTX_LL_NEW_CAPS;
++  if (new_caps) {
++    RaiseLevel(&config[kTargetLevelOffset], A2DP_APTX_LL_TARGET_LEVEL);
++    RaiseLevel(&config[kInitialLevelOffset], A2DP_APTX_LL_INITIAL_LEVEL);
++    RaiseLevel(&config[kGoodWorkingLevelOffset], A2DP_APTX_LL_GOOD_WORKING_LEVEL);
++    if (config[kSraMaxRateOffset] == 0) {
++      config[kSraMaxRateOffset] = A2DP_APTX_LL_SRA_MAX_RATE;
++    }
++    if (config[kSraAvgTimeOffset] == 0) {
++      config[kSraAvgTimeOffset] = A2DP_APTX_LL_SRA_AVG_TIME;
++    }
++  }
++  return config;
++}
++
++}  // namespace
++
++bool A2DP_IsAptxLl(uint32_t vendor_id, uint16_t codec_id) {
++  return (vendor_id == A2DP_APTX_LL_VENDOR_ID_CSR ||
++          vendor_id == A2DP_APTX_LL_VENDOR_ID_QUALCOMM) &&
++         codec_id == A2DP_APTX_LL_CODEC_ID_BLUETOOTH;
++}
++
++bool A2DP_IsCodecValidAptxLl(const uint8_t* p_codec_info) {
++  const auto aptx = ToAptx(p_codec_info);
++  return aptx.has_value() && A2DP_IsCodecValidAptx(aptx->data());
++}
++
++bool A2DP_VendorUsesRtpHeaderAptxLl(bool /* content_protection_enabled */,
++                                    const uint8_t* /* p_codec_info */) {
++  return false;
++}
++
++bool A2DP_VendorCodecTypeEqualsAptxLl(const uint8_t* p_codec_info_a,
++                                      const uint8_t* p_codec_info_b) {
++  return A2DP_IsCodecValidAptxLl(p_codec_info_a) && A2DP_IsCodecValidAptxLl(p_codec_info_b);
++}
++
++bool A2DP_VendorCodecEqualsAptxLl(const uint8_t* p_codec_info_a, const uint8_t* p_codec_info_b) {
++  return A2DP_VendorCodecTypeEqualsAptxLl(p_codec_info_a, p_codec_info_b) &&
++         std::equal(p_codec_info_a, p_codec_info_a + 1 + p_codec_info_a[0], p_codec_info_b);
++}
++
++int A2DP_VendorGetTrackSampleRateAptxLl(const uint8_t* p_codec_info) {
++  const auto aptx = ToAptx(p_codec_info);
++  return aptx.has_value() ? A2DP_VendorGetTrackSampleRateAptx(aptx->data()) : -1;
++}
++
++int A2DP_VendorGetTrackBitsPerSampleAptxLl(const uint8_t* p_codec_info) {
++  const auto aptx = ToAptx(p_codec_info);
++  return aptx.has_value() ? A2DP_VendorGetTrackBitsPerSampleAptx(aptx->data()) : -1;
++}
++
++int A2DP_VendorGetTrackChannelCountAptxLl(const uint8_t* p_codec_info) {
++  const auto aptx = ToAptx(p_codec_info);
++  return aptx.has_value() ? A2DP_VendorGetTrackChannelCountAptx(aptx->data()) : -1;
++}
++
++bool A2DP_VendorGetPacketTimestampAptxLl(const uint8_t* p_codec_info, const uint8_t* p_data,
++                                         uint32_t* p_timestamp) {
++  return A2DP_VendorGetPacketTimestampAptx(p_codec_info, p_data, p_timestamp);
++}
++
++bool A2DP_VendorBuildCodecHeaderAptxLl(const uint8_t* p_codec_info, BT_HDR* p_buf,
++                                       uint16_t frames_per_packet) {
++  return A2DP_VendorBuildCodecHeaderAptx(p_codec_info, p_buf, frames_per_packet);
++}
++
++std::string A2DP_VendorCodecInfoStringAptxLl(const uint8_t* p_codec_info) {
++  const auto aptx = ToAptx(p_codec_info);
++  if (!aptx.has_value()) {
++    return "aptX LL: invalid codec information";
++  }
++  return A2DP_VendorCodecInfoStringAptx(aptx->data()) +
++         std::format("\tlow latency flags: 0x{:x}\n", p_codec_info[kFlagsOffset]);
++}
++
++const tA2DP_ENCODER_INTERFACE* A2DP_VendorGetEncoderInterfaceAptxLl(const uint8_t* p_codec_info) {
++  const auto aptx = ToAptx(p_codec_info);
++  return aptx.has_value() ? A2DP_VendorGetEncoderInterfaceAptx(aptx->data()) : nullptr;
++}
++
++bool A2DP_VendorInitCodecConfigAptxLl(AvdtpSepConfig* p_cfg) {
++  if (!A2DP_VendorInitCodecConfigAptx(p_cfg)) {
++    return false;
++  }
++  p_cfg->codec_info[0] = A2DP_APTX_LL_CODEC_LEN;
++  SetIds(p_cfg->codec_info, A2DP_APTX_LL_VENDOR_ID_CSR, A2DP_APTX_LL_CODEC_ID_BLUETOOTH);
++  p_cfg->codec_info[kFlagsOffset] = 0;
++  return true;
++}
++
++A2dpCodecConfigAptxLl::A2dpCodecConfigAptxLl(btav_a2dp_codec_priority_t codec_priority)
++    : A2dpCodecConfigAptx(BTAV_A2DP_CODEC_INDEX_SOURCE_APTX_LL, a2dp::CodecId::APTX_LL, "AptX-LL",
++                          codec_priority) {}
++
++tA2DP_STATUS A2dpCodecConfigAptxLl::setCodecConfig(const uint8_t* p_peer_codec_info,
++                                                   bool is_capability,
++                                                   uint8_t* p_result_codec_config) {
++  std::lock_guard<std::recursive_mutex> lock(codec_mutex_);
++  const auto peer_aptx = ToAptx(p_peer_codec_info);
++  if (!peer_aptx.has_value()) {
++    log::error("can't parse peer's codec information");
++    return AVDTP_UNSUPPORTED_CONFIGURATION;
++  }
++
++  CodecInfo aptx{};
++  const tA2DP_STATUS status =
++          A2dpCodecConfigAptx::setCodecConfig(peer_aptx->data(), is_capability, aptx.data());
++  if (status != A2DP_SUCCESS) {
++    return status;
++  }
++
++  // aptX's codec information has been stored: put this codec's in its place
++  const CodecInfo config = ConfigFor(p_peer_codec_info, is_capability, aptx);
++  const size_t config_size = 1 + config[0];
++  std::copy_n(config.begin(), config_size, p_result_codec_config);
++  std::copy_n(config.begin(), config_size, ota_codec_config_.data());
++  std::copy_n(p_peer_codec_info, 1 + p_peer_codec_info[0],
++              is_capability ? ota_codec_peer_capability_.data() : ota_codec_peer_config_.data());
++  return A2DP_SUCCESS;
++}
++
++bool A2dpCodecConfigAptxLl::setPeerCodecCapabilities(const uint8_t* p_peer_codec_capabilities) {
++  std::lock_guard<std::recursive_mutex> lock(codec_mutex_);
++  const auto peer_aptx = ToAptx(p_peer_codec_capabilities);
++  if (!peer_aptx.has_value()) {
++    log::error("can't parse peer's capabilities");
++    return false;
++  }
++  if (!A2dpCodecConfigAptx::setPeerCodecCapabilities(peer_aptx->data())) {
++    return false;
++  }
++  std::copy_n(p_peer_codec_capabilities, 1 + p_peer_codec_capabilities[0],
++              ota_codec_peer_capability_.data());
++  return true;
++}
+diff --git a/system/stack/include/a2dp_constants.h b/system/stack/include/a2dp_constants.h
+index 9667361..202393a 100644
+--- a/system/stack/include/a2dp_constants.h
++++ b/system/stack/include/a2dp_constants.h
+@@ -75,12 +75,15 @@ constexpr static uint64_t VendorCodecId(uint16_t company_id, uint16_t codec_id)
+ 
+ static constexpr uint16_t kAptxCompanyId = 0x004F;
+ static constexpr uint16_t kAptxHdCompanyId = 0x00D7;
++static constexpr uint16_t kAptxLlCompanyId = 0x000A;
++static constexpr uint16_t kAptxLlQualcommCompanyId = 0x00D7;
+ static constexpr uint16_t kLdacCompanyId = 0x012D;
+ static constexpr uint16_t kOpusCompanyId = 0x00E0;
+ static constexpr uint16_t kLhdcV5CompanyId = 0x053A;
+ 
+ static constexpr uint16_t kAptxCodecId = 0x0001;
+ static constexpr uint16_t kAptxHdCodecId = 0x0024;
++static constexpr uint16_t kAptxLlCodecId = 0x0002;
+ static constexpr uint16_t kLdacCodecId = 0x00AA;
+ static constexpr uint16_t kOpusCodecId = 0x0001;
+ static constexpr uint16_t kLhdcV5CodecId = 0x4C35;
+@@ -107,6 +110,8 @@ enum class CodecId : uint64_t {
+   AAC = 0x02,
+   APTX = VendorCodecId(kAptxCompanyId, kAptxCodecId),
+   APTX_HD = VendorCodecId(kAptxHdCompanyId, kAptxHdCodecId),
++  APTX_LL = VendorCodecId(kAptxLlCompanyId, kAptxLlCodecId),
++  APTX_LL_QUALCOMM = VendorCodecId(kAptxLlQualcommCompanyId, kAptxLlCodecId),
+   LDAC = VendorCodecId(kLdacCompanyId, kLdacCodecId),
+   OPUS = VendorCodecId(kOpusCompanyId, kOpusCodecId),
+   LHDCV5 = VendorCodecId(kLhdcV5CompanyId, kLhdcV5CodecId),
+diff --git a/system/stack/include/a2dp_vendor_aptx.h b/system/stack/include/a2dp_vendor_aptx.h
+index fef1d59..88bad55 100644
+--- a/system/stack/include/a2dp_vendor_aptx.h
++++ b/system/stack/include/a2dp_vendor_aptx.h
+@@ -39,6 +39,10 @@ public:
+   bool useRtpHeaderMarkerBit() const override;
+ 
+ protected:
++  // For codecs with aptX's encoding under another name
++  A2dpCodecConfigAptx(btav_a2dp_codec_index_t codec_index, bluetooth::a2dp::CodecId codec_id,
++                      const std::string& name, btav_a2dp_codec_priority_t codec_priority);
++
+   tA2DP_STATUS setCodecConfig(const uint8_t* p_peer_codec_info, bool is_capability,
+                               uint8_t* p_result_codec_config) override;
+   bool setPeerCodecCapabilities(const uint8_t* p_peer_codec_capabilities) override;
+diff --git a/system/stack/include/a2dp_vendor_aptx_ll.h b/system/stack/include/a2dp_vendor_aptx_ll.h
+new file mode 100644
+index 0000000..f2c170d
+--- /dev/null
++++ b/system/stack/include/a2dp_vendor_aptx_ll.h
+@@ -0,0 +1,85 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++//
++// A2DP Codec API for aptX Low Latency
++//
++// The encoding is aptX's. What differs is the Codec Information Element, the
++// size of the packets and how much the Sink buffers.
++//
++
++#pragma once
++
++#include <cstdint>
++#include <string>
++
++#include "stack/include/a2dp_codec_api.h"
++#include "stack/include/a2dp_vendor_aptx.h"
++#include "stack/include/avdt_api.h"
++#include "stack/include/bt_hdr.h"
++
++class A2dpCodecConfigAptxLl : public A2dpCodecConfigAptx {
++public:
++  A2dpCodecConfigAptxLl(btav_a2dp_codec_priority_t codec_priority);
++
++protected:
++  tA2DP_STATUS setCodecConfig(const uint8_t* p_peer_codec_info, bool is_capability,
++                              uint8_t* p_result_codec_config) override;
++  bool setPeerCodecCapabilities(const uint8_t* p_peer_codec_capabilities) override;
++};
++
++// Checks whether |vendor_id| and |codec_id| are aptX Low Latency's.
++bool A2DP_IsAptxLl(uint32_t vendor_id, uint16_t codec_id);
++
++// Checks whether |p_codec_info| contains valid aptX Low Latency codec
++// information, of a capability or a configuration.
++bool A2DP_IsCodecValidAptxLl(const uint8_t* p_codec_info);
++
++// Checks whether the A2DP data packets should contain RTP header: they don't.
++bool A2DP_VendorUsesRtpHeaderAptxLl(bool content_protection_enabled, const uint8_t* p_codec_info);
++
++// Checks whether |p_codec_info_a| and |p_codec_info_b| are both valid
++// aptX Low Latency codec information, under whichever vendor ID.
++bool A2DP_VendorCodecTypeEqualsAptxLl(const uint8_t* p_codec_info_a, const uint8_t* p_codec_info_b);
++
++// Checks whether |p_codec_info_a| and |p_codec_info_b| are the same.
++// If the codec type is not aptX Low Latency, the return value is false.
++bool A2DP_VendorCodecEqualsAptxLl(const uint8_t* p_codec_info_a, const uint8_t* p_codec_info_b);
++
++// Get the sample rate, bits per sample and channel count of the configuration
++// in |p_codec_info|. Return -1 if it is invalid.
++int A2DP_VendorGetTrackSampleRateAptxLl(const uint8_t* p_codec_info);
++int A2DP_VendorGetTrackBitsPerSampleAptxLl(const uint8_t* p_codec_info);
++int A2DP_VendorGetTrackChannelCountAptxLl(const uint8_t* p_codec_info);
++
++// Gets the timestamp of the audio packet |p_data| to |p_timestamp|.
++// Returns true on success, otherwise false.
++bool A2DP_VendorGetPacketTimestampAptxLl(const uint8_t* p_codec_info, const uint8_t* p_data,
++                                         uint32_t* p_timestamp);
++
++// Builds the codec header for the audio data |p_buf|: there is none.
++// Returns true on success, otherwise false.
++bool A2DP_VendorBuildCodecHeaderAptxLl(const uint8_t* p_codec_info, BT_HDR* p_buf,
++                                       uint16_t frames_per_packet);
++
++// Decodes |p_codec_info| into a human readable string.
++std::string A2DP_VendorCodecInfoStringAptxLl(const uint8_t* p_codec_info);
++
++// Gets the encoder interface, aptX's, or nullptr if |p_codec_info| is invalid.
++const tA2DP_ENCODER_INTERFACE* A2DP_VendorGetEncoderInterfaceAptxLl(const uint8_t* p_codec_info);
++
++// Initializes the Source codec information in |p_cfg|.
++bool A2DP_VendorInitCodecConfigAptxLl(AvdtpSepConfig* p_cfg);
+diff --git a/system/stack/include/a2dp_vendor_aptx_ll_constants.h b/system/stack/include/a2dp_vendor_aptx_ll_constants.h
+new file mode 100644
+index 0000000..3dfcd54
+--- /dev/null
++++ b/system/stack/include/a2dp_vendor_aptx_ll_constants.h
+@@ -0,0 +1,47 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++//
++// A2DP constants for aptX Low Latency codec
++//
++
++#pragma once
++
++#include <cstdint>
++
++// The length of the Codec Information Element: aptX's and a byte of flags.
++// With A2DP_APTX_LL_NEW_CAPS the parameters of the Sink's buffer follow.
++static constexpr uint8_t A2DP_APTX_LL_CODEC_LEN = 10;
++static constexpr uint8_t A2DP_APTX_LL_CODEC_LEN_NEW_CAPS = 19;
++
++// The codec has been given out under two vendor IDs: CSR's and Qualcomm's
++static constexpr uint32_t A2DP_APTX_LL_VENDOR_ID_CSR = 0x0000000A;
++static constexpr uint32_t A2DP_APTX_LL_VENDOR_ID_QUALCOMM = 0x000000D7;
++static constexpr uint16_t A2DP_APTX_LL_CODEC_ID_BLUETOOTH = 0x0002;
++
++// Flags
++static constexpr uint8_t A2DP_APTX_LL_BIDIRECTIONAL = 0x01;  // The Sink's microphone, too
++static constexpr uint8_t A2DP_APTX_LL_NEW_CAPS = 0x02;
++
++// The Sink's buffer. The levels are the least that Linux's Sources ask for,
++// one and a half times the codec's defaults, against gaps in the sound.
++static constexpr uint16_t A2DP_APTX_LL_TARGET_LEVEL = 270;
++static constexpr uint16_t A2DP_APTX_LL_INITIAL_LEVEL = 540;
++static constexpr uint16_t A2DP_APTX_LL_GOOD_WORKING_LEVEL = 270;
++// How far the Sink may adjust the sample rate to hold them, in 1/10000, and
++// over how many seconds it takes the average
++static constexpr uint8_t A2DP_APTX_LL_SRA_MAX_RATE = 50;
++static constexpr uint8_t A2DP_APTX_LL_SRA_AVG_TIME = 1;
+diff --git a/system/stack/test/a2dp/a2dp_vendor_aptx_ll_unittest.cc b/system/stack/test/a2dp/a2dp_vendor_aptx_ll_unittest.cc
+new file mode 100644
+index 0000000..1c68353
+--- /dev/null
++++ b/system/stack/test/a2dp/a2dp_vendor_aptx_ll_unittest.cc
+@@ -0,0 +1,185 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#include "stack/include/a2dp_vendor_aptx_ll.h"
++
++#include <gtest/gtest.h>
++
++#include <algorithm>
++#include <array>
++#include <cstdint>
++#include <memory>
++#include <numeric>
++#include <vector>
++
++#include "osi/include/allocator.h"
++#include "stack/include/a2dp_codec_api.h"
++#include "stack/include/a2dp_vendor.h"
++#include "stack/include/avdt_api.h"
++#include "stack/include/bt_hdr.h"
++
++namespace bluetooth {
++namespace {
++
++using CodecInfo = std::array<uint8_t, AVDT_CODEC_SIZE>;
++
++// A Sink's capabilities, 44.1 and 48 kHz, stereo
++constexpr CodecInfo kSink = {10, 0x00, 0xff, 0x0a, 0x00, 0x00, 0x00, 0x02, 0x00, 0x32, 0x00};
++constexpr CodecInfo kQualcommSink = {10,   0x00, 0xff, 0xd7, 0x00, 0x00,
++                                     0x00, 0x02, 0x00, 0x32, 0x00};
++// With the microphone, and the parameters of its buffer
++constexpr CodecInfo kNewCapsSink = {19,   0x00, 0xff, 0x0a, 0x00, 0x00, 0x00, 0x02, 0x00, 0x32,
++                                    0x03, 0x00, 0xb4, 0x00, 0x00, 0x03, 0x00, 0x02, 0x00, 0x00};
++constexpr CodecInfo kAptxSink = {9, 0x00, 0xff, 0x4f, 0x00, 0x00, 0x00, 0x01, 0x00, 0x32};
++
++struct Packets {
++  std::vector<size_t> sizes;
++  std::vector<uint32_t> timestamps;
++  std::vector<uint8_t> data;
++};
++
++uint32_t pcm_seed;
++Packets* packets;
++
++uint32_t ReadPcm(uint8_t* p_buf, uint32_t len) {
++  std::generate_n(p_buf, len, [] {
++    pcm_seed = pcm_seed * 1103515245 + 12345;
++    return static_cast<uint8_t>(pcm_seed >> 16);
++  });
++  return len;
++}
++
++bool EnqueuePacket(BT_HDR* p_buf, size_t /* frames_n */, uint32_t /* num_bytes */) {
++  const uint8_t* p_data = reinterpret_cast<const uint8_t*>(p_buf + 1) + p_buf->offset;
++  packets->sizes.push_back(p_buf->len);
++  packets->timestamps.push_back(*reinterpret_cast<const uint32_t*>(p_buf + 1));
++  packets->data.insert(packets->data.end(), p_data, p_data + p_buf->len);
++  osi_free(p_buf);
++  return true;
++}
++
++class A2dpAptxLlTest : public ::testing::Test {
++protected:
++  void SetUp() override {
++    codecs_ = std::make_unique<A2dpCodecs>(std::vector<btav_a2dp_codec_config_t>());
++    ASSERT_TRUE(codecs_->init());
++  }
++
++  CodecInfo Configure(const CodecInfo& peer, bool is_capability = true) {
++    CodecInfo config{};
++    EXPECT_TRUE(codecs_->setCodecConfig(peer.data(), is_capability, config.data(), true));
++    return config;
++  }
++
++  // Encodes |count| packets of the same sound with the codec that is configured
++  Packets Encode(size_t count, uint64_t* p_interval_ms) {
++    Packets result;
++    packets = &result;
++    pcm_seed = 1;
++    CodecInfo config{};
++    A2dpCodecConfig* codec = codecs_->getCurrentCodecConfig();
++    EXPECT_TRUE(codec->copyOutOtaCodecConfig(config.data()));
++    const tA2DP_ENCODER_INTERFACE* encoder = A2DP_VendorGetEncoderInterface(config.data());
++    const tA2DP_ENCODER_INIT_PEER_PARAMS peer_params = {true, true, 1005};
++    encoder->encoder_init(&peer_params, codec, ReadPcm, EnqueuePacket);
++    *p_interval_ms = encoder->get_encoder_interval_ms();
++    for (size_t i = 0; i < count; i++) {
++      encoder->send_frames(0);
++    }
++    encoder->encoder_cleanup();
++    packets = nullptr;
++    return result;
++  }
++
++  std::unique_ptr<A2dpCodecs> codecs_;
++};
++
++TEST_F(A2dpAptxLlTest, SourceCapabilities) {
++  AvdtpSepConfig cfg{};
++  ASSERT_TRUE(A2DP_InitCodecConfig(BTAV_A2DP_CODEC_INDEX_SOURCE_APTX_LL, &cfg,
++                                   BTAV_A2DP_CODEC_SAMPLE_RATE_NONE));
++  EXPECT_TRUE(std::equal(kSink.begin(), kSink.begin() + 11, cfg.codec_info));
++}
++
++TEST_F(A2dpAptxLlTest, BothVendorIdsAreTheSameCodec) {
++  for (const CodecInfo& sink : {kSink, kQualcommSink, kNewCapsSink}) {
++    EXPECT_TRUE(A2DP_IsPeerSinkCodecValid(sink.data()));
++    EXPECT_EQ(A2DP_SourceCodecIndex(sink.data()), BTAV_A2DP_CODEC_INDEX_SOURCE_APTX_LL);
++    EXPECT_TRUE(A2DP_CodecTypeEquals(kSink.data(), sink.data()));
++    EXPECT_STREQ(A2DP_CodecName(sink.data()), "aptX-LL");
++    EXPECT_FALSE(A2DP_UsesRtpHeader(false, sink.data()));
++  }
++  EXPECT_FALSE(A2DP_CodecTypeEquals(kSink.data(), kAptxSink.data()));
++}
++
++TEST_F(A2dpAptxLlTest, RejectsShortCapabilities) {
++  CodecInfo sink = kSink;
++  sink[0] = 9;
++  EXPECT_FALSE(A2DP_IsPeerSinkCodecValid(sink.data()));
++  sink = kNewCapsSink;
++  sink[0] = 18;
++  EXPECT_FALSE(A2DP_IsPeerSinkCodecValid(sink.data()));
++  sink[0] = 0xff;
++  EXPECT_FALSE(A2DP_IsPeerSinkCodecValid(sink.data()));
++}
++
++TEST_F(A2dpAptxLlTest, ConfigurationKeepsThePeersVendorId) {
++  CodecInfo expected = kQualcommSink;
++  expected[9] = 0x12;  // 48 kHz
++  EXPECT_EQ(Configure(kQualcommSink), expected);
++  EXPECT_EQ(A2DP_GetTrackSampleRate(expected.data()), 48000);
++  EXPECT_EQ(A2DP_GetTrackBitsPerSample(expected.data()), 16);
++  EXPECT_EQ(A2DP_GetTrackChannelCount(expected.data()), 2);
++}
++
++TEST_F(A2dpAptxLlTest, ConfigurationSetsTheSinksBuffer) {
++  // One way only. The target and the good working level are raised to 270, the
++  // initial level is above 540 already.
++  const CodecInfo expected = {19,   0x00, 0xff, 0x0a, 0x00, 0x00, 0x00, 0x02, 0x00, 0x12,
++                              0x02, 0x00, 0x0e, 0x01, 0x00, 0x03, 0x32, 0x02, 0x0e, 0x01};
++  EXPECT_EQ(Configure(kNewCapsSink), expected);
++  // What a Sink chose itself is kept
++  CodecInfo chosen = kNewCapsSink;
++  chosen[9] = 0x22;  // 44.1 kHz
++  EXPECT_EQ(Configure(chosen, false), chosen);
++}
++
++TEST_F(A2dpAptxLlTest, EncodesAsAptxInSmallerPackets) {
++  for (const uint8_t rate : {0x10, 0x20}) {
++    const uint32_t sample_rate = rate == 0x10 ? 48000 : 44100;
++    CodecInfo sink = kSink;
++    CodecInfo aptx_sink = kAptxSink;
++    sink[9] = aptx_sink[9] = rate | 0x02;
++
++    uint64_t interval_ms;
++    Configure(aptx_sink);
++    const Packets aptx = Encode(40, &interval_ms);
++    Configure(sink);
++    const Packets low_latency = Encode(40, &interval_ms);
++
++    // 2-DH3 packets take 363 bytes after the L2CAP header
++    EXPECT_LE(*std::max_element(low_latency.sizes.begin(), low_latency.sizes.end()), 363u);
++    // Four samples of two channels make four bytes
++    const size_t samples = std::accumulate(low_latency.sizes.begin(), low_latency.sizes.end(), 0u);
++    EXPECT_EQ(samples * 1000, sample_rate * interval_ms * 40);
++    EXPECT_EQ(low_latency.timestamps.back(), samples - low_latency.sizes.back());
++    ASSERT_LT(low_latency.data.size(), aptx.data.size());
++    EXPECT_TRUE(std::equal(low_latency.data.begin(), low_latency.data.end(), aptx.data.begin()));
++  }
++}
++
++}  // namespace
++}  // namespace bluetooth
+diff --git a/system/stack/test/stack_a2dp_test.cc b/system/stack/test/stack_a2dp_test.cc
+index 0b9fc2a..c4e761a 100644
+--- a/system/stack/test/stack_a2dp_test.cc
++++ b/system/stack/test/stack_a2dp_test.cc
+@@ -259,6 +259,7 @@ protected:
+         case BTAV_A2DP_CODEC_INDEX_SOURCE_AAC:
+         case BTAV_A2DP_CODEC_INDEX_SOURCE_APTX:
+         case BTAV_A2DP_CODEC_INDEX_SOURCE_APTX_HD:
++        case BTAV_A2DP_CODEC_INDEX_SOURCE_APTX_LL:
+         case BTAV_A2DP_CODEC_INDEX_SOURCE_LDAC:
+         case BTAV_A2DP_CODEC_INDEX_SOURCE_OPUS:
+           supported = true;

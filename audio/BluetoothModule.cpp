@@ -28,6 +28,7 @@
 #include <vector>
 
 #include <android-base/logging.h>
+#include <android-base/properties.h>
 #include <android/binder_status.h>
 
 #include "ChannelBed.h"
@@ -52,6 +53,32 @@ namespace aidl::android::hardware::audio::core::gts6lwifi {
 
 namespace {
 
+// The samples of the codecs: 16 bits, or 24 for aptX HD and LHDC, and up to 32
+// for LDAC. AOSP's module gives 24-bit ones to the port packed in three bytes.
+bool isSupported(int bitsPerSample) {
+    return bitsPerSample == 16 || bitsPerSample == 24 || bitsPerSample == 32;
+}
+
+void samplesToFloat(const void* samples, int bitsPerSample, float* out, size_t count) {
+    if (bitsPerSample == 16) {
+        toFloat(static_cast<const int16_t*>(samples), out, count);
+    } else if (bitsPerSample == 24) {
+        toFloat24(static_cast<const uint8_t*>(samples), out, count);
+    } else {
+        toFloat(static_cast<const int32_t*>(samples), out, count);
+    }
+}
+
+void samplesFromFloat(const float* samples, int bitsPerSample, void* out, size_t count) {
+    if (bitsPerSample == 16) {
+        toInt16(samples, static_cast<int16_t*>(out), count);
+    } else if (bitsPerSample == 24) {
+        toInt24(samples, static_cast<uint8_t*>(out), count);
+    } else {
+        toInt32(samples, static_cast<int32_t*>(out), count);
+    }
+}
+
 class SurroundPort final : public BluetoothAudioPortAidlOut {
   public:
     bool registerPort(const AudioDeviceDescription& description) override {
@@ -71,12 +98,13 @@ class SurroundPort final : public BluetoothAudioPortAidlOut {
         const bool loaded = BluetoothAudioPortAidlOut::loadAudioConfig(config);
         std::lock_guard guard(mLock);
         mSurround.reset();
-        if (loaded && mA2dp && config.bitsPerSample == 16 &&
+        if (loaded && mA2dp && isSupported(config.bitsPerSample) &&
             config.channelMode == ChannelMode::STEREO && config.sampleRateHz > 0) {
             // The stream's own rate, once there is one: the port resamples
             // what it is given to the session's
             mSampleRate = mStreamSampleRate != 0 ? static_cast<int32_t>(mStreamSampleRate)
                                                  : config.sampleRateHz;
+            mBitsPerSample = config.bitsPerSample;
             mSurround = std::make_unique<SurroundSound>(static_cast<float>(mSampleRate));
             mSurround->setOutput(mOutput);
             mControl.apply(*mSurround);
@@ -96,12 +124,13 @@ class SurroundPort final : public BluetoothAudioPortAidlOut {
             if (buffer != nullptr && mSurround != nullptr) {
                 mControl.apply(*mSurround);
                 if (mSurround->isRunning()) {
-                    mBuffer.resize(bytes / sizeof(int16_t));
-                    mSamples.resize(mBuffer.size());
-                    toFloat(static_cast<const int16_t*>(buffer), mSamples.data(), mSamples.size());
+                    mBuffer.resize(bytes);
+                    mSamples.resize(bytes / (mBitsPerSample / 8));
+                    samplesToFloat(buffer, mBitsPerSample, mSamples.data(), mSamples.size());
                     mSurround->process(mSamples.data(), mSamples.data(),
                                        mSamples.size() / kStereoChannelCount);
-                    toInt16(mSamples.data(), mBuffer.data(), mBuffer.size());
+                    samplesFromFloat(mSamples.data(), mBitsPerSample, mBuffer.data(),
+                                     mSamples.size());
                     buffer = mBuffer.data();
                 }
             }
@@ -125,18 +154,21 @@ class SurroundPort final : public BluetoothAudioPortAidlOut {
     mutable std::mutex mLock;
     mutable SurroundControl mControl;
     mutable std::vector<float> mSamples;
-    mutable std::vector<int16_t> mBuffer;
+    mutable std::vector<uint8_t> mBuffer;
     std::unique_ptr<SurroundSound> mSurround;
     SurroundSound::Output mOutput = SurroundSound::Output::kHeadphones;
     int32_t mSampleRate = 48000;
+    int mBitsPerSample = 16;
     bool mA2dp = false;
 };
 
 }  // namespace
 
 BluetoothModule::BluetoothModule(std::unique_ptr<Configuration>&& config)
-    // This device's audio policy has no SCO ports for the HAL to manage
-    : ModuleBluetoothBase(std::move(config), false /*isScoManagedByAudio*/) {
+    // As AOSP's module: Android's audio service reads the same property
+    : ModuleBluetoothBase(
+              std::move(config),
+              ::android::base::GetBoolProperty("bluetooth.sco.managed_by_audio", false)) {
     const binder_status_t status = createIBluetoothAudioProviderFactory();
     if (status != STATUS_OK) {
         LOG(ERROR) << __func__ << ": cannot create the Bluetooth audio provider: " << status;

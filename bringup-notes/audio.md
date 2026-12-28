@@ -443,3 +443,13 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   The -3 dB there was against the rattle, which the two changes above should
   cure. If the speakers still rattle, `limiterDb` in `SpeakerTuning.cpp` is
   where to turn it back.
+
+- 2026-12-28 `d694f63` **audio: Surround sound for the 24-bit Bluetooth codecs, too**
+  It was only applied to 16-bit sound: with aptX HD, LDAC and LHDC the setting
+  did nothing. Tried on a PC with the module on a made-up port.
+
+- 2026-12-28 `25f1134` **bluetooth: Calls and the microphone over Bluetooth headsets**
+  The hands-free profile had no ports in the audio policy, and its sound was
+  left to a link between the controller and the ADSP that nothing sets up. It
+  goes over HCI now. To be tested with a headset, first that the controller's
+  firmware sends the sound that way.
