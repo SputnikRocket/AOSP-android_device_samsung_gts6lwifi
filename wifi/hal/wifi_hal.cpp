@@ -128,6 +128,8 @@ struct PhyCaps {
     bool p2p_client = false;
     bool p2p_go = false;
     bool tdls = false;
+    bool sched_scan = false;
+    bool scan_random_mac = false;
 };
 
 // One part of a (split) wiphy dump: the attributes come spread over several
@@ -169,6 +171,14 @@ int wiphyHandler(nl_msg* msg, void* arg) {
     }
 
     if (tb[NL80211_ATTR_TDLS_SUPPORT]) caps->tdls = true;
+
+    if (tb[NL80211_ATTR_SCHED_SCAN_MAX_REQS] &&
+        nla_get_u32(tb[NL80211_ATTR_SCHED_SCAN_MAX_REQS]) > 0)
+        caps->sched_scan = true;
+
+    if (tb[NL80211_ATTR_FEATURE_FLAGS] &&
+        (nla_get_u32(tb[NL80211_ATTR_FEATURE_FLAGS]) & NL80211_FEATURE_SCAN_RANDOM_MAC_ADDR))
+        caps->scan_random_mac = true;
 
     return NL_SKIP;
 }
@@ -702,6 +712,8 @@ wifi_error halGetSupportedFeatureSet(wifi_interface_handle iface, feature_set* s
     if (caps.ap) *set |= WIFI_FEATURE_SOFT_AP;
     if (caps.p2p_client && caps.p2p_go) *set |= WIFI_FEATURE_P2P;
     if (caps.tdls) *set |= WIFI_FEATURE_TDLS;
+    if (caps.sched_scan) *set |= WIFI_FEATURE_PNO;
+    if (caps.scan_random_mac) *set |= WIFI_FEATURE_SCAN_RAND;
 
     return WIFI_SUCCESS;
 }

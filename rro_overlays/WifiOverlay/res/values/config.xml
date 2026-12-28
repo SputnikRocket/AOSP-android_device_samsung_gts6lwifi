@@ -23,6 +23,10 @@
          address whenever the interface is down -->
     <bool translatable="false" name="config_wifi_connected_mac_randomization_supported">true</bool>
 
+    <!-- The WLAN firmware looks for the saved networks by itself (a scheduled
+         scan, in nl80211's terms), also while the tablet sleeps -->
+    <bool translatable="false" name="config_wifi_background_scan_support">true</bool>
+
     <!-- ath10k's access point does 802.11ac (VHT) on 5 GHz -->
     <bool translatable="false" name="config_wifi_softap_ieee80211ac_supported">true</bool>
 
