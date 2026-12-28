@@ -29,11 +29,17 @@
 
 namespace gts6lwifi::gnss {
 
-// The engine reports no more often than this
-constexpr int32_t kMinIntervalMs = 1000;
+// Unless a client asks for more, or for less
+constexpr int32_t kDefaultIntervalMs = 1000;
+
+// The shortest interval that stock asks the engine for
+constexpr int32_t kMinIntervalMs = 100;
+
+// From one of Android's, where 0 is for no particular one
+uint32_t ToIntervalMs(int32_t interval_ms);
 
 struct MeasurementConfig {
-    uint32_t interval_ms = kMinIntervalMs;
+    uint32_t interval_ms = kDefaultIntervalMs;
     bool full_tracking = false;
 };
 
@@ -54,6 +60,8 @@ class LocEngine {
                                   const std::vector<SatelliteSignal>& used) = 0;
         virtual void OnNmea(const std::string& sentence) = 0;
         virtual void OnMeasurements(const MeasurementReport& report) = 0;
+        // While there are measurements to report
+        virtual void OnSatelliteOrbit(const SatelliteOrbit& orbit) = 0;
         // The engine would start faster with these
         virtual void OnTimeRequest() = 0;
         virtual void OnPositionRequest() = 0;
@@ -66,6 +74,10 @@ class LocEngine {
         virtual void OnGeofenceBreach(int id, const GeofenceBreach& breach) = 0;
         // Whether geofences are watched
         virtual void OnGeofenceAvailability(bool available) = 0;
+        // What the engine has used, since long ago, in millijoules: when the
+        // modem starts, and as the answer to each ReadEnergy(). Nothing if
+        // the modem doesn't tell.
+        virtual void OnEnergy(std::optional<double> energy_mj) = 0;
     };
 
     // The listener has to outlive the engine
@@ -76,6 +88,10 @@ class LocEngine {
     // The engine is locked, and nothing runs, until it's enabled. Either way,
     // positions, satellites, NMEA and batches are no longer wanted.
     void SetEnabled(bool enabled);
+
+    // Whether others than Android may get positions, over the mobile network.
+    // They may not, until it's allowed.
+    void SetNetworkAccess(bool allowed);
 
     // A session runs while there are positions or measurements to report
     void SetPositionConfig(const SessionConfig& config);
@@ -106,6 +122,9 @@ class LocEngine {
     void RemoveGeofence(int id, Done done);
     void RemoveAllGeofences();
 
+    // Without the modem, the answer comes once it's there
+    void ReadEnergy();
+
     // utc_ms was the time at elapsed_ms, on the clock that counts since boot
     void InjectTime(int64_t utc_ms, int64_t elapsed_ms, uint32_t uncertainty_ms);
     void InjectPosition(double latitude, double longitude, float accuracy_m);
@@ -127,17 +146,23 @@ class LocEngine {
     void OnConnected();
     void OnDisconnected();
     void OnIndication(uint16_t message, const QmiFields& fields);
+    LocLock WantedLock() const;
     std::optional<SessionConfig> WantedSession() const;
     uint64_t WantedEvents() const;
     void Update();
+    void StartSession(const SessionConfig& config);
+    void EnableSecondBand();
+    void RequestEnergy();
     void StartOrbitTransfer(std::vector<uint8_t> file);
     void SendOrbitPart();
     void OnOrbitPartDone(LocStatus status);
+    void RequestOtherOrbits();
 
     Listener* const listener_;
 
     // All below are the client's thread's own. What's wanted:
     bool enabled_ = false;
+    bool network_access_ = false;
     SessionConfig position_config_;
     bool positions_wanted_ = false;
     bool satellites_wanted_ = false;
@@ -149,6 +174,8 @@ class LocEngine {
     std::optional<SessionConfig> session_;
     std::optional<uint64_t> events_;
     std::optional<LocLock> lock_;
+    // It refused a session with a mode or an interval of its own
+    bool plain_sessions_only_ = false;
 
     std::vector<SatelliteSignal> signals_used_;
     MeasurementAssembler assembler_;
