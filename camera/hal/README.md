@@ -19,8 +19,8 @@ Android's streams, and the software ISP has one RGB stream.
 2. The GPU draws each stream's NV12 picture straight from libcamera's RGB
    frame into the app's, screen's or video encoder's buffer (`GpuProcessor`):
    cropped, zoomed and scaled, with noise reduction, sharpening, and the
-   app's tone curve if it has one. No picture is copied. Up to three streams of any of the sizes, and a photo,
-   come from the same frame.
+   app's tone curve if it has one. No picture is copied. Up to three streams of
+   any of the sizes, and a photo, come from the same frame.
 3. A raw stream gets the frame that the RGB one was made of: the CPU unpacks its
    10 bit pixels to 16 bits each (`RawFrame`). That is for all of the sensor, so
    that wide streams use the largest mode, too, while there is a raw one.
@@ -68,8 +68,9 @@ light and daylight (`DngColors`). The noise model is an estimate from the pixels
 size: the sensors' isn't published, and the values in stock's sensor data are
 Qualcomm's defaults or give no noise at low gain.
 
-There is no flash: the tablet has none. Not yet: reprocessing streams, faces, video stabilisation, and video in 4K, for which the frames are ready but
-not made fast enough, probably.
+There is no flash: the tablet has none. Not yet: reprocessing streams, faces,
+video stabilisation, and video in 4K, for which the frames are ready but not made
+fast enough, probably.
 
 Automatic flicker avoidance takes 50 Hz mains, unless
 `persist.vendor.gts6lwifi.mains_hz` is 60.
