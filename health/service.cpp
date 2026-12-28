@@ -20,8 +20,10 @@
 //    from before, if it left any (BatteryAge.h);
 //  - stock's ageing compensation (BatteryAge.h);
 //  - the battery's full charge, measured, for its health (CapacityEstimator.h);
+//  - how long the charge still takes (ChargeTime.h);
 //  - stock's charge limit, as Android's long life charging policy
-//    (ChargeLimit.h).
+//    (ChargeLimit.h);
+//  - which supply Android calls what: a wall charger, and a dock.
 // The kernel reports the rest: the fuel gauge the level, voltage, current,
 // temperature and health, the MUIC whether a charger is plugged in, and
 // which kind, and the charger whether it is done.
@@ -43,6 +45,7 @@
 #include "BatteryAge.h"
 #include "CapacityEstimator.h"
 #include "ChargeLimit.h"
+#include "ChargeTime.h"
 #include "CycleCounter.h"
 
 namespace aidl::android::hardware::health::gts6lwifi {
@@ -209,6 +212,8 @@ class Health : public ::aidl::android::hardware::health::Health {
             }
         }
 
+        info->batteryChargeTimeToFullNowSeconds = chargeTimeSeconds(*info);
+
         if (limit_) {
             const bool holding = limit_->update(info->batteryLevel, plugged);
             info->chargingPolicy = limit_->enabled() ? BatteryChargingPolicy::LONG_LIFE
@@ -221,6 +226,19 @@ class Health : public ::aidl::android::hardware::health::Health {
     }
 
   private:
+    // To the charge limit, if there is one, as stock's
+    int64_t chargeTimeSeconds(const HealthInfo& info) {
+        if (info.batteryStatus == BatteryStatus::FULL) return 0;
+        // The charge left is in the gauge model's full charge
+        const int64_t design = info.batteryFullChargeDesignCapacityUah;
+        if (info.batteryStatus != BatteryStatus::CHARGING || design <= 0) {
+            return HealthInfo::BATTERY_CHARGE_TIME_TO_FULL_NOW_SECONDS_UNSUPPORTED;
+        }
+        const int level = static_cast<int>(info.batteryChargeCounterUah * int64_t{1000} / design);
+        const int target = limit_ && limit_->enabled() ? ChargeLimit::kStopLevel * 10 : 1000;
+        return ChargeTimeSeconds(level, target, info.batteryCurrentAverageMicroamps / 1000);
+    }
+
     const std::unique_ptr<CycleCounter> cycles_;
     const int stock_cycles_;
     const std::unique_ptr<AgeCompensation> age_;
