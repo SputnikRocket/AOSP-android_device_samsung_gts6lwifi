@@ -72,16 +72,14 @@
 #include <cutils/properties.h>
 #include <log/log.h>
 #include <netlink/attr.h>
-#include <netlink/genl/ctrl.h>
 #include <netlink/genl/genl.h>
 #include <netlink/msg.h>
 #include <netlink/netlink.h>
 
 #include <hardware_legacy/wifi_hal.h>
 
-struct wifi_interface_info {
-    std::string name;
-};
+#include "interface.h"
+#include "nl80211.h"
 
 struct wifi_info {
     std::mutex lock;
@@ -112,82 +110,6 @@ struct DirCloser {
 
 bool isWirelessIface(const std::string& name) {
     return access(("/sys/class/net/" + name + "/phy80211").c_str(), F_OK) == 0;
-}
-
-wifi_error errnoToWifiError(int err) {
-    switch (err) {
-        case 0:
-            return WIFI_SUCCESS;
-        case -EINVAL:
-        case -ERANGE:
-            return WIFI_ERROR_INVALID_ARGS;
-        case -EOPNOTSUPP:
-            return WIFI_ERROR_NOT_SUPPORTED;
-        case -ENODEV:
-        case -ENETDOWN:
-            return WIFI_ERROR_NOT_AVAILABLE;
-        case -EBUSY:
-        case -EAGAIN:
-            return WIFI_ERROR_BUSY;
-        case -ETIMEDOUT:
-            return WIFI_ERROR_TIMED_OUT;
-        case -ENOMEM:
-            return WIFI_ERROR_OUT_OF_MEMORY;
-        default:
-            return WIFI_ERROR_UNKNOWN;
-    }
-}
-
-/*
- * nl80211 requests, one socket each: they are few, and that keeps them
- * independent of the HAL's threads.
- */
-
-int finishHandler(nl_msg* /*msg*/, void* arg) {
-    *static_cast<int*>(arg) = 0;
-    return NL_SKIP;
-}
-
-int ackHandler(nl_msg* /*msg*/, void* arg) {
-    *static_cast<int*>(arg) = 0;
-    return NL_STOP;
-}
-
-int errorHandler(sockaddr_nl* /*nla*/, nlmsgerr* err, void* arg) {
-    *static_cast<int*>(arg) = err->error;
-    return NL_STOP;
-}
-
-// Sends @cmd with the attributes @fill puts, passing each reply to @valid.
-// Returns 0, or a negative errno.
-int nl80211Request(uint8_t cmd, int flags, const std::function<int(nl_msg*)>& fill,
-                   nl_recvmsg_msg_cb_t valid, void* arg) {
-    std::unique_ptr<nl_sock, decltype(&nl_socket_free)> sock(nl_socket_alloc(), nl_socket_free);
-    std::unique_ptr<nl_msg, decltype(&nlmsg_free)> msg(nlmsg_alloc(), nlmsg_free);
-    std::unique_ptr<nl_cb, decltype(&nl_cb_put)> cb(nl_cb_alloc(NL_CB_DEFAULT), nl_cb_put);
-    int err = 1;
-
-    if (!sock || !msg || !cb) return -ENOMEM;
-    if (genl_connect(sock.get())) return -ENOLINK;
-
-    int family = genl_ctrl_resolve(sock.get(), NL80211_GENL_NAME);
-    if (family < 0) return -ENOENT;
-
-    if (!genlmsg_put(msg.get(), NL_AUTO_PORT, NL_AUTO_SEQ, family, 0, flags, cmd, 0))
-        return -ENOBUFS;
-    if (fill && fill(msg.get()) < 0) return -EMSGSIZE;
-
-    nl_cb_err(cb.get(), NL_CB_CUSTOM, errorHandler, &err);
-    nl_cb_set(cb.get(), NL_CB_FINISH, NL_CB_CUSTOM, finishHandler, &err);
-    nl_cb_set(cb.get(), NL_CB_ACK, NL_CB_CUSTOM, ackHandler, &err);
-    if (valid) nl_cb_set(cb.get(), NL_CB_VALID, NL_CB_CUSTOM, valid, arg);
-
-    if (nl_send_auto(sock.get(), msg.get()) < 0) return -EIO;
-    while (err > 0) {
-        if (nl_recvmsgs(sock.get(), cb.get()) < 0 && err > 0) return -EIO;
-    }
-
-    return err;
 }
 
 struct PhyCaps {
