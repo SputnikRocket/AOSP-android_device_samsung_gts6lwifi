@@ -36,12 +36,15 @@
              stereo. The tablet has no headphone jack. Its HDMI output is an
              external display's speakers, over DisplayPort on the USB-C
              port: Android has one type for both, and connects it from the
-             DisplayPort controller's jack while the display has audio. Music
-             to the display can be decoded by the ADSP (compressed offload),
-             which lets the processor sleep; music to the speakers is decoded
-             by Android, as their tuning runs on the processor. Android mixes
-             in floating point for the speakers, whose processing goes on in
-             it, down to the sound card's 24 bits. -->
+             DisplayPort controller's jack while the display has audio. An app's
+             sound with more channels, or in a finer format, goes to the
+             display unmixed (the direct output): the HAL fills in the formats
+             that the display takes. Music to the display can be decoded by
+             the ADSP (compressed offload), which lets the processor sleep;
+             music to the speakers is decoded by Android, as their tuning runs
+             on the processor. Android mixes in floating point for the
+             speakers, whose processing goes on in it, down to the sound
+             card's 24 bits. -->
         <module name="primary" halVersion="3.0">
             <attachedDevices>
                 <item>Speaker</item>
@@ -72,6 +75,10 @@
                 <mixPort name="display port output" role="source">
                     <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
                              samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+                </mixPort>
+                <mixPort name="display port direct output" role="source"
+                         flags="AUDIO_OUTPUT_FLAG_DIRECT AUDIO_OUTPUT_FLAG_DIRECT_PCM"
+                         maxOpenCount="1" maxActiveCount="1">
                 </mixPort>
                 <mixPort name="display port compressed offload" role="source"
                          flags="AUDIO_OUTPUT_FLAG_DIRECT AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD AUDIO_OUTPUT_FLAG_NON_BLOCKING AUDIO_OUTPUT_FLAG_GAPLESS_OFFLOAD"
@@ -112,7 +119,7 @@
                 <route type="mix" sink="Speaker"
                        sources="primary output,deep buffer output,multichannel output"/>
                 <route type="mix" sink="HDMI Out"
-                       sources="display port output,display port compressed offload"/>
+                       sources="display port output,display port direct output,display port compressed offload"/>
                 <route type="mix" sink="primary input" sources="Built-In Mic"/>
                 <route type="mix" sink="hotword input" sources="Built-In Mic"/>
             </routes>

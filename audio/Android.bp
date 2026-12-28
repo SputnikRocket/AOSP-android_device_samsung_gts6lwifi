@@ -92,6 +92,7 @@ cc_binary {
         "BluetoothModule.cpp",
         "CardMixer.cpp",
         "ChannelBed.cpp",
+        "DisplayFormats.cpp",
         "EchoCanceller.cpp",
         "HotwordDsp.cpp",
         "MicInput.cpp",
@@ -123,6 +124,21 @@ cc_binary {
         "-Werror",
         "-Wthread-safety",
         "-DBACKEND_NDK",
+    ],
+}
+
+// Which formats a display's sound takes
+cc_test {
+    name: "gts6lwifi_display_formats_test",
+    host_supported: true,
+    srcs: [
+        "DisplayFormats.cpp",
+        "DisplayFormatsTest.cpp",
+    ],
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
     ],
 }
 

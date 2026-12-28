@@ -433,6 +433,15 @@ HDMI output while the display has audio: the kernel's DisplayPort controller
 reports the display's speakers as a jack, and Android takes wired audio
 from input switches here (`config_useDevInputEventForAudioJack`).
 
+An app's own sound can go to the display unmixed, through a direct output on a
+PCM of its own: 5.1 and 7.1, 16 or 24 bits, 32 to 192 kHz, each if the display
+takes it. The HAL reads that from the display's EDID as Android connects it
+([`DisplayFormats.cpp`](audio/DisplayFormats.cpp), from the sound card's `ELD`
+control) and tells Android, whose players then choose. DisplayPort carries one
+format at a time: Android's mixer leaves the port for a moment as the app's
+sound starts, so that it sets the format, and the ADSP then converts the
+mixer's sounds to it.
+
 Music to the display can be decoded by the ADSP, as Android's compressed
 offload ([`StreamOutDisplayPortOffload.cpp`](audio/StreamOutDisplayPortOffload.cpp)):
 MP3 goes to the sound card's compressed playback device as the file has
