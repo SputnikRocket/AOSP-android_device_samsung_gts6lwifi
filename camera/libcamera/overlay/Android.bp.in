@@ -152,6 +152,7 @@ genrule {
 genrule {
     name: "libcamera_shaders_h",
     srcs: [
+        "src/libcamera/shaders/bayer_10p.comp",
         "src/libcamera/shaders/bayer_1x_packed.frag",
         "src/libcamera/shaders/bayer_unpacked.frag",
         "src/libcamera/shaders/bayer_unpacked.vert",

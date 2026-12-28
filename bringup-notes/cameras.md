@@ -149,3 +149,13 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-28 `25e5c1c` **camera: hal: Add raw streams**
   Raw photos, for DNG files. Tested on a PC with simulated cameras only.
+
+- 2026-12-28 `9f62a50` **camera/libcamera: Make the frames with a compute shader**
+  A quarter of the instructions of the fragment shader for each pixel, with the
+  same pictures on a PC. The time on the tablet is to be measured.
+
+- 2026-12-28 `a6952e6` **camera/hal: Smaller frames for wide streams**
+  Without the lines that they don't show, and no more scaling in the software ISP.
+
+- 2026-12-28 `295645c` **camera: Record 4K video**
+  3840x2160 at 30 frames per second with the main rear camera, at stock's 48 Mbit/s.
