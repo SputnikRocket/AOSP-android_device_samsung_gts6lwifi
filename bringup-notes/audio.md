@@ -487,3 +487,10 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   same day; without them, it does nothing. To be tested, with the switch off, that
   USB headphones play as before, and with it on, that `logcat` has "the ADSP plays
   on", with sound, pausing, unplugging while it plays, and a headset's microphone.
+
+- 2026-12-28 `094b28b` **audio: Play more formats on displays**
+  Needs the kernel's commits of the same day; without them, all is stereo as
+  before. The reading of the EDID was tried on a PC. To be tested, with a display:
+  `logcat | grep populateConnectedDevicePort` lists its formats; a film with 5.1
+  on a receiver or TV that has it, each channel from its own speaker; a 96 kHz
+  file in an app that plays it unmixed; and notification sounds meanwhile.
