@@ -481,3 +481,9 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   before; `dumpsys soundtrigger_middleware` lists the HAL; and, with an app that
   brings a model of Google's kind, a hotword with the screen off. Without such an
   app, nothing listens.
+
+- 2026-12-28 `349a64c` **audio: Let the ADSP play on USB headphones**
+  A switch in the sound settings, off at first. Needs the kernel's commits of the
+  same day; without them, it does nothing. To be tested, with the switch off, that
+  USB headphones play as before, and with it on, that `logcat` has "the ADSP plays
+  on", with sound, pausing, unplugging while it plays, and a headset's microphone.
