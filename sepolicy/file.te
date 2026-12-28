@@ -62,6 +62,10 @@ type sysfs_gts6lwifi_touch_wakeup, sysfs_type, fs_type;
 # front (power/powerhint.json)
 type sysfs_gts6lwifi_touch_game_mode, sysfs_type, fs_type;
 
+# The touchscreen's single_tap: whether it reports a tap with the screen off,
+# which the sensors HAL sets (sensors/tap)
+type sysfs_gts6lwifi_touch_single_tap, sysfs_type, fs_type;
+
 # Whether the USB-C port may carry USB data, which the USB HAL sets
 type sysfs_gts6lwifi_usb_data, sysfs_type, fs_type;
 

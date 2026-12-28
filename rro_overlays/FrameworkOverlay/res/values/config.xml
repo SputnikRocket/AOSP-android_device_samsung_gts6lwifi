@@ -73,6 +73,13 @@
          as KEY_WAKEUP, as stock's does -->
     <bool name="config_supportDoubleTapWake">true</bool>
 
+    <!-- A single tap, too, shows the lock screen (Settings, System,
+         Gestures, "Tap to check tablet"): the sensors HAL's sensor for it
+         (sensors/tap). Off by default, as whatever touches the screen would
+         light it -->
+    <string name="config_dozeTapSensorType" translatable="false">org.gts6lwifi.sensor.tap</string>
+    <bool name="config_dozeTapGestureEnabled">false</bool>
+
     <!-- Desktop windowing on a display over USB-C (DisplayPort alt mode):
          with desktop mode supported, the display manager stops forcing the
          external display to mirror this one, and Settings, Connected

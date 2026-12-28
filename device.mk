@@ -433,12 +433,14 @@ PRODUCT_PACKAGES += \
 
 # The sensors HAL: AOSP's multi-HAL, with this device's sub-HALs, which
 # hals.conf lists: for the sensor core (sensors/hal), and for the grip
-# sensors, which the kernel drives (sensors/grip)
+# sensors and the touchscreen's tap with the screen off, which the kernel
+# drives (sensors/grip, sensors/tap)
 PRODUCT_PACKAGES += \
     android.hardware.sensors-service.multihal \
     sensors.grip.gts6lwifi \
     sensors.ssc.gts6lwifi \
-    sensors.ssc.gts6lwifi.hals.conf
+    sensors.ssc.gts6lwifi.hals.conf \
+    sensors.tap.gts6lwifi
 
 # The sensors stock declares (as LineageOS's tree for the LTE model does)
 PRODUCT_COPY_FILES += \
