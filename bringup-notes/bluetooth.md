@@ -3,8 +3,9 @@
 The default AIDL Bluetooth HAL over the kernel's HCI user channel, with the
 device's address set at boot. The stack encodes music on the CPU: SBC, AAC,
 Opus, aptX, aptX HD, aptX Low Latency and Samsung's SSC (patches), LDAC and
-LHDC 5. Calls take their sound over HCI, in CVSD, mSBC or LC3 (to be tested). No LE Audio: by the
-log of build 163, the controller has no isochronous channels.
+LHDC 5. Calls take their sound over HCI, in CVSD, mSBC or LC3 (to be tested).
+No LE Audio: by the log of build 163, the controller has no isochronous
+channels.
 
 See also: the kernel tree's bringup-notes/bluetooth.md, for the other tree's side, where it has one.
 
@@ -128,3 +129,8 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   A patch to the Bluetooth stack: aptX's encoder with the codec's own IDs,
   smaller packets and the setting of the headphones' buffer. Tried on a PC with
   the stack's codec sources. To be tested with headphones that have it.
+
+- 2026-12-28 `aba7ece` **bluetooth: Add Samsung's Scalable codec**
+  The codec of the Galaxy Buds (SSC), with a free encoder: a patch to the
+  Bluetooth stack. Tried on a PC, where its sound is within 0.2 dB of stock's
+  encoder's at 44.1 and 48 kHz. To be tested with earbuds.
