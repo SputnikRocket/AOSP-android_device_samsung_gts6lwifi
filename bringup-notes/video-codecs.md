@@ -227,3 +227,7 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-28 `ee83e8d` **media: Decode with a low latency for apps that ask for it**
   Which videos reorder frames was tried on a PC, with streams of x264's and
   x265's and with random changes to them.
+
+- 2026-12-28 `4c223f2` **media: Let videos keep the decoder's compressed pictures**
+  Off by default. The patches apply and their syntax was checked; to be tried on
+  the tablet, as should 10-bit videos in apps that take 8 bits.
