@@ -58,6 +58,8 @@ genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0049/
 # float voltage
 genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0049/power_supply/sm5705-charger/charge_behaviour	u:object_r:sysfs_gts6lwifi_charger_control:s0
 genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0049/power_supply/sm5705-charger/constant_charge_voltage	u:object_r:sysfs_gts6lwifi_charger_control:s0
+# Its charge current, which the power HAL lowers for heat
+genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0049/power_supply/sm5705-charger/constant_charge_current	u:object_r:sysfs_gts6lwifi_charge_current:s0
 # The USB-C port's controller (the S2MM005, I2C15, bus 5): its power
 # supply, which the health HAL reads, and its wakeup sources
 genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c94000.i2c/i2c-5/5-0033/power_supply	u:object_r:sysfs_batteryinfo:s0

@@ -73,6 +73,8 @@ type proc_gts6lwifi_printk, proc_type, fs_type;
 # The charger's controls the health HAL sets: whether it may charge (the
 # charge limit), and its float voltage (the ageing compensation)
 type sysfs_gts6lwifi_charger_control, sysfs_type, fs_type;
+# Its charge current, which the power HAL lowers for heat
+type sysfs_gts6lwifi_charge_current, sysfs_type, fs_type;
 
 # The panel's colour mode (screen_mode), set by the composer
 type sysfs_gts6lwifi_panel_color_mode, sysfs_type, fs_type;
