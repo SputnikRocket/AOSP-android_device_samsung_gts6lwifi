@@ -137,6 +137,10 @@ for (es, eb) in aec_els:
                                 'tables': tabs})
 out['lsc'] = lsc
 
+# Levels of the reference module, whose shading those tables correct
+s = [s for s in c.order if s.name == 'mod_lsc34_golden_cct_data' and len(c.slots(s)) >= 446][0]
+out['lsc_golden'] = [packed(c, s, 2 + 111 * k, 221) for k in range(4)]
+
 # AWB reference points and AE target: raw slots
 out['refPtV1'] = c.slots(mod(c, 'refPtV1', 5))
 out['metering'] = c.slots(mod(c, 'Metering', 5))[:60]

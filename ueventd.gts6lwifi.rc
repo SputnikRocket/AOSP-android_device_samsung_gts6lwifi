@@ -31,6 +31,9 @@ subsystem usbmisc
 # pipeline, and the sensors and the lens
 /dev/media*               0660   system     camera
 /dev/v4l-subdev*          0660   system     camera
+
+# The factory calibration in the camera modules, for the camera HAL
+/sys/bus/nvmem/devices/cam-*    nvmem    0440   root   camera
 /dev/fastrpc-*            0660   system     system
 
 # The Bluetooth HAL blocks Bluetooth while it's off, and unblocks it
