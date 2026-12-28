@@ -51,9 +51,9 @@
 
     <!-- The screen's white follows the colour of the light around it (Settings,
          Display, off by default), from the ambient light sensor's colour
-         temperature (sensors/hal). Stock has the sensor, but offers no such
-         setting. Android's own figures for an sRGB display fit, as that is
-         the colour space the composer sets outside wide-gamut content -->
+         temperature (sensors/hal). Android's own figures for an sRGB display
+         fit, as that is the colour space the composer sets outside wide-gamut
+         content -->
     <bool name="config_displayWhiteBalanceAvailable">true</bool>
     <string name="config_displayWhiteBalanceColorTemperatureSensorName" translatable="false">org.gts6lwifi.sensor.color_temperature</string>
 
