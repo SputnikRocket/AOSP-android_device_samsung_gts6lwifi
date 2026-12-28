@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     Copyright (C) 2026 The Android Open Source Project
+
+     Licensed under the Apache License, Version 2.0 (the "License");
+     you may not use this file except in compliance with the License.
+     You may obtain a copy of the License at
+
+          http://www.apache.org/licenses/LICENSE-2.0
+
+     Unless required by applicable law or agreed to in writing, software
+     distributed under the License is distributed on an "AS IS" BASIS,
+     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+     See the License for the specific language governing permissions and
+     limitations under the License.
+-->
+<PreferenceScreen
+    xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <com.android.settingslib.widget.MainSwitchPreference
+        android:key="connect"
+        android:title="@string/connect"
+        android:defaultValue="true" />
+
+    <Preference
+        android:key="status"
+        android:selectable="false"
+        android:persistent="false" />
+
+    <PreferenceCategory
+        android:key="button"
+        android:title="@string/button"
+        android:dependency="connect">
+
+        <ListPreference
+            android:key="action_press"
+            android:title="@string/gesture_press"
+            android:dialogTitle="@string/gesture_press"
+            android:summary="%s" />
+
+        <ListPreference
+            android:key="action_double_press"
+            android:title="@string/gesture_double_press"
+            android:dialogTitle="@string/gesture_double_press"
+            android:summary="%s" />
+
+        <ListPreference
+            android:key="action_hold"
+            android:title="@string/gesture_hold"
+            android:dialogTitle="@string/gesture_hold"
+            android:summary="%s" />
+
+        <ListPreference
+            android:key="action_left"
+            android:title="@string/gesture_left"
+            android:dialogTitle="@string/gesture_left"
+            android:summary="%s" />
+
+        <ListPreference
+            android:key="action_right"
+            android:title="@string/gesture_right"
+            android:dialogTitle="@string/gesture_right"
+            android:summary="%s" />
+
+        <ListPreference
+            android:key="action_up"
+            android:title="@string/gesture_up"
+            android:dialogTitle="@string/gesture_up"
+            android:summary="%s" />
+
+        <ListPreference
+            android:key="action_down"
+            android:title="@string/gesture_down"
+            android:dialogTitle="@string/gesture_down"
+            android:summary="%s" />
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        android:key="tablet"
+        android:title="@string/tablet">
+
+        <SwitchPreferenceCompat
+            android:key="wakeup"
+            android:title="@string/wakeup"
+            android:summary="@string/wakeup_summary"
+            android:defaultValue="true" />
+
+        <SwitchPreferenceCompat
+            android:key="notes_on_removal"
+            android:title="@string/notes_on_removal"
+            android:defaultValue="false" />
+
+        <Preference
+            android:key="forget"
+            android:title="@string/forget"
+            android:summary="@string/forget_summary"
+            android:dependency="connect"
+            android:persistent="false" />
+    </PreferenceCategory>
+
+    <com.android.settingslib.widget.FooterPreference
+        android:key="footer"
+        android:title="@string/footer"
+        android:selectable="false"
+        android:persistent="false" />
+</PreferenceScreen>

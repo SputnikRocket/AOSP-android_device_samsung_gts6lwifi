@@ -426,11 +426,12 @@ PRODUCT_PACKAGES += \
     gts6lwifi_hexagonrpcd_ssc_core
 
 # The sensors HAL: AOSP's multi-HAL, with this device's sub-HALs, which
-# hals.conf lists: for the sensor core (sensors/hal), and for the grip
-# sensors, which the kernel drives (sensors/grip)
+# hals.conf lists: for the sensor core (sensors/hal), for the grip sensors,
+# which the kernel drives (sensors/grip), and for the S Pen (sensors/spen)
 PRODUCT_PACKAGES += \
     android.hardware.sensors-service.multihal \
     sensors.grip.gts6lwifi \
+    sensors.spen.gts6lwifi \
     sensors.ssc.gts6lwifi \
     sensors.ssc.gts6lwifi.hals.conf
 
@@ -465,6 +466,11 @@ endif
 PRODUCT_PACKAGES += \
     gts6lwifi_firmware-5.bin \
     gts6lwifi_regulatory.db
+
+# The S Pen: its app, for the pen's button and battery over Bluetooth (spen/),
+# on system_ext
+PRODUCT_PACKAGES += \
+    Gts6lwifiSPen
 
 # The keyboard cover: the image of the FPGA it is behind, which its driver
 # loads, and its input devices' configuration
@@ -543,6 +549,7 @@ PRODUCT_PRODUCT_PROPERTIES += \
     persist.bluetooth.opus.enabled=true
 
 DEVICE_MANIFEST_FILE := $(LOCAL_PATH)/manifest.xml
+DEVICE_PRODUCT_COMPATIBILITY_MATRIX_FILE := $(LOCAL_PATH)/compatibility_matrix.xml
 
 # adb asks to trust a computer on the screen, which may not work yet. Keys
 # put in $(GTS6LWIFI_LOCAL_DIR)/adb_keys (adbkey.pub files, one per line;
