@@ -56,8 +56,9 @@ constexpr char kCapacityPath[] = "/data/vendor/health/capacity";
 // Samsung's EFS partition, mounted read-only
 constexpr char kStockCyclesPath[] = "/mnt/vendor/sec_efs/FactoryApp/batt_discharge_level";
 
-// The charger driver's: whether it is done, its float voltage, and
-// whether it may charge
+// The charger driver's: its health, whether it is done, its float voltage,
+// and whether it may charge
+constexpr char kChargerHealthPath[] = "/sys/class/power_supply/sm5705-charger/health";
 constexpr char kChargerStatusPath[] = "/sys/class/power_supply/sm5705-charger/status";
 constexpr char kChargeVoltagePath[] =
         "/sys/class/power_supply/sm5705-charger/constant_charge_voltage";
@@ -95,6 +96,12 @@ bool ChargerDone() {
     std::string status;
     return ::android::base::ReadFileToString(kChargerStatusPath, &status) &&
            ::android::base::Trim(status) == "Full";
+}
+
+bool ChargerOverVoltage() {
+    std::string health;
+    return ::android::base::ReadFileToString(kChargerHealthPath, &health) &&
+           ::android::base::Trim(health) == "Over voltage";
 }
 
 int64_t BoottimeNs() {
@@ -149,6 +156,13 @@ class Health : public ::aidl::android::hardware::health::Health {
 
   protected:
     void UpdateHealthInfo(HealthInfo* info) override {
+        // The only supply that the kernel calls mains is a charging dock, on
+        // the pogo pins
+        if (info->chargerAcOnline) {
+            info->chargerAcOnline = false;
+            info->chargerDockOnline = true;
+        }
+
         // The kernel's power supply is USB whatever the port: report a wall
         // charger as AC, as Android does for its own USB_DCP type
         std::string usb_types;
@@ -159,6 +173,9 @@ class Health : public ::aidl::android::hardware::health::Health {
         }
 
         if (!info->batteryPresent) return;
+
+        // The charger takes none of it, for the user to know why
+        if (ChargerOverVoltage()) info->batteryHealth = BatteryHealth::OVER_VOLTAGE;
 
         const bool plugged = info->chargerAcOnline || info->chargerUsbOnline ||
                              info->chargerWirelessOnline || info->chargerDockOnline;
