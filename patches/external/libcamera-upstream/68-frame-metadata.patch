@@ -1,0 +1,97 @@
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 12:38:55 +0000
+Subject: [PATCH] ipa: softisp: Report what each frame was taken with
+
+The metadata had the exposure and the gain that the algorithm wants for the
+sensor's next frames. Report those that the sensor had for the frame, as
+other IPAs do, and its duration.
+
+Report the white balance's gains also for frames without valid statistics:
+they are applied to those too.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/ipa/libipa/awb.cpp             | 12 ++++++------
+ src/ipa/softisp/algorithms/agc.cpp | 11 +++++++++++
+ src/ipa/softisp/ipa_context.h      |  1 +
+ src/ipa/softisp/softisp.cpp        |  3 +++
+ 4 files changed, 21 insertions(+), 6 deletions(-)
+
+diff --git a/src/ipa/libipa/awb.cpp b/src/ipa/libipa/awb.cpp
+index 18adfed..0df2282 100644
+--- a/src/ipa/libipa/awb.cpp
++++ b/src/ipa/libipa/awb.cpp
+@@ -402,6 +402,12 @@ void AwbAlgorithmBase::process(awb::ActiveState &state,
+ 			       const AwbStats &stats, unsigned int lux,
+ 			       ControlList &metadata)
+ {
++	/* Populate metadata, which doesn't depend on the statistics. */
++	metadata.set(controls::AwbEnable, frameContext.autoEnabled);
++	metadata.set(controls::ColourGains, { static_cast<float>(frameContext.gains.r()),
++					      static_cast<float>(frameContext.gains.b()) });
++	metadata.set(controls::ColourTemperature, frameContext.colourTemperature);
++
+ 	if (!stats.valid())
+ 		return;
+ 
+@@ -423,12 +429,6 @@ void AwbAlgorithmBase::process(awb::ActiveState &state,
+ 	state.automatic.gains = awbResult.gains * speed +
+ 				state.automatic.gains * (1 - speed);
+ 
+-	/* Populate metadata. */
+-	metadata.set(controls::AwbEnable, frameContext.autoEnabled);
+-	metadata.set(controls::ColourGains, { static_cast<float>(frameContext.gains.r()),
+-					      static_cast<float>(frameContext.gains.b()) });
+-	metadata.set(controls::ColourTemperature, frameContext.colourTemperature);
+-
+ 	LOG(Awb, Debug) << std::showpoint << "Means " << stats.rgbMeans()
+ 			<< ", gains " << state.automatic.gains
+ 			<< ", temp " << state.automatic.colourTemperature << "K";
+diff --git a/src/ipa/softisp/algorithms/agc.cpp b/src/ipa/softisp/algorithms/agc.cpp
+index 52d3033..f7b75d1 100644
+--- a/src/ipa/softisp/algorithms/agc.cpp
++++ b/src/ipa/softisp/algorithms/agc.cpp
+@@ -176,6 +176,17 @@ void Agc::process(IPAContext &context,
+ 		agc_.process(context.configuration.agc, context.activeState.agc, frameContext.agc, {}, metadata);
+ 	}
+ 
++	/*
++	 * The values above are for the sensor's next frames. Report those that
++	 * it had for this one.
++	 */
++	const utils::Duration &lineDuration = context.configuration.agc.lineDuration;
++	metadata.set(controls::ExposureTime,
++		     utils::Duration(lineDuration * frameContext.sensor.exposure).get<std::micro>());
++	metadata.set(controls::AnalogueGain, frameContext.sensor.gain);
++	metadata.set(controls::FrameDuration,
++		     utils::Duration(lineDuration * frameContext.sensor.frameLength).get<std::micro>());
++
+ 	if (context.camHelper) {
+ 		metadata.set(controls::AeMeteringMode, meteringMode_);
+ 		if (meteringMode_ == controls::AeMeteringModeCustom)
+diff --git a/src/ipa/softisp/ipa_context.h b/src/ipa/softisp/ipa_context.h
+index d63028a..1a24281 100644
+--- a/src/ipa/softisp/ipa_context.h
++++ b/src/ipa/softisp/ipa_context.h
+@@ -76,6 +76,7 @@ struct IPAFrameContext : public FrameContext {
+ 	struct {
+ 		uint32_t exposure;
+ 		double gain;
++		uint32_t frameLength;
+ 	} sensor;
+ 
+ 	float gamma;
+diff --git a/src/ipa/softisp/softisp.cpp b/src/ipa/softisp/softisp.cpp
+index 0e081e6..cc6165b 100644
+--- a/src/ipa/softisp/softisp.cpp
++++ b/src/ipa/softisp/softisp.cpp
+@@ -275,6 +275,9 @@ void IPASoftIsp::processStats(const uint32_t frame,
+ 
+ 	std::tie(frameContext.sensor.exposure, frameContext.sensor.gain) =
+ 		agc::extractControls(sensorControls, context_.camHelper.get());
++	frameContext.sensor.frameLength =
++		context_.sensorInfo.outputSize.height +
++		sensorControls.get(V4L2_CID_VBLANK).get<int32_t>();
+ 
+ 	ControlList metadata(controls::controls);
+ 	for (const auto &algo : algorithms())

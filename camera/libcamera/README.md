@@ -81,7 +81,12 @@ Device specifics:
   of keeping its buffers.
 * **White balance.** [`27-awb-hold.patch`](../../patches/external/libcamera-upstream/27-awb-hold.patch)
   has `AwbEnable` keep the last values when it is turned off, for Android's
-  lock.
+  lock, and [`67-ccm-hold.patch`](../../patches/external/libcamera-upstream/67-ccm-hold.patch)
+  the last colour correction.
+* **Results.** [`68-frame-metadata.patch`](../../patches/external/libcamera-upstream/68-frame-metadata.patch)
+  reports the exposure, gain and duration that each frame had, and
+  [`70-lsc-map.patch`](../../patches/external/libcamera-upstream/70-lsc-map.patch)
+  the lens shading's gains (`LensShadingMap`, a new draft control).
 * **Autofocus** for the rear camera, which the software ISP lacks:
   [`50-softisp-autofocus.patch`](../../patches/external/libcamera-upstream/50-softisp-autofocus.patch),
   which `setup.sh` applies. It measures the contrast in the middle of the
