@@ -268,6 +268,9 @@ void LocEngine::OnIndication(uint16_t message, const QmiFields& fields) {
                 listener_->OnMeasurements(*report);
             }
             break;
+        case kLocSatelliteOrbit:
+            if (auto orbit = DecodeSatelliteOrbit(fields)) listener_->OnSatelliteOrbit(*orbit);
+            break;
         case kLocTimeRequest:
             listener_->OnTimeRequest();
             break;
@@ -324,7 +327,7 @@ uint64_t LocEngine::WantedEvents() const {
     if (positions_wanted_ || satellites_wanted_) events |= kEventPosition;
     if (satellites_wanted_) events |= kEventSatellites;
     if (nmea_wanted_) events |= kEventNmea;
-    if (measurement_config_) events |= kEventMeasurements;
+    if (measurement_config_) events |= kEventMeasurements | kEventSatelliteOrbits;
     return events;
 }
 

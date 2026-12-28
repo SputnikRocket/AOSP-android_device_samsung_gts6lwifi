@@ -29,6 +29,7 @@ using aidl::android::hardware::gnss::GnssLocation;
 using aidl::android::hardware::gnss::GnssMeasurement;
 using aidl::android::hardware::gnss::IGnss;
 using aidl::android::hardware::gnss::IGnssCallback;
+using aidl::android::hardware::gnss::SatellitePvt;
 
 constexpr int64_t kElapsedNs = 5'000'000'000;
 constexpr int64_t kNowMs = 1766700000000;
@@ -235,6 +236,57 @@ TEST(MeasurementConverterTest, ConvertsGainsAndBiases) {
     EXPECT_EQ(data.gnssAgcs[0].agcLevelDb, 12.5);
     EXPECT_EQ(data.gnssAgcs[0].constellation, GnssConstellationType::GPS);
     EXPECT_EQ(data.gnssAgcs[0].carrierFrequencyHz, 1176450000);
+}
+
+TEST(MeasurementConverterTest, PlacesSatellites) {
+    using M = GnssMeasurement;
+    const SatelliteOrbit orbit = {
+            .satellite = {SatelliteSystem::kGps, 7},
+            .reference_time_s = 604790,  // ten seconds before the week's end
+            .position_m = {{{2e7, 100, 1, 0}, {1e7, 0, 0, 0}, {-1e7, -200, 0, 0}}},
+            .clock_bias_ms = {0.25, 1e-6, 0, 0},
+            .uncertainty_m = 2.5,
+            .ionosphere_m = 5,
+            .ionosphere_mps = 0.5,
+            .troposphere_m = -1,
+            .issue_of_data = 300,
+            .source = SatelliteOrbit::Source::kSatellite};
+    MeasurementReport report;
+    report.clock.gps_time_ms = 2399 * 604800000LL + 10070;
+    report.measurements = {{.source = {{SatelliteSystem::kGps, 7}, Signal::kGpsL1Ca},
+                            .time_state = SignalMeasurement::TimeState::kFull,
+                            .satellite_time_ns = 10'000'000'000 + 250'020}};
+    MeasurementConverter converter;
+    const auto convert = [&] { return converter.Convert(report, kElapsedNs).measurements.at(0); };
+    EXPECT_FALSE(convert().flags & M::HAS_SATELLITE_PVT);
+    converter.SetOrbit({.satellite = orbit.satellite});
+    EXPECT_FALSE(convert().flags & M::HAS_SATELLITE_PVT);
+    converter.SetOrbit(orbit);
+
+    const M m = convert();
+    ASSERT_TRUE(m.flags & M::HAS_SATELLITE_PVT);
+    const SatellitePvt& pvt = m.satellitePvt;
+    EXPECT_EQ(pvt.flags, SatellitePvt::HAS_POSITION_VELOCITY_CLOCK_INFO | SatellitePvt::HAS_IONO);
+    EXPECT_NEAR(pvt.satPosEcef.posXMeters, 2e7 + 2000 + 400, 1e-3);
+    EXPECT_NEAR(pvt.satPosEcef.posZMeters, -1e7 - 4000, 1e-3);
+    EXPECT_EQ(pvt.satPosEcef.ureMeters, 2.5);
+    EXPECT_NEAR(pvt.satVelEcef.velXMps, 140, 1e-5);
+    EXPECT_NEAR(pvt.satClockInfo.satTimeCorrectionMeters, 74954.1, 0.1);
+    EXPECT_NEAR(pvt.satClockInfo.satClkDriftMps, 0.2998, 1e-4);
+    EXPECT_NEAR(pvt.ionoDelayMeters, 15, 1e-5);
+    EXPECT_EQ(pvt.timeOfEphemerisSeconds, 2398 * 604800LL + 604790);
+    EXPECT_EQ(pvt.issueOfDataEphemeris, 0);
+    EXPECT_EQ(pvt.ephemerisSource, SatellitePvt::SatelliteEphemerisSource::DEMODULATED);
+
+    // Too long after, not known well enough, or another satellite's
+    report.measurements[0].satellite_time_ns = 200'000'000'000;
+    EXPECT_FALSE(convert().flags & M::HAS_SATELLITE_PVT);
+    report.measurements[0].satellite_time_ns = 10'000'000'000;
+    report.measurements[0].time_state = SignalMeasurement::TimeState::kBitSync;
+    EXPECT_FALSE(convert().flags & M::HAS_SATELLITE_PVT);
+    report.measurements[0].time_state = SignalMeasurement::TimeState::kFull;
+    report.measurements[0].source.satellite.id = 8;
+    EXPECT_FALSE(convert().flags & M::HAS_SATELLITE_PVT);
 }
 
 TEST(ConversionsTest, DatesPastLocations) {

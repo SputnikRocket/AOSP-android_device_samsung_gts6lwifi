@@ -588,6 +588,50 @@ std::vector<SatelliteInfo> DecodeSatelliteReport(const QmiFields& fields) {
     return satellites;
 }
 
+std::optional<SatelliteOrbit> DecodeSatelliteOrbit(const QmiFields& fields) {
+    enum Flags : uint16_t { kPredicted = 0x1 };
+    SatelliteOrbit orbit;
+
+    const auto id = fields.Get<uint16_t>(0x01);
+    const auto time_s = fields.Get<double>(0x02);
+    if (!id || !time_s || !std::isfinite(*time_s)) return std::nullopt;
+    const auto satellite = ToSatellite(SystemFromId(*id), *id);
+    if (!satellite) return std::nullopt;
+    orbit.satellite = *satellite;
+    orbit.reference_time_s = *time_s;
+
+    // The constant terms are apart from the others
+    std::optional<QmiReader> constants = fields.Find(0x10);
+    std::optional<QmiReader> others = fields.Find(0x11);
+    std::optional<QmiReader> clock = fields.Find(0x12);
+    if (!constants || !others || !clock) return std::nullopt;
+    for (auto& [c0, c1, c2, c3] : orbit.position_m) {
+        if (!constants->Read(&c0) || !others->Read(&c1, &c2, &c3)) return std::nullopt;
+        if (!std::isfinite(c0 + c1 + c2 + c3)) return std::nullopt;
+    }
+    for (double& term : orbit.clock_bias_ms) {
+        float value;
+        if (!clock->Read(&value) || !std::isfinite(value)) return std::nullopt;
+        term = value;
+    }
+    const auto uncertainty = Finite(fields.Get<float>(0x16));
+    if (!uncertainty || *uncertainty <= 0) return std::nullopt;
+    orbit.uncertainty_m = *uncertainty;
+
+    orbit.ionosphere_m = Finite(fields.Get<float>(0x17));
+    orbit.ionosphere_mps = Finite(fields.Get<float>(0x18)).value_or(0);
+    orbit.troposphere_m = Finite(fields.Get<float>(0x1b));
+    orbit.issue_of_data = fields.Get<uint16_t>(0x14);
+
+    const uint16_t known = fields.Get<uint16_t>(0x03).value_or(0);
+    const uint16_t flags = fields.Get<uint16_t>(0x04).value_or(0);
+    if (known & kPredicted) {
+        orbit.source = flags & kPredicted ? SatelliteOrbit::Source::kPredicted
+                                          : SatelliteOrbit::Source::kSatellite;
+    }
+    return orbit;
+}
+
 std::string DecodeNmea(const QmiFields& fields) {
     std::optional<QmiReader> reader = fields.Find(0x01);
     if (!reader) return {};
@@ -817,7 +861,7 @@ std::vector<uint8_t> EncodeSetStandaloneMode() {
 }
 
 std::vector<uint8_t> EncodeSetMeasurementSystems() {
-    return QmiFieldsWriter().Put(0x10, kAllSystems).data();
+    return QmiFieldsWriter().Put(0x10, kAllSystems).Put(0x11, kAllSystems).data();
 }
 
 std::vector<uint8_t> EncodeEnableSecondBand() {

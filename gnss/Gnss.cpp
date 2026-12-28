@@ -61,11 +61,7 @@ ScopedAStatus Gnss::setCallback(const std::shared_ptr<IGnssCallback>& callback) 
     callback_.Set(callback);
     engine_.SetEnabled(true);
 
-    callback->gnssSetCapabilitiesCb(
-            IGnssCallback::CAPABILITY_SCHEDULING | IGnssCallback::CAPABILITY_SINGLE_SHOT |
-            IGnssCallback::CAPABILITY_GEOFENCING | IGnssCallback::CAPABILITY_MEASUREMENTS |
-            IGnssCallback::CAPABILITY_LOW_POWER_MODE |
-            IGnssCallback::CAPABILITY_SATELLITE_BLOCKLIST);
+    ReportCapabilities();
     callback->gnssSetSystemInfoCb({.yearOfHw = 2019, .name = "Qualcomm SM8150 modem"});
     ReportSignals();
     return ScopedAStatus::ok();
@@ -248,6 +244,12 @@ void Gnss::OnMeasurements(const MeasurementReport& report) {
     measurement_->Report(report, ElapsedNs());
 }
 
+void Gnss::OnSatelliteOrbit(const SatelliteOrbit& orbit) {
+    measurement_->SetOrbit(orbit);
+    // Not every version of the modem has to send them
+    if (!has_orbits_.exchange(true)) ReportCapabilities();
+}
+
 void Gnss::OnTimeRequest() {
     if (auto callback = callback_.Get()) callback->gnssRequestTimeCb();
 }
@@ -294,6 +296,16 @@ void Gnss::LearnSignals(const std::vector<SatelliteInfo>& satellites) {
         }
     }
     if (learned) ReportSignals();
+}
+
+void Gnss::ReportCapabilities() {
+    int capabilities =
+            IGnssCallback::CAPABILITY_SCHEDULING | IGnssCallback::CAPABILITY_SINGLE_SHOT |
+            IGnssCallback::CAPABILITY_GEOFENCING | IGnssCallback::CAPABILITY_MEASUREMENTS |
+            IGnssCallback::CAPABILITY_LOW_POWER_MODE |
+            IGnssCallback::CAPABILITY_SATELLITE_BLOCKLIST;
+    if (has_orbits_) capabilities |= IGnssCallback::CAPABILITY_SATELLITE_PVT;
+    if (auto callback = callback_.Get()) callback->gnssSetCapabilitiesCb(capabilities);
 }
 
 void Gnss::ReportSignals() {

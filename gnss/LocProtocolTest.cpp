@@ -464,6 +464,32 @@ TEST(LocProtocolTest, DecodesTheEnergyUsed) {
     EXPECT_EQ(DecodeGetEnergy(QmiFields(Bytes{})), std::nullopt);
 }
 
+TEST(LocProtocolTest, DecodesOrbits) {
+    QmiFieldsWriter fields;
+    fields.Put(0x01, uint16_t{303})
+            .Put(0x02, 1000.5)
+            .Put(0x03, uint16_t{1})
+            .Put(0x04, uint16_t{1})
+            .Put(0x10, 1.0, 2.0, 3.0)
+            .Put(0x11, 11.0, 12.0, 13.0, 21.0, 22.0, 23.0, 31.0, 32.0, 33.0)
+            .Put(0x12, 0.5f, 0.25f, 0.0f, 0.0f)
+            .Put(0x14, uint16_t{77});
+    EXPECT_FALSE(DecodeSatelliteOrbit(QmiFields(fields.data())));
+    fields.Put(0x16, 2.5f).Put(0x17, 4.0f).Put(0x18, 0.5f);
+    const auto orbit = DecodeSatelliteOrbit(QmiFields(fields.data()));
+    ASSERT_TRUE(orbit);
+    EXPECT_EQ(orbit->satellite, (Satellite{SatelliteSystem::kGalileo, 3}));
+    EXPECT_EQ(orbit->reference_time_s, 1000.5);
+    EXPECT_EQ(orbit->position_m[1], (SatelliteOrbit::Polynomial{2, 21, 22, 23}));
+    EXPECT_EQ(orbit->clock_bias_ms, (SatelliteOrbit::Polynomial{0.5, 0.25, 0, 0}));
+    EXPECT_EQ(orbit->uncertainty_m, 2.5f);
+    EXPECT_EQ(orbit->ionosphere_m, 4);
+    EXPECT_EQ(orbit->ionosphere_mps, 0.5f);
+    EXPECT_EQ(orbit->troposphere_m, std::nullopt);
+    EXPECT_EQ(orbit->issue_of_data, 77);
+    EXPECT_EQ(orbit->source, SatelliteOrbit::Source::kPredicted);
+}
+
 TEST(LocProtocolTest, EncodesGeofences) {
     const Bytes add = EncodeAddGeofence(
             {.latitude = 51.5, .longitude = -0.125, .radius_m = 100, .responsiveness_s = 5});

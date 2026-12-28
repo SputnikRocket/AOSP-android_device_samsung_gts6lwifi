@@ -34,6 +34,7 @@
  * it went.
  */
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -75,6 +76,7 @@ enum LocMessage : uint16_t {
     kLocStopBatching = 0x007a,
     kLocReleaseBatch = 0x007b,
     kLocMeasurementReport = 0x0086,
+    kLocSatelliteOrbit = 0x0087,
     kLocSetMeasurementSystems = 0x0088,
     kLocInjectXtra = 0x00a7,
     kLocSetBlocklist = 0x00b6,
@@ -95,6 +97,7 @@ enum LocEvent : uint64_t {
     kEventGeofenceBreach = 0x10000,
     kEventBatchFull = 0x80000,
     kEventMeasurements = 0x1000000,
+    kEventSatelliteOrbits = 0x2000000,
 };
 
 // How a request went: the service's own values, and ours above them
@@ -298,6 +301,32 @@ struct MeasurementReport {
     std::vector<ReceiverGain> gains;
 };
 
+// Where a satellite is around a time, in WGS 84's earth-fixed coordinates, and
+// what its clock is off by
+struct SatelliteOrbit {
+    enum class Source {
+        kUnknown,
+        kSatellite,
+        kPredicted,  // XTRA
+    };
+    using Polynomial = std::array<double, 4>;
+
+    Satellite satellite;
+    // In the system's own time. Which day or week it's in differs between
+    // systems, so it's only good within those.
+    double reference_time_s = 0;
+    // Of the seconds since then
+    std::array<Polynomial, 3> position_m = {};
+    Polynomial clock_bias_ms = {};
+    float uncertainty_m = 0;
+    // On the way from there to here, and how they change
+    std::optional<float> ionosphere_m;
+    float ionosphere_mps = 0;
+    std::optional<float> troposphere_m;
+    std::optional<uint16_t> issue_of_data;
+    Source source = Source::kUnknown;
+};
+
 struct GeofenceConfig {
     double latitude = 0;
     double longitude = 0;
@@ -366,6 +395,8 @@ std::optional<uint16_t> DecodeResponseError(const QmiFields& fields);
 LocStatus DecodeStatus(const QmiFields& fields);
 PositionReport DecodePositionReport(const QmiFields& fields);
 std::vector<SatelliteInfo> DecodeSatelliteReport(const QmiFields& fields);
+// Nothing if it lacks something that a position needs
+std::optional<SatelliteOrbit> DecodeSatelliteOrbit(const QmiFields& fields);
 std::string DecodeNmea(const QmiFields& fields);
 std::optional<OrbitLimits> DecodeOrbitsRequest(const QmiFields& fields);
 // Whether geofences are watched. Nothing if the alert is about something else.
@@ -389,6 +420,7 @@ std::vector<uint8_t> EncodeInjectPosition(double latitude, double longitude, flo
 std::vector<uint8_t> EncodeSetEngineLock(LocLock lock);
 std::vector<uint8_t> EncodeSetNmeaTypes();
 std::vector<uint8_t> EncodeSetStandaloneMode();
+// Those to report measurements and orbits of
 std::vector<uint8_t> EncodeSetMeasurementSystems();
 // Of every system
 std::vector<uint8_t> EncodeEnableSecondBand();

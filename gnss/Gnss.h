@@ -16,6 +16,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -101,6 +102,7 @@ class Gnss : public aidl::android::hardware::gnss::BnGnss, private LocEngine::Li
                       const std::vector<SatelliteSignal>& used) override;
     void OnNmea(const std::string& sentence) override;
     void OnMeasurements(const MeasurementReport& report) override;
+    void OnSatelliteOrbit(const SatelliteOrbit& orbit) override;
     void OnTimeRequest() override;
     void OnPositionRequest() override;
     void OnOrbitsRequest() override;
@@ -112,6 +114,7 @@ class Gnss : public aidl::android::hardware::gnss::BnGnss, private LocEngine::Li
 
     // Tells the framework of signals that the engine wasn't known to take
     void LearnSignals(const std::vector<SatelliteInfo>& satellites) EXCLUDES(signals_mutex_);
+    void ReportCapabilities();
     void ReportSignals() EXCLUDES(signals_mutex_);
     void ReportStatus(aidl_gnss::IGnssCallback::GnssStatusValue status);
 
@@ -122,6 +125,8 @@ class Gnss : public aidl::android::hardware::gnss::BnGnss, private LocEngine::Li
     const std::shared_ptr<GnssMeasurementInterface> measurement_;
     const std::shared_ptr<GnssPowerIndication> power_;
     const std::shared_ptr<GnssPsds> psds_;
+
+    std::atomic<bool> has_orbits_ = false;
 
     std::mutex signals_mutex_;
     std::vector<Signal> signals_ GUARDED_BY(signals_mutex_);

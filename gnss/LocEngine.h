@@ -60,6 +60,8 @@ class LocEngine {
                                   const std::vector<SatelliteSignal>& used) = 0;
         virtual void OnNmea(const std::string& sentence) = 0;
         virtual void OnMeasurements(const MeasurementReport& report) = 0;
+        // While there are measurements to report
+        virtual void OnSatelliteOrbit(const SatelliteOrbit& orbit) = 0;
         // The engine would start faster with these
         virtual void OnTimeRequest() = 0;
         virtual void OnPositionRequest() = 0;

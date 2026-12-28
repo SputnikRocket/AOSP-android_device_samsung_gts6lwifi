@@ -33,6 +33,7 @@ using aidl::android::hardware::gnss::GnssMeasurement;
 using aidl::android::hardware::gnss::GnssSignalType;
 using aidl::android::hardware::gnss::IGnss;
 using aidl::android::hardware::gnss::IGnssCallback;
+using aidl::android::hardware::gnss::SatellitePvt;
 
 namespace {
 
@@ -147,6 +148,26 @@ void ConvertInterSignalBias(const SignalDelay& bias, GnssMeasurement* to) {
     if (!bias.uncertainty_ms) return;
     to->fullInterSignalBiasUncertaintyNs = *bias.uncertainty_ms * kNsPerMs;
     to->flags |= GnssMeasurement::HAS_FULL_ISB_UNCERTAINTY;
+}
+
+double Evaluate(const SatelliteOrbit::Polynomial& p, double x) {
+    return p[0] + x * (p[1] + x * (p[2] + x * p[3]));
+}
+
+double EvaluateDerivative(const SatelliteOrbit::Polynomial& p, double x) {
+    return p[1] + x * (2 * p[2] + x * 3 * p[3]);
+}
+
+SatellitePvt::SatelliteEphemerisSource ToEphemerisSource(SatelliteOrbit::Source source) {
+    switch (source) {
+        case SatelliteOrbit::Source::kSatellite:
+            return SatellitePvt::SatelliteEphemerisSource::DEMODULATED;
+        case SatelliteOrbit::Source::kPredicted:
+            return SatellitePvt::SatelliteEphemerisSource::SERVER_LONG_TERM;
+        case SatelliteOrbit::Source::kUnknown:
+            break;
+    }
+    return SatellitePvt::SatelliteEphemerisSource::OTHER;
 }
 
 GnssMeasurement ToMeasurement(const SignalMeasurement& m) {
@@ -350,6 +371,7 @@ GnssData MeasurementConverter::Convert(const MeasurementReport& report, int64_t 
     for (const SignalMeasurement& measurement : report.measurements) {
         GnssMeasurement& converted = data.measurements.emplace_back(ToMeasurement(measurement));
         ConvertPhase(measurement, &converted);
+        ConvertOrbit(measurement, report.clock, &converted);
         ConvertInterSignalBias(ToInterSignalBias(measurement.source.signal, report.delays),
                                &converted);
         if (measurement.carrier_phase_cycles) {
@@ -366,6 +388,84 @@ GnssData MeasurementConverter::Convert(const MeasurementReport& report, int64_t 
                  .carrierFrequencyHz = std::llround(ToSignalType(gain.signal).carrierFrequencyHz)});
     }
     return data;
+}
+
+void MeasurementConverter::SetOrbit(const SatelliteOrbit& orbit) {
+    const auto last = std::ranges::find(orbits_, orbit.satellite, &SatelliteOrbit::satellite);
+    if (last == orbits_.end()) {
+        orbits_.push_back(orbit);
+    } else {
+        *last = orbit;
+    }
+}
+
+void MeasurementConverter::ConvertOrbit(const SignalMeasurement& from, const ReceiverClock& clock,
+                                        GnssMeasurement* to) const {
+    // The time of the signal's start is needed in full
+    if (from.time_state != SignalMeasurement::TimeState::kFull || !clock.gps_time_ms) return;
+    const auto orbit =
+            std::ranges::find(orbits_, from.source.satellite, &SatelliteOrbit::satellite);
+    if (orbit == orbits_.end()) return;
+
+    // By the satellite's own clock, which counts days for GLONASS and weeks
+    // for the others
+    constexpr double kDayS = 24 * 3600;
+    constexpr double kWeekS = 7 * kDayS;
+    const double period_s =
+            from.source.satellite.system == SatelliteSystem::kGlonass ? kDayS : kWeekS;
+    double age_s =
+            std::remainder(from.satellite_time_ns * 1e-9 - orbit->reference_time_s, period_s);
+    age_s -= Evaluate(orbit->clock_bias_ms, age_s) * 1e-3;
+    // Further away, polynomials of this degree are off by metres
+    constexpr double kMaxAgeS = 150;
+    if (std::abs(age_s) > kMaxAgeS) return;
+
+    // None are lower, and none that are higher are used
+    constexpr double kMinRadiusM = 2e7, kMaxRadiusM = 4.3e7;
+    const auto& [x, y, z] = orbit->position_m;
+    SatellitePvt& pvt = to->satellitePvt;
+    pvt.satPosEcef = {.posXMeters = Evaluate(x, age_s),
+                      .posYMeters = Evaluate(y, age_s),
+                      .posZMeters = Evaluate(z, age_s),
+                      .ureMeters = orbit->uncertainty_m};
+    const double radius_m = std::hypot(pvt.satPosEcef.posXMeters, pvt.satPosEcef.posYMeters,
+                                       pvt.satPosEcef.posZMeters);
+    if (!(radius_m > kMinRadiusM && radius_m < kMaxRadiusM)) {
+        pvt = {};
+        return;
+    }
+    // The engine doesn't say how good its velocities are. GPS's performance
+    // standard has this as the most for its satellites.
+    constexpr double kRangeRateErrorMps = 0.006;
+    pvt.satVelEcef = {.velXMps = EvaluateDerivative(x, age_s),
+                      .velYMps = EvaluateDerivative(y, age_s),
+                      .velZMps = EvaluateDerivative(z, age_s),
+                      .ureRateMps = kRangeRateErrorMps};
+    constexpr double kLightSpeedMPerMs = kLightSpeedMps * 1e-3;
+    pvt.satClockInfo = {
+            .satTimeCorrectionMeters = Evaluate(orbit->clock_bias_ms, age_s) * kLightSpeedMPerMs,
+            .satClkDriftMps = EvaluateDerivative(orbit->clock_bias_ms, age_s) * kLightSpeedMPerMs};
+    pvt.flags = SatellitePvt::HAS_POSITION_VELOCITY_CLOCK_INFO;
+
+    if (orbit->ionosphere_m) {
+        pvt.ionoDelayMeters = *orbit->ionosphere_m + orbit->ionosphere_mps * age_s;
+        if (pvt.ionoDelayMeters > 0) pvt.flags |= SatellitePvt::HAS_IONO;
+    }
+    if (orbit->troposphere_m && *orbit->troposphere_m > 0) {
+        pvt.tropoDelayMeters = *orbit->troposphere_m;
+        pvt.flags |= SatellitePvt::HAS_TROPO;
+    }
+
+    // The engine has turned the ephemeris into a model of its own, whose
+    // reference is this
+    pvt.timeOfEphemerisSeconds = std::llround(*clock.gps_time_ms * 1e-3 - age_s);
+    pvt.timeOfClockSeconds = pvt.timeOfEphemerisSeconds;
+    // Android's has 8 bits, as GPS's
+    if (orbit->issue_of_data && *orbit->issue_of_data <= UINT8_MAX) {
+        pvt.issueOfDataEphemeris = *orbit->issue_of_data;
+    }
+    pvt.ephemerisSource = ToEphemerisSource(orbit->source);
+    to->flags |= GnssMeasurement::HAS_SATELLITE_PVT;
 }
 
 void MeasurementConverter::ConvertPhase(const SignalMeasurement& from, GnssMeasurement* to) const {
