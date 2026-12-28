@@ -500,3 +500,20 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   floating point get silence. The tuning's tests pass on a PC. To be tested:
   usual recordings as before, and an app that records 24 bits at 96 kHz, alone
   and while another one records.
+
+- 2026-12-28 `2c947a7` **audio: Let the surround sound go by the tablet's pitch**
+  Tried on a PC only. Without a pitch, its output is the same as before, to the
+  bit, from stereo and from 5.1, in all modes.
+
+- 2026-12-28 `c1a7f6d` **audio: Read the tablet's pitch for the surround sound**
+  The sensor's code was tried on a PC, against a stand-in for the sensor
+  service. To be tested, with the switch on and media playing: `dumpsys
+  sensorservice` lists the accelerometer as active for the audio HAL
+  (aidl_client_pid_...), and no more some seconds after the sound ends.
+
+- 2026-12-28 `fd4be49` **settings: Add a switch for the surround sound to follow the tilt**
+  To be tested: a film with voices, with the tablet flat on a table, on a stand
+  and in the hands, in both orientations: the voices stay in the middle of the
+  screen, moving it makes no clicks, and with the switch off, all is as before.
+  How far away the listener is, and how far off the screen's middle, is a guess:
+  `kListenerMetres` and `kFlatDegrees` in `SurroundSound.cpp`.
