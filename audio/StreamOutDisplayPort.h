@@ -18,6 +18,7 @@
 
 #include <optional>
 
+#include "EchoCanceller.h"
 #include "SoundCard.h"
 #include "core-impl/Stream.h"
 
@@ -35,7 +36,8 @@ class StreamOutDisplayPort final : public StreamOut, public StreamCommonImpl {
             StreamContext&& context,
             const ::aidl::android::hardware::audio::common::SourceMetadata& sourceMetadata,
             const std::optional<::aidl::android::media::audio::common::AudioOffloadInfo>&
-                    offloadInfo);
+                    offloadInfo,
+            std::shared_ptr<EchoReference> echo);
     ~StreamOutDisplayPort();
 
     // DriverInterface, on the stream's worker thread
@@ -54,6 +56,7 @@ class StreamOutDisplayPort final : public StreamOut, public StreamCommonImpl {
     void onClose(StreamDescriptor::State) override { defaultOnClose(); }
     void openPcm();
     void closePcm();
+    void tellEchoCanceller(const int16_t* frames, size_t frameCount);
 
     const int mSampleRate;
 
@@ -61,6 +64,8 @@ class StreamOutDisplayPort final : public StreamOut, public StreamCommonImpl {
     struct pcm* mPcm = nullptr;
     bool mStarted = false;  // without a PCM: play nothing, in real time
     PcmRetry mRetry;
+    EchoReference::Player mEcho;
+    std::vector<float> mEchoFrames;
 };
 
 }  // namespace aidl::android::hardware::audio::core::gts6lwifi

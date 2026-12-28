@@ -73,10 +73,12 @@ bool setRoute(bool on) {
 
 StreamOutDisplayPort::StreamOutDisplayPort(StreamContext&& context,
                                            const SourceMetadata& sourceMetadata,
-                                           const std::optional<AudioOffloadInfo>& offloadInfo)
+                                           const std::optional<AudioOffloadInfo>& offloadInfo,
+                                           std::shared_ptr<EchoReference> echo)
     : StreamOut(std::move(context), offloadInfo),
       StreamCommonImpl(&mContextInstance, sourceMetadata),
-      mSampleRate(getContext().getSampleRate()) {}
+      mSampleRate(getContext().getSampleRate()),
+      mEcho(std::move(echo)) {}
 
 StreamOutDisplayPort::~StreamOutDisplayPort() {
     cleanupWorker();
@@ -173,8 +175,20 @@ void StreamOutDisplayPort::openPcm() {
         *latencyMs = StreamDescriptor::LATENCY_UNKNOWN;
         return ::android::OK;
     }
+    if (mEcho.isNeeded()) tellEchoCanceller(static_cast<const int16_t*>(buffer), frameCount);
     *latencyMs = static_cast<int32_t>(pcm_get_buffer_size(mPcm) * MILLIS_PER_SECOND / mSampleRate);
     return ::android::OK;
+}
+
+// The frames that were just written
+void StreamOutDisplayPort::tellEchoCanceller(const int16_t* frames, size_t frameCount) {
+    static_assert(kChannels == EchoReference::kChannels);
+    const std::optional<int64_t> played = playbackTimeNs(mPcm, frameCount, mSampleRate);
+    if (!played.has_value()) return;
+    mEchoFrames.resize(frameCount * kChannels);
+    std::transform(frames, frames + mEchoFrames.size(), mEchoFrames.begin(),
+                   [](int16_t sample) { return static_cast<float>(sample) / 32768; });
+    mEcho.write(mEchoFrames.data(), frameCount, *played);
 }
 
 // The position counts the frames written: take off those not played yet

@@ -38,6 +38,7 @@
 #include <android-base/logging.h>
 #include <android-base/properties.h>
 #include <audio_utils/clock.h>
+#include <system/audio_effects/effect_uuid.h>
 #include <tinyalsa/mixer.h>
 #include <tinyalsa/pcm.h>
 #include <unistd.h>
@@ -45,6 +46,9 @@
 #include "SoundCard.h"
 
 using aidl::android::hardware::audio::common::SinkMetadata;
+using aidl::android::hardware::audio::effect::Descriptor;
+using aidl::android::hardware::audio::effect::getEffectTypeUuidAcousticEchoCanceler;
+using aidl::android::hardware::audio::effect::IEffect;
 using aidl::android::media::audio::common::AudioChannelLayout;
 using aidl::android::media::audio::common::AudioFormatDescription;
 using aidl::android::media::audio::common::AudioFormatType;
@@ -165,16 +169,24 @@ bool routeMics(const MicGains& gains) {
     return ok;
 }
 
+bool isEchoCanceller(const std::shared_ptr<IEffect>& effect) {
+    Descriptor descriptor;
+    return effect != nullptr && effect->getDescriptor(&descriptor).isOk() &&
+           descriptor.common.id.type == getEffectTypeUuidAcousticEchoCanceler();
+}
+
 }  // namespace
 
 StreamInMics::StreamInMics(StreamContext&& context, const SinkMetadata& sinkMetadata,
-                           const std::vector<MicrophoneInfo>& microphones)
+                           const std::vector<MicrophoneInfo>& microphones,
+                           std::shared_ptr<EchoReference> echo)
     : StreamIn(std::move(context), microphones),
       StreamCommonImpl(&mContextInstance, sinkMetadata),
       mSampleRate(getContext().getSampleRate()),
       mChannels(channelCount(getContext())),
       mGains(gainsFor(sinkMetadata, mChannels)),
-      mRecording(isRecording(sinkMetadata)) {}
+      mRecording(isRecording(sinkMetadata)),
+      mEcho(std::move(echo)) {}
 
 StreamInMics::~StreamInMics() {
     cleanupWorker();
@@ -283,9 +295,19 @@ void StreamInMics::openPcm() {
             out[i] = mBuffer[i * kPcmChannels + kMainMic];
         }
     }
+    cancelEcho(out, frameCount);
     *latencyMs = static_cast<int32_t>((pcm_get_buffer_size(mPcm) + tuningLatencyFrames()) *
                                       MILLIS_PER_SECOND / mSampleRate);
     return ::android::OK;
+}
+
+void StreamInMics::cancelEcho(int16_t* frames, size_t frameCount) {
+    if (!mCancelsEcho || mSampleRate != EchoReference::kSampleRate) {
+        mCanceller.reset();
+        return;
+    }
+    if (!mCanceller.has_value()) mCanceller.emplace(mEcho, mChannels);
+    mCanceller->process(frames, frameCount, captureTimeNs(mPcm, mSampleRate));
 }
 
 // The position counts the frames read: add those captured, not read yet, and
@@ -308,7 +330,24 @@ size_t StreamInMics::tuningLatencyFrames() const {
     return mTuner.has_value() ? mTuner->latencyFrames() : 0;
 }
 
+// AudioFlinger tells the stream of the effects on it that are on, and goes on
+// with its own processing in any case
+ndk::ScopedAStatus StreamInMics::addEffect(const std::shared_ptr<IEffect>& in_effect) {
+    if (!isEchoCanceller(in_effect)) return StreamCommonImpl::addEffect(in_effect);
+    LOG(DEBUG) << __func__ << ": cancels the echo";
+    mCancelsEcho = true;
+    return ndk::ScopedAStatus::ok();
+}
+
+ndk::ScopedAStatus StreamInMics::removeEffect(const std::shared_ptr<IEffect>& in_effect) {
+    if (!isEchoCanceller(in_effect)) return StreamCommonImpl::removeEffect(in_effect);
+    LOG(DEBUG) << __func__ << ": leaves the echo";
+    mCancelsEcho = false;
+    return ndk::ScopedAStatus::ok();
+}
+
 void StreamInMics::closePcm() {
+    mCanceller.reset();  // nothing needs the outputs' sound any more
     if (mPcm != nullptr) {
         pcm_close(mPcm);
         mPcm = nullptr;

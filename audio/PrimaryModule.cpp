@@ -71,7 +71,8 @@ int32_t speakerLatencyMs(const SpeakerPcm& pcm, int32_t rate) {
 PrimaryModule::PrimaryModule(std::unique_ptr<Configuration>&& config)
     : Module(Type::DEFAULT, std::move(config)),
       mRotation(std::make_shared<RotationState>(ScreenRotation::DEG_0)),
-      mAmps(std::make_shared<SpeakerAmps>()) {}
+      mAmps(std::make_shared<SpeakerAmps>()),
+      mEcho(std::make_shared<EchoReference>()) {}
 
 // Android reports the rotation when ro.audio.monitorRotation is set
 ndk::ScopedAStatus PrimaryModule::updateScreenRotation(ScreenRotation rotation) {
@@ -98,8 +99,8 @@ ndk::ScopedAStatus PrimaryModule::createInputStream(StreamContext&& context,
         LOG(ERROR) << __func__ << ": MMAP streams are not supported";
         return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
     }
-    return createStreamInstance<StreamInMics>(result, std::move(context), sinkMetadata,
-                                              microphones);
+    return createStreamInstance<StreamInMics>(result, std::move(context), sinkMetadata, microphones,
+                                              mEcho);
 }
 
 ndk::ScopedAStatus PrimaryModule::createOutputStream(
@@ -118,10 +119,10 @@ ndk::ScopedAStatus PrimaryModule::createOutputStream(
     const SpeakerPcm* pcm = speakerPcmFor(context.getFlags());
     if (pcm == nullptr) {
         return createStreamInstance<StreamOutDisplayPort>(result, std::move(context),
-                                                          sourceMetadata, offloadInfo);
+                                                          sourceMetadata, offloadInfo, mEcho);
     }
     return createStreamInstance<StreamOutSpeakers>(result, std::move(context), sourceMetadata,
-                                                   offloadInfo, *pcm, mRotation, mAmps);
+                                                   offloadInfo, *pcm, mRotation, mAmps, mEcho);
 }
 
 // The sound card's buffer, and the speakers' tuning's delay

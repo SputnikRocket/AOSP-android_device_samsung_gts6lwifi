@@ -491,7 +491,7 @@ for it. In stock's order:
   gain rises again after about a second. A peak limiter holds -1 dB.
 
 It is for the recordings that apps make from the `DEFAULT`, `MIC` and
-`CAMCORDER` sources. Calls have Android's echo canceller and noise suppressor,
+`CAMCORDER` sources. Calls have the echo canceller (below) and Android's noise suppressor,
 and speech recognizers and `UNPROCESSED` get the microphones as they are. It
 delays a recording by 12 ms (576 frames at 48 kHz), which the HAL reports.
 Next to stock's library, tones of 1 kHz from -60 to -10 dB come out within 1 dB,
@@ -503,6 +503,22 @@ scale.
 `atest gts6lwifi_mic_tuning_test` checks the levels, the noise reduction, the
 limiter and the delay. `setprop vendor.audio.mic_tuning 0` turns the tuning
 off, to compare, from the next recording.
+
+### Echo cancelling
+
+In calls without a headset, the microphones hear the other side from the
+speakers. Android gives calls (the `VOICE_COMMUNICATION` source) an echo
+canceller, but in the AIDL HALs nothing tells it what the speakers play: AOSP's
+takes the microphones' own sound for it. The HAL has one that knows
+([`EchoCanceller.h`](audio/EchoCanceller.h)): each output leaves it the frames
+that it plays, after the speakers' tuning, with the time they are heard at, and
+WebRTC's canceller (AEC3, which AOSP has) takes them out of the recording. It
+is for all that the tablet's speakers and a display's play, but music decoded by
+the ADSP, and runs only while Android has its echo canceller effect on: the
+effect itself is one of AOSP's that does nothing
+([`audio_effects_config.xml`](audio/audio_effects_config.xml)). Bluetooth
+headsets have their own. `atest gts6lwifi_echo_canceller_test` checks it with a
+made-up room.
 
 ### Speaker tuning
 

@@ -17,6 +17,13 @@
 #pragma once
 
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <ctime>
+#include <optional>
+
+#include <audio_utils/clock.h>
+#include <tinyalsa/pcm.h>
 
 namespace aidl::android::hardware::audio::core::gts6lwifi {
 
@@ -39,6 +46,26 @@ inline constexpr unsigned int kPeriodStepFrames = 480;
 // would have to be prepared again, with the amplifiers, for a longer gap.
 constexpr unsigned int stopThreshold(unsigned int periodFrames, unsigned int periodCount) {
     return periodFrames * periodCount + 1;
+}
+
+// When the sound card plays the first of the frames that were just written, or
+// has recorded the last of those just read (CLOCK_MONOTONIC); none if it isn't
+// running yet
+inline std::optional<int64_t> playbackTimeNs(struct pcm* pcm, size_t frameCount, int sampleRate) {
+    unsigned int avail;
+    struct timespec timestamp;
+    if (pcm_get_htimestamp(pcm, &avail, &timestamp) != 0) return std::nullopt;
+    const int64_t queued = static_cast<int64_t>(pcm_get_buffer_size(pcm)) - avail;
+    return audio_utils_ns_from_timespec(&timestamp) +
+           (queued - static_cast<int64_t>(frameCount)) * NANOS_PER_SECOND / sampleRate;
+}
+
+inline std::optional<int64_t> captureTimeNs(struct pcm* pcm, int sampleRate) {
+    unsigned int avail;
+    struct timespec timestamp;
+    if (pcm_get_htimestamp(pcm, &avail, &timestamp) != 0) return std::nullopt;
+    return audio_utils_ns_from_timespec(&timestamp) -
+           static_cast<int64_t>(avail) * NANOS_PER_SECOND / sampleRate;
 }
 
 // When a stream without its PCM tries to open it again. The sound card goes

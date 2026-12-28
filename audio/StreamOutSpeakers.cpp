@@ -94,7 +94,8 @@ StreamOutSpeakers::StreamOutSpeakers(StreamContext&& context, const SourceMetada
                                      const std::optional<AudioOffloadInfo>& offloadInfo,
                                      const SpeakerPcm& pcm,
                                      std::shared_ptr<const RotationState> rotation,
-                                     std::shared_ptr<SpeakerAmps> amps)
+                                     std::shared_ptr<SpeakerAmps> amps,
+                                     std::shared_ptr<EchoReference> echo)
     : StreamOut(std::move(context), offloadInfo),
       StreamCommonImpl(&mContextInstance, sourceMetadata),
       StreamOutHwVolumeHelper(&mContextInstance),
@@ -105,7 +106,8 @@ StreamOutSpeakers::StreamOutSpeakers(StreamContext&& context, const SourceMetada
       mSurroundControl(pcm.direct),
       mBed(channelMask(getContext().getChannelLayout()),
            static_cast<float>(std::max(mSampleRate, 1))),
-      mRouter(currentRouting()) {
+      mRouter(currentRouting()),
+      mEcho(std::move(echo)) {
     if (mPcmConfig.direct) {
         // Silent until AudioFlinger sets the volume, which it does first
         mChannelVolumes.assign(mBed.inputChannels(), 0);
@@ -317,7 +319,8 @@ void StreamOutSpeakers::reserve(size_t frameCount) {
 ::android::status_t StreamOutSpeakers::play(size_t frameCount) {
     mBed.toCorners(mBedFrames.data(), mCornerFrames.data(), frameCount);
     applySurround(frameCount);
-    mRouter.route(mCornerFrames.data(), mSpeakerFrames.data(), frameCount, currentRouting());
+    const Routing routing = currentRouting();
+    mRouter.route(mCornerFrames.data(), mSpeakerFrames.data(), frameCount, routing);
     if (mTuningEnabled) {
         mTuner->process(mSpeakerFrames.data(), frameCount,
                         mVolumeStep.load(std::memory_order_relaxed));
@@ -331,7 +334,26 @@ void StreamOutSpeakers::reserve(size_t frameCount) {
         mRetry.schedule();
         return ::android::INVALID_OPERATION;
     }
+    if (mEcho.isNeeded()) tellEchoCanceller(routing, frameCount);
     return ::android::OK;
+}
+
+// The speakers' frames that were just written, as the two channels of the
+// screen's sides
+void StreamOutSpeakers::tellEchoCanceller(const Routing& routing, size_t frameCount) {
+    const std::optional<int64_t> played = playbackTimeNs(mPcm, frameCount, mSampleRate);
+    if (!played.has_value()) return;
+
+    mEchoFrames.assign(frameCount * EchoReference::kChannels, 0.0f);
+    for (size_t frame = 0; frame < frameCount; frame++) {
+        for (size_t speaker = 0; speaker < kSpeakerCount; speaker++) {
+            const Corner corner = routing[speaker];
+            const size_t channel = corner == kTopLeft || corner == kBottomLeft ? 0 : 1;
+            mEchoFrames[frame * EchoReference::kChannels + channel] +=
+                    0.5f * mSpeakerFrames[frame * kSpeakerCount + speaker];
+        }
+    }
+    mEcho.write(mEchoFrames.data(), frameCount, *played);
 }
 
 ::android::status_t StreamOutSpeakers::transfer(void* buffer, size_t frameCount,

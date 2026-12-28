@@ -18,6 +18,7 @@
 
 #include <memory>
 
+#include "EchoCanceller.h"
 #include "SpeakerAmps.h"
 #include "StreamOutSpeakers.h"
 #include "core-impl/Module.h"
@@ -58,6 +59,7 @@ class PrimaryModule final : public Module {
   private:
     const std::shared_ptr<RotationState> mRotation;
     const std::shared_ptr<SpeakerAmps> mAmps;
+    const std::shared_ptr<EchoReference> mEcho;  // what the outputs play, for the microphones
 };
 
 }  // namespace aidl::android::hardware::audio::core::gts6lwifi

@@ -27,6 +27,7 @@
 #include <android-base/thread_annotations.h>
 
 #include "ChannelBed.h"
+#include "EchoCanceller.h"
 #include "SoundCard.h"
 #include "SpeakerAmps.h"
 #include "SpeakerDsp.h"
@@ -61,7 +62,7 @@ class StreamOutSpeakers final : public StreamOut,
             const std::optional<::aidl::android::media::audio::common::AudioOffloadInfo>&
                     offloadInfo,
             const SpeakerPcm& pcm, std::shared_ptr<const RotationState> rotation,
-            std::shared_ptr<SpeakerAmps> amps);
+            std::shared_ptr<SpeakerAmps> amps, std::shared_ptr<EchoReference> echo);
     ~StreamOutSpeakers();
 
     // DriverInterface, on the stream's worker thread
@@ -94,6 +95,7 @@ class StreamOutSpeakers final : public StreamOut,
     Routing currentRouting() const;
     void applyHwVolume();
     void applySurround(size_t frameCount);
+    void tellEchoCanceller(const Routing& routing, size_t frameCount);
     void reserve(size_t frameCount);
     ::android::status_t play(size_t frameCount);
     size_t processingLatencyFrames() const {
@@ -125,6 +127,8 @@ class StreamOutSpeakers final : public StreamOut,
     std::vector<float> mCornerFrames;
     std::vector<float> mSpeakerFrames;
     std::vector<int32_t> mBuffer;
+    EchoReference::Player mEcho;
+    std::vector<float> mEchoFrames;
 };
 
 }  // namespace aidl::android::hardware::audio::core::gts6lwifi
