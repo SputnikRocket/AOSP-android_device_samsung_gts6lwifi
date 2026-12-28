@@ -157,3 +157,40 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   stock's macloader gives it to stock's driver. It had the WLAN firmware's, or
   a random one at each boot. Needs the kernel's `mac_address` parameter. To be
   tested.
+
+- 2026-12-28 `2587ec3` **wifi/hal: Move the nl80211 requests to a file of their own**
+  For the files that come next. Nothing changes.
+
+- 2026-12-28 `2d14faa` **wifi: Let the hotspot run while connected to a network**
+  The hotspot gets an interface of its own, wlan1. Whether it can be on
+  another channel than the network depends on the firmware. To be tested; to
+  go back without a build, set
+  `persist.vendor.debug.wifi.hal.preset_interface_combination_idx` to 0 and
+  restart.
+
+- 2026-12-28 `0e17ba6` **wifi/hal: Offer the firmware's packet filter to Android**
+  Android's network stack installs it by itself when the HAL says that there
+  is one. Needs the kernel's vendor command. To be tested.
+
+- 2026-12-28 `89fd890` **wifi/hal: Report statistics of the link and the radio**
+  From nl80211's station and survey records. Tried on simulated radios
+  (mac80211_hwsim); to be tested on the tablet.
+
+- 2026-12-28 `8d4a8fc` **wifi/hal: Tell Android when the signal leaves a range**
+  With nl80211's connection quality monitor. Tried on simulated radios; to be
+  tested on the tablet.
+
+- 2026-12-28 `df3b471` **wifi: Let the firmware look for the saved networks**
+  Needs the kernel's scheduled scans. To be tested.
+
+- 2026-12-28 `df9de40` **wifi: Connect and roam faster**
+  802.11r, WPA3's hash to element, Easy Connect's key exchange, a first scan
+  of the last networks' channels only, and stock's 72 hours for enterprise
+  networks' keys. To be tested.
+
+- 2026-12-28 `639e239` **wifi: Pick the hotspot's channel by how busy it is, and offer OWE**
+  If the hotspot doesn't start any more, look for "ACS" in hostapd's log: it
+  needs the survey of every channel. To be tested.
+
+- 2026-12-28 `c9fcb4b` **wifi: Use a random address for each Wi-Fi Direct group**
+  The address used to find other devices stays the factory's. To be tested.

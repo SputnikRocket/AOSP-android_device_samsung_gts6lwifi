@@ -212,6 +212,8 @@ BOARD_WPA_SUPPLICANT_PRIVATE_LIB := //device/samsung/gts6lwifi:lib_driver_cmd_gt
 BOARD_HOSTAPD_DRIVER := NL80211
 # wpa_supplicant's own init service, with its AIDL interface
 WIFI_HIDL_UNIFIED_SUPPLICANT_SERVICE_RC_ENTRY := true
+# An access point (wlan1) or Wi-Fi Direct beside the station, as stock has
+WIFI_HIDL_FEATURE_DUAL_INTERFACE := true
 
 # Bluetooth: the WCN3998 over UART (hci_qca), through the kernel's HCI user
 # channel (android.hardware.bluetooth-service.default)
