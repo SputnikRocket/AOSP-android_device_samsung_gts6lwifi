@@ -1,9 +1,9 @@
 # Battery and charging
 
 AOSP's health HAL, with the battery's charge cycles counted, its health in
-percent, how long the charge takes, stock's ageing compensation and stock's charge limit (Android's long
-life charging policy, also in Settings), and the off-mode charger with AOSP's
-images.
+percent, how long the charge takes, stock's ageing compensation and stock's
+charge limit (Android's long life charging policy, also in Settings), and
+the off-mode charger with AOSP's images.
 
 See also: the kernel tree's bringup-notes/battery-and-charging.md, for the other tree's side, where it has one.
 
