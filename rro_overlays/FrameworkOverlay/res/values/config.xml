@@ -27,7 +27,7 @@
     <bool name="config_supportAutoRotation">true</bool>
 
     <!-- Brightness, on the kernel's scale of Samsung's levels (see
-         display/display_port_0.xml): stock's range from level 1 (3 nits) to
+         display/display_port_0.xml): stock's range from level 0 (2 nits) to
          255 (360 nits), and on to 355 (500 nits) in bright light only,
          rather than AOSP's default, which starts at 3.5%; stock's level 125
          (162 nits) by default, and its level 17 (20 nits) when dimmed

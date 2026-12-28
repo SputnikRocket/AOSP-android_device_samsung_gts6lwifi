@@ -229,6 +229,11 @@ PRODUCT_VENDOR_PROPERTIES += \
     ro.vendor.hwc.drm.panel_color_modes=native:auto,srgb:srgb,display_p3:auto \
     ro.vendor.hwc.drm.panel_hdr_luminance=564.3,200,0.6134
 
+# The panel is lit at the backlight's level 0, its darkest (2 nits), where
+# the composer otherwise starts at level 1
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.vendor.hwc.drm.backlight_lit_at_zero=true
+
 # 2560x1600 on 10.5": 287 dpi
 PRODUCT_VENDOR_PROPERTIES += \
     ro.sf.lcd_density=320
