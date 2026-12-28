@@ -28,6 +28,7 @@
 #include <vector>
 
 #include <android-base/logging.h>
+#include <android-base/properties.h>
 #include <android/binder_status.h>
 
 #include "ChannelBed.h"
@@ -164,8 +165,10 @@ class SurroundPort final : public BluetoothAudioPortAidlOut {
 }  // namespace
 
 BluetoothModule::BluetoothModule(std::unique_ptr<Configuration>&& config)
-    // This device's audio policy has no SCO ports for the HAL to manage
-    : ModuleBluetoothBase(std::move(config), false /*isScoManagedByAudio*/) {
+    // As AOSP's module: Android's audio service reads the same property
+    : ModuleBluetoothBase(
+              std::move(config),
+              ::android::base::GetBoolProperty("bluetooth.sco.managed_by_audio", false)) {
     const binder_status_t status = createIBluetoothAudioProviderFactory();
     if (status != STATUS_OK) {
         LOG(ERROR) << __func__ << ": cannot create the Bluetooth audio provider: " << status;
