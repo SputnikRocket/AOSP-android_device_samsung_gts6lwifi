@@ -67,6 +67,11 @@ constexpr char kChargeBehaviourPath[] = "/sys/class/power_supply/sm5705-charger/
 // "Unknown SDP [DCP] CDP"
 constexpr char kUsbTypePath[] = "/sys/class/power_supply/sm5705-usb/usb_type";
 
+// How often the tablet wakes up in suspend for the battery's state, on
+// battery: stock's hour, rather than AOSP's ten minutes. The fuel gauge wakes
+// it for a low level or voltage.
+constexpr int kSuspendedIntervalSeconds = 3600;
+
 // The port types of a wall charger rather than a computer's port
 bool IsWallCharger(const std::string& usb_types) {
     const size_t begin = usb_types.find('[');
@@ -224,6 +229,7 @@ using aidl::android::hardware::health::gts6lwifi::kChargeLimitPath;
 using aidl::android::hardware::health::gts6lwifi::kChargeVoltagePath;
 using aidl::android::hardware::health::gts6lwifi::kCyclesPath;
 using aidl::android::hardware::health::gts6lwifi::kStockCyclesPath;
+using aidl::android::hardware::health::gts6lwifi::kSuspendedIntervalSeconds;
 using aidl::android::hardware::health::gts6lwifi::ReadStockCycles;
 
 int main(int argc, char** argv) {
@@ -243,6 +249,7 @@ int main(int argc, char** argv) {
 
     auto config = std::make_unique<healthd_config>();
     ::android::hardware::health::InitHealthdConfig(config.get());
+    config->periodic_chores_interval_slow = kSuspendedIntervalSeconds;
     auto binder = ndk::SharedRefBase::make<Health>(std::move(config), std::move(features));
 
     if (charger) return ChargerModeMain(binder, std::make_shared<ChargerCallback>(binder));
