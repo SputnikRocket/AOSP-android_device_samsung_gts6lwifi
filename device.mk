@@ -213,14 +213,18 @@ PRODUCT_VENDOR_PROPERTIES += \
     vendor.hwc.drm.device=/dev/dri/card1
 
 # HDR (HDR10 and HLG) and wide colour. The panel takes neither as a signal:
-# SurfaceFlinger tone-maps HDR on the GPU, to Display P3, which is the panel's
-# native gamut to within a few percent, and the composer switches the panel
-# between that (the driver's auto) and the stock calibration's sRGB
-# (patches/external/drm_hwcomposer). The luminance is stock's, from its
-# panel's device tree: at most, at most on average, and black, in nits.
+# HDR is tone-mapped, to Display P3, which is the panel's native gamut to
+# within a few percent, and the composer switches the panel between that (the
+# driver's auto) and the stock calibration's sRGB. The display controller
+# converts each window's colours, with the curves that SurfaceFlinger has the
+# GPU use otherwise: convert_layer_colors, for which the kernel has to offer
+# colour pipelines (without them, the GPU goes on doing it). All this is in
+# patches/external/drm_hwcomposer. The luminance is stock's, from its panel's
+# device tree: at most, at most on average, and black, in nits.
 PRODUCT_VENDOR_PROPERTIES += \
     ro.surface_flinger.has_HDR_display=true \
     ro.surface_flinger.has_wide_color_display=true \
+    ro.vendor.hwc.drm.convert_layer_colors=true \
     ro.vendor.hwc.drm.panel_color_mode_path=/sys/bus/mipi-dsi/devices/ae94000.dsi.0/screen_mode \
     ro.vendor.hwc.drm.panel_color_modes=native:auto,srgb:srgb,display_p3:auto \
     ro.vendor.hwc.drm.panel_hdr_luminance=564.3,200,0.6134
