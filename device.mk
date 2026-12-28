@@ -479,7 +479,8 @@ PRODUCT_COPY_FILES += \
 PRODUCT_PACKAGES += \
     gts6lwifi_pogo_gts5l.fw
 PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/input/Vendor_04e8_Product_a035.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/Vendor_04e8_Product_a035.idc
+    $(LOCAL_PATH)/input/Vendor_04e8_Product_a035.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/Vendor_04e8_Product_a035.idc \
+    $(LOCAL_PATH)/input/Vendor_04e8_Product_a035.kl:$(TARGET_COPY_OUT_VENDOR)/usr/keylayout/Vendor_04e8_Product_a035.kl
 
 # Wi-Fi, hotspot (hostapd) and Wi-Fi Direct (wpa_supplicant's P2P device).
 # AOSP's Wi-Fi HAL, with this device's vendor library over nl80211
