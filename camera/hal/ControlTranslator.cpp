@@ -50,6 +50,14 @@ constexpr char kMainsFrequencyProperty[] = "persist.vendor.gts6lwifi.mains_hz";
 // The colour matrices' precision
 constexpr int32_t kMatrixDenominator = 10'000;
 
+// The noise of raw frames, as estimates: how many electrons a square
+// micrometer of a pixel holds, and what reading a pixel adds, in electrons
+constexpr double kFullWellPerSquareMicrometer = 4500;
+constexpr double kReadNoise = 2;
+// The most that the two kinds of green pixels differ: by less than half a
+// percent in the factory's measurements of the three modules
+constexpr float kGreenSplit = 1.005f;
+
 uint8_t byteOf(const CameraMetadata& metadata, uint32_t tag, uint8_t fallback) {
     const camera_metadata_ro_entry entry = metadata.find(tag);
     return entry.count > 0 ? entry.data.u8[0] : fallback;
@@ -371,6 +379,7 @@ void ControlTranslator::toResult(const libcamera::ControlList& metadata, CameraM
     }
     focusResult(metadata, result);
     colorResult(metadata, result);
+    if (mInfo.hasRawFrames()) rawResult(result);
     mExposure.update(static_cast<float>(mExposureTimeNs) * mGain);
 
     setByte(result, ANDROID_CONTROL_AE_STATE, exposureState(*result));
@@ -465,6 +474,25 @@ void ControlTranslator::colorResult(const libcamera::ControlList& metadata,
         result->update(ANDROID_STATISTICS_LENS_SHADING_MAP, mShadingMap.data(),
                        mShadingMap.size());
     }
+}
+
+void ControlTranslator::rawResult(CameraMetadata* result) const {
+    const auto neutral = [](float gain) -> camera_metadata_rational_t {
+        return {static_cast<int32_t>(std::lround(kMatrixDenominator / gain)), kMatrixDenominator};
+    };
+    const std::array<camera_metadata_rational_t, 3> neutralPoint = {
+            neutral(mColourGains[0]), neutral(1), neutral(mColourGains[1])};
+    result->update(ANDROID_SENSOR_NEUTRAL_COLOR_POINT, neutralPoint.data(), neutralPoint.size());
+
+    const double fullWell =
+            kFullWellPerSquareMicrometer * std::pow(mInfo.pixelMicrometers(), 2) / mGain;
+    const double shot = 1 / fullWell;
+    const double read = std::pow(kReadNoise / fullWell, 2);
+    // For each colour filter
+    const std::array<double, 8> noise = {shot, read, shot, read, shot, read, shot, read};
+    result->update(ANDROID_SENSOR_NOISE_PROFILE, noise.data(), noise.size());
+
+    setFloat(result, ANDROID_SENSOR_GREEN_SPLIT, kGreenSplit);
 }
 
 uint8_t ControlTranslator::exposureState(const CameraMetadata& settings) {

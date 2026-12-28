@@ -143,3 +143,9 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   Tap to focus and to meter, manual exposure, focus distance, white balance,
   colours and tone curves. 73 tests pass on a PC with simulated cameras; not run
   on the tablet yet.
+
+- 2026-12-28 `521ff16` **camera: Prepare libcamera and minigbm for raw streams**
+  Needed for raw streams. patches/apply.sh has to run again.
+
+- 2026-12-28 `25e5c1c` **camera: hal: Add raw streams**
+  Raw photos, for DNG files. Tested on a PC with simulated cameras only.

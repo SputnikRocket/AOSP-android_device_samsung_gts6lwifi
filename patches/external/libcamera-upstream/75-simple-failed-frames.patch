@@ -1,0 +1,65 @@
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 17:38:08 +0000
+Subject: [PATCH] pipeline: simple: Give back all buffers of a frame that failed
+
+When a frame fails to be captured with both a raw and a processed stream, only
+the raw buffer was completed. The request waited for the other one forever, and
+its entry in the conversion queue made each later frame end up in the buffers
+of the request before it.
+
+Complete the processed buffer too. Mark it as cancelled, also without a raw
+stream: it kept the status that it had from its last use.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/libcamera/pipeline/simple/simple.cpp | 22 +++++++++++++++++++++-
+ 1 file changed, 21 insertions(+), 1 deletion(-)
+
+diff --git a/src/libcamera/pipeline/simple/simple.cpp b/src/libcamera/pipeline/simple/simple.cpp
+index 42be354..a0c9441 100644
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -42,6 +42,7 @@
+ #include "libcamera/internal/delayed_controls.h"
+ #include "libcamera/internal/device_enumerator.h"
+ #include "libcamera/internal/formats.h"
++#include "libcamera/internal/framebuffer.h"
+ #include "libcamera/internal/global_configuration.h"
+ #include "libcamera/internal/media_device.h"
+ #include "libcamera/internal/pipeline_handler.h"
+@@ -896,6 +897,23 @@ void SimpleCameraData::imageBufferReady(FrameBuffer *buffer)
+ 			/* No conversion, just complete the request. */
+ 			Request *request = buffer->request();
+ 			pipe->completeBuffer(request, buffer);
++
++			/*
++			 * The buffers that the converter or Software ISP would
++			 * have filled don't get there. When the stream is
++			 * stopped, clearIncompleteRequests() takes care of
++			 * them instead.
++			 */
++			if (buffer->metadata().status != FrameMetadata::FrameCancelled &&
++			    !conversionQueue_.empty() &&
++			    conversionQueue_.front().request == request) {
++				for (auto &[stream, buf] : conversionQueue_.front().outputs) {
++					buf->_d()->cancel();
++					pipe->completeBuffer(request, buf);
++				}
++				conversionQueue_.pop();
++			}
++
+ 			SimpleFrameInfo *info = frameInfo_.find(request->sequence());
+ 			if (info)
+ 				info->metadataRequired = false;
+@@ -915,8 +933,10 @@ void SimpleCameraData::imageBufferReady(FrameBuffer *buffer)
+ 			return;
+ 
+ 		const RequestOutputs &outputs = conversionQueue_.front();
+-		for (auto &[stream, buf] : outputs.outputs)
++		for (auto &[stream, buf] : outputs.outputs) {
++			buf->_d()->cancel();
+ 			pipe->completeBuffer(outputs.request, buf);
++		}
+ 		SimpleFrameInfo *info = frameInfo_.find(outputs.request->sequence());
+ 		if (info)
+ 			info->metadataRequired = false;
