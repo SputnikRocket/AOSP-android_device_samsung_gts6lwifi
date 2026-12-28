@@ -17,6 +17,11 @@ have, and an app's bounds for the quantization and intra refresh reach the
 driver (to be tested; needs the patches and the kernel's encoder controls).
 MPEG-2 is decoded too, and apps can ask the other decoders for a low latency
 (to be tested).
+The decoder's compressed pictures (UBWC) can go to the GPU and the display as
+they are, instead of a linear copy: off, to be tried with
+persist.vendor.gts6lwifi.video_ubwc at 1 and a restart (needs the kernel's
+change for it). A video that then changes to a surface that needs linear
+pictures stops with an error.
 
 See also: the kernel tree's bringup-notes/video-codecs.md, for the other tree's side, where it has one.
 

@@ -1,0 +1,50 @@
+minigbm: msm: Allow compressed NV12 with a property
+
+The build turns UBWC off for NV12. Let vendor.minigbm.nv12_ubwc turn it on, to
+try it. The video encoder's buffers stay linear, as its clients expect.
+
+---
+diff --git a/msm.c b/msm.c
+index 8570f93..595c68b 100644
+--- a/msm.c
++++ b/msm.c
+@@ -36,6 +36,12 @@
+ 
+ #define MSM_UBWC_TILING 1
+ 
++#ifdef __ANDROID__
++#define PROP_NV12_UBWC "vendor.minigbm.nv12_ubwc"
++#else
++#define PROP_NV12_UBWC "MINIGBM_NV12_UBWC"
++#endif
++
+ /* Newer than libdrm's copy of the kernel's header */
+ #ifndef MSM_BO_CACHED_COHERENT
+ #define MSM_BO_CACHED_COHERENT 0x080000
+@@ -181,10 +187,13 @@ static bool is_ubwc_fmt(uint32_t format)
+ 	case DRM_FORMAT_ABGR8888:
+ 	case DRM_FORMAT_XRGB8888:
+ 	case DRM_FORMAT_ARGB8888:
+-#ifndef QCOM_DISABLE_COMPRESSED_NV12
++		return 1;
+ 	case DRM_FORMAT_NV12:
+-#endif
++#ifdef QCOM_DISABLE_COMPRESSED_NV12
++		return drv_get_os_option_bool(PROP_NV12_UBWC, false);
++#else
+ 		return 1;
++#endif
+ 	default:
+ 		return 0;
+ 	}
+@@ -296,8 +305,8 @@ static int msm_init(struct driver *drv)
+ 	msm_add_ubwc_combinations(drv, texture_source_formats, ARRAY_SIZE(texture_source_formats),
+ 				  &metadata, texture_use_flags);
+ 
+-	drv_modify_combination(drv, DRM_FORMAT_NV12, &metadata,
+-			       BO_USE_SCANOUT | BO_USE_HW_VIDEO_ENCODER);
++	/* Not for the video encoder, whose clients take NV12 for linear. */
++	drv_modify_combination(drv, DRM_FORMAT_NV12, &metadata, BO_USE_SCANOUT);
+ 
+ 	return 0;
+ }
