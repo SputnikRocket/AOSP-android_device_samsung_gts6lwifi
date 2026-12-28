@@ -37,6 +37,7 @@ define gts6lwifi-check-patch
 $(if $(filter-out 0,$(shell grep -c "$(strip $(2))" $(1) 2>/dev/null)),,\
   $(error $(1) isn't patched: run device/samsung/gts6lwifi/patches/apply.sh))
 endef
+$(call gts6lwifi-check-patch,build/release/aconfig/cp4a/android.hardware.usb.flags/enable_aoa_userspace_implementation_flag_values.textproto,ENABLED)
 $(call gts6lwifi-check-patch,packages/modules/Connectivity/bpf/progs/netd.c,stats. 7_3. INF. 26Q4)
 $(call gts6lwifi-check-patch,packages/modules/Bluetooth/system/btif/src/btif_av.cc,IsLowLatencyCodecSet)
 $(call gts6lwifi-check-patch,packages/modules/Bluetooth/system/include/hardware/bt_av.h,SOURCE_APTX_LL)
