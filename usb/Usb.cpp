@@ -32,6 +32,8 @@ namespace gts6lwifi::usb {
 
 using namespace std::chrono_literals;
 
+using ::aidl::android::hardware::usb::AltModeCommonData;
+using ::aidl::android::hardware::usb::AltModeData;
 using ::aidl::android::hardware::usb::Bc12Type;
 using ::aidl::android::hardware::usb::Capability;
 using ::aidl::android::hardware::usb::ComplianceWarning;
@@ -39,18 +41,38 @@ using ::aidl::android::hardware::usb::ConnectorType;
 using ::aidl::android::hardware::usb::ContaminantDetectionStatus;
 using ::aidl::android::hardware::usb::ContaminantProtectionMode;
 using ::aidl::android::hardware::usb::ContaminantProtectionStatus;
+using ::aidl::android::hardware::usb::DisplayLinkSpeed;
+using ::aidl::android::hardware::usb::DisplayPortAltModePinAssignment;
+using ::aidl::android::hardware::usb::DisplayPortAltModeStatus;
+using ::aidl::android::hardware::usb::HorizontalPosition;
+using ::aidl::android::hardware::usb::Panel;
+using ::aidl::android::hardware::usb::PeripheralIdentity;
 using ::aidl::android::hardware::usb::PlugOrientation;
 using ::aidl::android::hardware::usb::PortDataRole;
 using ::aidl::android::hardware::usb::PortMode;
 using ::aidl::android::hardware::usb::PortPartnerStatus;
 using ::aidl::android::hardware::usb::PortPowerRole;
 using ::aidl::android::hardware::usb::PowerBrickStatus;
+using ::aidl::android::hardware::usb::PowerProfileMatchResult;
 using ::aidl::android::hardware::usb::StaticPortInformation;
+using ::aidl::android::hardware::usb::TypecDefault;
 using ::aidl::android::hardware::usb::UsbDataStatus;
+using ::aidl::android::hardware::usb::UsbDeviceRef;
+using ::aidl::android::hardware::usb::UsbPdBattery;
+using ::aidl::android::hardware::usb::UsbPdFixed;
+using ::aidl::android::hardware::usb::UsbPdRev;
+using ::aidl::android::hardware::usb::UsbPdSprAvs;
+using ::aidl::android::hardware::usb::UsbPdSprPps;
+using ::aidl::android::hardware::usb::UsbPdVariable;
 using ::aidl::android::hardware::usb::UsbSpeed;
+using ::aidl::android::hardware::usb::VerticalPosition;
 using ::ndk::ScopedAStatus;
 
 namespace {
+
+// PowerProfile is also the name of the plain structure it is made from
+using AidlPowerProfile = ::aidl::android::hardware::usb::PowerProfile;
+using DisplayPortData = AltModeData::DisplayPortAltModeData;
 
 // For the partner to come back after the port's type was switched
 constexpr auto kPartnerTimeout = 8s;
@@ -61,6 +83,11 @@ constexpr int kUeventBufferSize = 64 * 1024;
 constexpr size_t kUeventSize = 4096;
 
 constexpr char kUsbController[] = "/sys/class/udc/a600000.usb";
+// The one port of each of its two root hubs, for USB 2 and USB 3
+constexpr char kUsb2HostPort[] = "/sys/bus/usb/devices/1-1";
+constexpr char kUsb3HostPort[] = "/sys/bus/usb/devices/2-1";
+// The display driver's: simpledrm was card 0
+constexpr char kDisplayConnector[] = "/sys/class/drm/card1-DP-1";
 
 void check(const ScopedAStatus& status, const char* call) {
     if (!status.isOk()) LOG(ERROR) << call << ": " << status.getDescription();
@@ -82,8 +109,119 @@ PlugOrientation toPlugOrientation(const PortState& state) {
     }
 }
 
+AidlPowerProfile toPowerProfile(const PowerProfile& profile) {
+    using Kind = PowerProfile::Kind;
+
+    switch (profile.kind) {
+        case Kind::RP_DEFAULT:
+            return TypecDefault{.maxCurrentMa = profile.maxMa};
+        case Kind::RP_1_5A:
+            return AidlPowerProfile::make<AidlPowerProfile::typec15AProfile>(true);
+        case Kind::RP_3_0A:
+            return AidlPowerProfile::make<AidlPowerProfile::typec30AProfile>(true);
+        case Kind::FIXED:
+            return UsbPdFixed{.voltageMv = profile.maxMv, .maxCurrentMa = profile.maxMa};
+        case Kind::VARIABLE:
+            return UsbPdVariable{.maxVoltageMv = profile.maxMv,
+                                 .minVoltageMv = profile.minMv,
+                                 .maxCurrentMa = profile.maxMa};
+        case Kind::BATTERY:
+            return UsbPdBattery{.maxVoltageMv = profile.maxMv,
+                                .minVoltageMv = profile.minMv,
+                                .maxPowerMw = profile.maxMw};
+        case Kind::PPS:
+            return UsbPdSprPps{.maxVoltageMv = profile.maxMv,
+                               .minVoltageMv = profile.minMv,
+                               .maxCurrentMa = profile.maxMa};
+        case Kind::AVS:
+            return UsbPdSprAvs{.maxCurrent15vMa = profile.max15vMa,
+                               .maxCurrent20vMa = profile.max20vMa};
+    }
+}
+
+std::vector<std::optional<AidlPowerProfile>> toPowerProfiles(
+        const std::vector<PowerProfile>& profiles) {
+    std::vector<std::optional<AidlPowerProfile>> result;
+    for (const auto& profile : profiles) result.emplace_back(toPowerProfile(profile));
+    return result;
+}
+
+std::vector<std::optional<PowerProfileMatchResult>> toMatchResults(
+        const std::vector<PowerMatch>& matches) {
+    std::vector<std::optional<PowerProfileMatchResult>> results;
+    for (const auto& match : matches) {
+        PowerProfileMatchResult result;
+        result.portIndex = static_cast<int>(match.sink);
+        result.partnerIndex = static_cast<int>(match.source);
+        result.result = toPowerProfile(match.result);
+        results.emplace_back(std::move(result));
+    }
+    return results;
+}
+
+UsbPdRev toPdRevision(const std::string& revision) {
+    if (revision == "2.0") return UsbPdRev::PD2P0;
+    if (revision == "3.0") return UsbPdRev::PD3P0;
+    if (revision == "3.1") return UsbPdRev::PD3P1;
+    if (revision == "3.2") return UsbPdRev::PD3P2;
+    return UsbPdRev::UNKNOWN;
+}
+
+PeripheralIdentity toPeripheralIdentity(const Identity& identity) {
+    PeripheralIdentity result;
+    result.pdRevision = toPdRevision(identity.pdRevision);
+    result.idHeader = static_cast<int32_t>(identity.idHeader);
+    result.certStat = static_cast<int32_t>(identity.certStat);
+    result.productVdo = static_cast<int32_t>(identity.product);
+    result.productTypeVdos.assign(identity.productTypeVdos.begin(), identity.productTypeVdos.end());
+    return result;
+}
+
+DisplayPortAltModeStatus toAltModeStatus(DisplayPortStatus status) {
+    switch (status) {
+        case DisplayPortStatus::UNKNOWN:
+            return DisplayPortAltModeStatus::UNKNOWN;
+        case DisplayPortStatus::NOT_CAPABLE:
+            return DisplayPortAltModeStatus::NOT_CAPABLE;
+        case DisplayPortStatus::CAPABLE:
+            return DisplayPortAltModeStatus::CAPABLE;
+        case DisplayPortStatus::ENABLED:
+            return DisplayPortAltModeStatus::ENABLED;
+    }
+}
+
+DisplayPortAltModePinAssignment toPinAssignment(char pins) {
+    if (pins < 'A' || pins > 'F') return DisplayPortAltModePinAssignment::NONE;
+    return static_cast<DisplayPortAltModePinAssignment>(
+            static_cast<int>(DisplayPortAltModePinAssignment::A) + pins - 'A');
+}
+
+DisplayPortData toDisplayPortData(const DisplayPort& displayPort) {
+    DisplayPortData data;
+    data.partnerSinkStatus = toAltModeStatus(displayPort.status);
+    // The chip doesn't ask the cable, but one that is in use can do it
+    if (displayPort.status == DisplayPortStatus::ENABLED) {
+        data.cableStatus = DisplayPortAltModeStatus::ENABLED;
+    }
+    data.pinAssignment = toPinAssignment(displayPort.pins);
+    data.hpd = displayPort.hotPlug;
+    data.commonData = AltModeCommonData{.isActive = displayPort.pins != 0};
+    return data;
+}
+
 void setPartner(const PortState& state, Usb::PortStatus* status) {
     PortPartnerStatus partner;
+    if (state.partnerIdentity) partner.identity = toPeripheralIdentity(*state.partnerIdentity);
+    if (state.displayPort.vdo != 0) {
+        DisplayPortData data = toDisplayPortData(state.displayPort);
+        data.commonData->vdo = static_cast<int32_t>(state.displayPort.vdo);
+        partner.supportedAltModes.emplace_back(std::move(data));
+    }
+    partner.sinkPowerProfiles.emplace();
+    partner.sourcePowerProfiles = toPowerProfiles(state.partnerSourceProfiles);
+    status->sinkMatchResults =
+            toMatchResults(matchPowerProfiles(state.sinkProfiles, state.partnerSourceProfiles));
+
     partner.activePowerRole = state.source ? PortPowerRole::SINK : PortPowerRole::SOURCE;
     partner.activeDataRole = state.host ? PortDataRole::DEVICE : PortDataRole::HOST;
 
@@ -114,15 +252,35 @@ Usb::PortStatus toPortStatus(const PortState& state) {
     status.powerBrickStatus = PowerBrickStatus::UNKNOWN;
     status.supportsPartnerBc12Type = true;
     status.plugOrientation = toPlugOrientation(state);
+    status.powerTransferLimited = state.powerLimited.value_or(false);
 
-    if (state.connected) {
+    // As a sink. What it tells its partners that it gives, only the chip knows.
+    status.supportsPowerProfiles = true;
+    status.sinkPowerProfiles = toPowerProfiles(state.sinkProfiles);
+    status.sourcePowerProfiles.emplace();
+    status.sinkMatchResults.emplace();
+    status.sourceMatchResults.emplace();
+
+    DisplayPortData displayPort = toDisplayPortData(state.displayPort);
+    displayPort.commonData->priority = 0;  // it is the only one
+    status.supportedAltModes.emplace_back(std::move(displayPort));
+
+    for (const auto& device : state.devices) {
+        status.downstreamConnections.push_back(
+                UsbDeviceRef{.sysfsPath = device.path, .busnum = device.bus, .devnum = device.device});
+    }
+
+    if (state.connected && state.audioAccessory) {
+        // Headphones have no roles. The tablet can't play to them, which
+        // Android says as the mode isn't among the supported ones.
+        status.currentMode = PortMode::AUDIO_ACCESSORY;
+        status.canChangeMode = false;
+    } else if (state.connected) {
         status.currentPowerRole = state.source ? PortPowerRole::SOURCE : PortPowerRole::SINK;
         status.currentDataRole = state.host ? PortDataRole::HOST : PortDataRole::DEVICE;
         status.canChangePowerRole = state.canSwapRoles;
         status.canChangeDataRole = state.canSwapRoles;
-        if (state.audioAccessory) {
-            status.currentMode = PortMode::AUDIO_ACCESSORY;
-        } else if (state.debugAccessory) {
+        if (state.debugAccessory) {
             status.currentMode = PortMode::DEBUG_ACCESSORY;
         } else {
             status.currentMode = state.host ? PortMode::DFP : PortMode::UFP;
@@ -153,6 +311,9 @@ Usb::PortStatus toPortStatus(const PortState& state) {
     status.supportsComplianceWarnings = state.badCable.has_value();
     if (state.badCable.value_or(false)) {
         status.complianceWarnings.push_back(ComplianceWarning::OTHER);
+    }
+    if (state.debugAccessory) {
+        status.complianceWarnings.push_back(ComplianceWarning::DEBUG_ACCESSORY);
     }
     return status;
 }
@@ -247,12 +408,21 @@ ScopedAStatus Usb::queryStaticPortInformation(const std::string& portName, int64
         status = Status::SUCCESS;
         info.sysfsPath = port_.path();
         info.connectorType = ConnectorType::C;
+        // Held upright, in the middle of the lower edge
+        info.physicalLocation.panel = Panel::BOTTOM;
+        info.physicalLocation.horizontalPosition = HorizontalPosition::CENTER;
+        info.physicalLocation.verticalPosition = VerticalPosition::CENTER;
         info.capabilities = {Capability::HOST_MODE, Capability::DEVICE_MODE};
         info.powerRolesSupported = {PortPowerRole::SOURCE, PortPowerRole::SINK};
         info.dataRolesSupported = {PortDataRole::HOST, PortDataRole::DEVICE};
+        info.linkedHostUSBPortPaths = {kUsb2HostPort, kUsb3HostPort};
         info.linkedDeviceUSBPortPaths = {kUsbController};
+        info.linkedDisplayPaths = {kDisplayConnector};
         info.linkedPowerSupplyPaths = {port_.supplyPath()};
         info.usbRootHubSpeedsSupported = {UsbSpeed::USB2_480_MBITPS, UsbSpeed::USB3_5_GBITPS};
+        // The redriver goes up to HBR2
+        info.displayLinkSpeedsSupported = {DisplayLinkSpeed::RBR_1P62, DisplayLinkSpeed::HBR_2P7,
+                                           DisplayLinkSpeed::HBR2_5P4};
     }
     check(cb->notifyQueryStaticPortInformation(portName, info, status, transactionId),
           "notifyQueryStaticPortInformation");
@@ -380,11 +550,25 @@ ScopedAStatus Usb::enableUsbDataWhileDocked(const std::string& portName, int64_t
     return ScopedAStatus::ok();
 }
 
-ScopedAStatus Usb::limitPowerTransfer(const std::string& portName, bool /*limit*/,
+// Only what the tablet takes: it always powers what it is the source for
+ScopedAStatus Usb::limitPowerTransfer(const std::string& portName, bool limit,
                                       int64_t transactionId) {
+    Status status;
+    if (portName != TypecPort::kName) {
+        status = Status::INVALID_ARGUMENT;
+    } else if (const PortState state = port_.state(); !state.powerLimited) {
+        // An older kernel, without a limit
+        status = limit ? Status::NOT_SUPPORTED : Status::SUCCESS;
+    } else if (limit && state.connected && state.source) {
+        status = Status::NOT_SUPPORTED;
+    } else {
+        status = port_.setPowerLimited(limit) ? Status::SUCCESS : Status::ERROR;
+    }
+
+    // The status first: the framework reads it once it has the result
+    updateStatus(false);
     if (const auto cb = callback()) {
-        check(cb->notifyLimitPowerTransferStatus(portName, false, Status::NOT_SUPPORTED,
-                                                 transactionId),
+        check(cb->notifyLimitPowerTransferStatus(portName, limit, status, transactionId),
               "notifyLimitPowerTransferStatus");
     }
     return ScopedAStatus::ok();

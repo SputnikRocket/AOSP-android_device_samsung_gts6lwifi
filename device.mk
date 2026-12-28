@@ -260,6 +260,7 @@ PRODUCT_COPY_FILES += \
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/tablet_core_hardware.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/tablet_core_hardware.xml \
     frameworks/native/data/etc/android.hardware.touchscreen.multitouch.jazzhand.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.touchscreen.multitouch.jazzhand.xml \
+    frameworks/native/data/etc/android.hardware.usb.accessory.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.usb.accessory.xml \
     frameworks/native/data/etc/android.hardware.usb.host.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.usb.host.xml \
     frameworks/native/data/etc/android.software.freeform_window_management.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.freeform_window_management.xml \
     frameworks/native/data/etc/android.software.midi.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.midi.xml
@@ -300,6 +301,17 @@ PRODUCT_COPY_FILES += \
 # mode itself.
 PRODUCT_PACKAGES += \
     android.hardware.usb-service.gts6lwifi
+
+# What the tablet is to a computer: the USB gadget HAL (usb/gadget/), over the
+# functions in init.gts6lwifi.usb.rc. The webcam is AOSP's DeviceAsWebcam app,
+# accessory mode its aoad (with a patch from patches/build/release): both only
+# start with these properties.
+PRODUCT_PACKAGES += \
+    android.hardware.usb.gadget-service.gts6lwifi
+
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.usb.userspace.aoa.enabled=true \
+    ro.usb.uvc.enabled=true
 
 # Power and thermal: the Pixel HALs (pixel/, as AOSP last released them),
 # configured for this tablet. Power: libperfmgr's, which raises and caps the

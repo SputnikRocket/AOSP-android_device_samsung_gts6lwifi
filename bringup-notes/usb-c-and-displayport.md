@@ -2,13 +2,37 @@
 
 An AIDL USB HAL of the tablet's own (usb/), with the USB host feature and the
 sysfs ownership and labels it needs. It follows the kernel's Type-C port, swaps
-its roles, turns USB data off while charging goes on, and tells Android of
-moisture in the connector and of bad cables. The last three are untested. Not
-done: limiting the power (Android's limitPowerTransfer), power profiles, and
-reporting DisplayPort alternate mode's state. A display's speakers over DisplayPort are an HDMI device. USB
-headphones and DACs play through AOSP's USB audio module. USB tethering uses
-NCM, and works with a PC. Data role swaps need a USB PD partner, so with a PC
-they can't happen, as on stock.
+its roles, turns USB data off while charging goes on, stops the tablet from
+drawing power from the port, and tells Android of moisture in the connector, bad
+cables, the power profiles of both ends, DisplayPort alternate mode, the
+partner's identity, analog headphone adapters (which the tablet can't play
+through) and the USB devices behind the port. All but the roles are untested. A
+display's speakers over DisplayPort are an HDMI device. USB headphones and DACs
+play through AOSP's USB audio module. Data role swaps need a USB PD partner, so
+with a PC they can't happen, as on stock.
+
+What the tablet is to a computer is the USB gadget HAL's (usb/gadget/): adb,
+MTP, PTP, MIDI, tethering (NCM), a webcam (UVC) and accessory mode, over the
+functions that init.gts6lwifi.usb.rc sets up. The programs behind adb, MTP, PTP
+and accessory mode write their descriptors to functionfs, and the HAL only shows
+the tablet to the computer once they have, and again after one restarted. Each
+function was tested against this kernel in a virtual machine, not on the tablet.
+If the tablet doesn't show up on a computer, look at `adb logcat -b all -s
+usb-gadget-gts6lwifi` (over Wi-Fi), and at /config/usb_gadget/g1/UDC, which
+names the controller while the tablet is on.
+
+Accessory mode is Android 17's aoad, which its release configuration doesn't
+turn on: patches/build/release does. aoad adds an interface of its own ("Android
+Control Interface") to every function, which Windows may show as a device
+without a driver. As root, `setprop persist.sys.usb.force_disable_userspace_aoa
+true`, with a restart, turns it off. Its audio half (AOA 2.0) needs a kernel
+function that is gone, and Android dropped it long ago.
+
+As the tablet leaves webcam mode, the kernel waits for the app to close the
+video device: if it hangs, so does the change, until the app is stopped.
+
+VTS: dpAltModeValues may fail with a display on two lanes, or on pins C to E, as
+the test compares the pin assignment with the link training's values.
 
 See also: the kernel tree's bringup-notes/usb-c-and-displayport.md, for the other tree's side, where it has one.
 
@@ -101,3 +125,17 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-27 `3c5a895` **sepolicy: Label the USB port's extcon device**
   system_server was denied its state and its cables' names.
+
+- 2026-12-28 `01da6b0` **usb: Report power profiles, DisplayPort and devices, limit the power**
+  What version 4 of the interface has and the kernel now tells. limitPowerTransfer
+  keeps the tablet from drawing power, not from giving it.
+
+- 2026-12-28 `95ffb33` **usb: Add a USB gadget HAL**
+  In place of init's property triggers, with which Android couldn't tell whether
+  a change took, and which lost the functions set while the port was a host's.
+
+- 2026-12-28 `2362763` **usb: Turn the webcam and accessory mode on**
+  AOSP has both as programs; accessory mode takes a patch to its release flags.
+
+- 2026-12-28 `f476627` **usb: Set the gadget up before the USB gadget HAL starts**
+  init starts the HALs before it runs this script's boot trigger.

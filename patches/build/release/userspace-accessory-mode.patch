@@ -1,0 +1,19 @@
+usb.flags: Enable accessory mode in userspace for cp4a
+
+Android 17 has accessory mode (AOA) as a program, aoad, over the kernel's
+functionfs, for kernels without Android's own driver, but only turns it on in
+its development builds. A device still has to ask for it, by
+ro.usb.userspace.aoa.enabled.
+
+---
+diff --git a/aconfig/cp4a/android.hardware.usb.flags/enable_aoa_userspace_implementation_flag_values.textproto b/aconfig/cp4a/android.hardware.usb.flags/enable_aoa_userspace_implementation_flag_values.textproto
+new file mode 100644
+--- /dev/null
++++ b/aconfig/cp4a/android.hardware.usb.flags/enable_aoa_userspace_implementation_flag_values.textproto
+@@ -0,0 +1,6 @@
++flag_value {
++  package: "android.hardware.usb.flags"
++  name: "enable_aoa_userspace_implementation"
++  state: ENABLED
++  permission: READ_ONLY
++}

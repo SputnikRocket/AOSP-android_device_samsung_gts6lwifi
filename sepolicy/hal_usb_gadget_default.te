@@ -1,0 +1,8 @@
+# The USB gadget HAL (usb/gadget/) shows the tablet to a computer once the
+# programs behind functionfs have written their descriptors, which it watches
+# their control files for
+allow hal_usb_gadget_default functionfs:file watch;
+
+# The kernel tells of a USB device controller that came back, as the port went
+# from host to device
+allow hal_usb_gadget_default self:netlink_kobject_uevent_socket create_socket_perms_no_ioctl;
