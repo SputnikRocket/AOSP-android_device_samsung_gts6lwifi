@@ -18,6 +18,7 @@
 
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -30,6 +31,7 @@
 #include "GnssDebug.h"
 #include "GnssGeofence.h"
 #include "GnssMeasurementInterface.h"
+#include "GnssPowerIndication.h"
 #include "GnssPsds.h"
 #include "LocEngine.h"
 #include "MinimalExtensions.h"
@@ -105,6 +107,7 @@ class Gnss : public aidl::android::hardware::gnss::BnGnss, private LocEngine::Li
     void OnBatch(const std::vector<PositionReport>& reports) override;
     void OnGeofenceBreach(int id, const GeofenceBreach& breach) override;
     void OnGeofenceAvailability(bool available) override;
+    void OnEnergy(std::optional<double> energy_mj) override;
 
     // Tells the framework of signals that the engine wasn't known to take
     void LearnSignals(const std::vector<SatelliteInfo>& satellites) EXCLUDES(signals_mutex_);
@@ -116,6 +119,7 @@ class Gnss : public aidl::android::hardware::gnss::BnGnss, private LocEngine::Li
     const std::shared_ptr<GnssDebug> debug_;
     const std::shared_ptr<GnssGeofence> geofence_;
     const std::shared_ptr<GnssMeasurementInterface> measurement_;
+    const std::shared_ptr<GnssPowerIndication> power_;
     const std::shared_ptr<GnssPsds> psds_;
 
     std::mutex signals_mutex_;

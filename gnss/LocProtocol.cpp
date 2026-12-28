@@ -623,6 +623,14 @@ std::optional<bool> DecodeGetSecondBand(const QmiFields& fields) {
     return (*systems & kAllSystems) == kAllSystems;
 }
 
+std::optional<double> DecodeGetEnergy(const QmiFields& fields) {
+    constexpr uint64_t kInvalid = UINT64_MAX;
+    constexpr double kUnitMj = 0.1;
+    const std::optional<uint64_t> energy = fields.Get<uint64_t>(0x02);
+    if (!energy || *energy == kInvalid) return std::nullopt;
+    return *energy * kUnitMj;
+}
+
 uint32_t DecodeGetBatchSize(const QmiFields& fields) {
     return fields.Get<uint32_t>(0x03).value_or(0);
 }

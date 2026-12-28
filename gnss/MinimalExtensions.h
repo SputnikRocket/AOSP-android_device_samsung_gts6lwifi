@@ -23,7 +23,6 @@
 #include <aidl/android/hardware/gnss/BnAGnss.h>
 #include <aidl/android/hardware/gnss/BnAGnssRil.h>
 #include <aidl/android/hardware/gnss/BnGnssAntennaInfo.h>
-#include <aidl/android/hardware/gnss/BnGnssPowerIndication.h>
 #include <aidl/android/hardware/gnss/IGnss.h>
 #include <aidl/android/hardware/gnss/visibility_control/BnGnssVisibilityControl.h>
 
@@ -79,16 +78,6 @@ class GnssAntennaInfo : public aidl_gnss::BnGnssAntennaInfo {
         return ndk::ScopedAStatus::ok();
     }
     ndk::ScopedAStatus close() override { return ndk::ScopedAStatus::ok(); }
-};
-
-class GnssPowerIndication : public aidl_gnss::BnGnssPowerIndication {
-  public:
-    ndk::ScopedAStatus setCallback(
-            const std::shared_ptr<aidl_gnss::IGnssPowerIndicationCallback>& callback) override {
-        // Nothing here measures the engine's power
-        return callback ? callback->setCapabilitiesCb(0) : ndk::ScopedAStatus::ok();
-    }
-    ndk::ScopedAStatus requestGnssPowerStats() override { return ndk::ScopedAStatus::ok(); }
 };
 
 class GnssVisibilityControl : public aidl_gnss::visibility_control::BnGnssVisibilityControl {
