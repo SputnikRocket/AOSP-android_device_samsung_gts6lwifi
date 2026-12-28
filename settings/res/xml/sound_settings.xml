@@ -60,6 +60,18 @@
     </PreferenceCategory>
 
     <PreferenceCategory
+        android:key="surround_speakers"
+        android:title="@string/surround_speakers"
+        android:persistent="false">
+
+        <SwitchPreferenceCompat
+            android:key="surround_pitch"
+            android:title="@string/surround_pitch"
+            android:summary="@string/surround_pitch_summary"
+            android:persistent="false" />
+    </PreferenceCategory>
+
+    <PreferenceCategory
         android:key="surround_videos"
         android:title="@string/surround_videos"
         android:persistent="false">
