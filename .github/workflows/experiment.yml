@@ -1,0 +1,39 @@
+name: Experiment
+on:
+  push:
+    paths: [.github/workflows/experiment.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  analyze:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: gogc100, gogc: "100", zswap: "Y"}
+          - {name: gogc30, gogc: "30", zswap: "Y"}
+          - {name: nozswap, gogc: "50", zswap: "N"}
+          - {name: roots, gogc: "50", zswap: "Y", roots: "-cts -test/ -platform_testing -developers -development -sdk -packages/services/Car -packages/apps/Car/ -hardware/sdv -hardware/telink -hardware/ti"}
+          - {name: roots-missing, gogc: "50", zswap: "Y", missing: "1", roots: "-cts -test/ -platform_testing -developers -development -sdk -packages/services/Car -packages/apps/Car/ -hardware/sdv -hardware/telink -hardware/ti"}
+    env:
+      SWAP_GB: 56
+      EXPERIMENT: 1
+      X_GOGC: ${{ matrix.gogc }}
+      X_ZSWAP: ${{ matrix.zswap }}
+      X_ROOTS: ${{ matrix.roots }}
+      X_MISSING: ${{ matrix.missing }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/android-runner
+        with:
+          setup: setup-60c53aa01207a40e.tar
+          token: ${{ github.token }}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/android/ci.sh analyze

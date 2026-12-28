@@ -160,7 +160,7 @@ prepare() {
 	sudo mkswap "$WORK/swap" >/dev/null
 	sudo swapon "$WORK/swap"
 	local setting
-	for setting in compressor=zstd max_pool_percent=40 enabled=Y; do
+	for setting in compressor=zstd max_pool_percent=40 "enabled=${X_ZSWAP:-Y}"; do
 		echo "${setting#*=}" | sudo tee "/sys/module/zswap/parameters/${setting%%=*}" >/dev/null ||
 			echo "zswap: no $setting"
 	done
@@ -453,7 +453,7 @@ analyze() {
 	local tree analysis layers
 	tree=$(tree_layer)
 	analysis=$(analysis_layer)
-	if have "$tree" && have "$analysis"; then
+	if [ -z "${EXPERIMENT:-}" ] && have "$tree" && have "$analysis"; then
 		note "Analysis" "$analysis is there already"
 		return
 	fi
@@ -471,7 +471,9 @@ analyze() {
 		-e "BUILD_DATETIME=$(setting date)" -e "BUILD_NUMBER=$(setting id)" \
 		-e "CLANG=$(grep -oE '<project [^>]*path="prebuilts/clang/host/linux-x86"[^>]*' "$WORK/setup/pinned.xml" |
 			grep -oE '[0-9a-f]{40}')" \
+		-e "X_GOGC=${X_GOGC:-}" -e "X_ROOTS=${X_ROOTS:-}" -e "X_MISSING=${X_MISSING:-}" \
 		-- /ci/analyze.sh
+	[ -z "${EXPERIMENT:-}" ] || return 0
 	# The results need the room
 	sudo swapoff "$WORK/swap"
 	sudo truncate -s 0 "$WORK/swap"

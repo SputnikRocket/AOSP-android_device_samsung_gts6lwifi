@@ -43,9 +43,11 @@ read -ra goals <<<"$GOALS"
 # collects garbage. It runs without any environment but what soong_ui sets, so
 # soong_ui has to pass on another limit. This copy of it only does the analysis.
 soong_ui=build/soong/ui/build/soong.go
-sed -i 's/^\tinvocationEnv := make(map\[string\]string)$/&\n\tinvocationEnv["GOGC"] = "50"/' "$soong_ui"
+sed -i 's/^\tinvocationEnv := make(map\[string\]string)$/&\n\tinvocationEnv["GOGC"] = "'"${X_GOGC:-50}"'"/' "$soong_ui"
 grep -q '"GOGC"' "$soong_ui" || { echo "Nowhere to set GOGC in $soong_ui" >&2; exit 1; }
 
+[ -z "$X_ROOTS" ] || echo "PRODUCT_SOURCE_ROOT_DIRS := $X_ROOTS" >>device/samsung/gts6lwifi/device.mk
+[ -z "$X_MISSING" ] || export ALLOW_MISSING_DEPENDENCIES=true
 source build/envsetup.sh
 lunch "$LUNCH"
 (while sleep 120; do free -m | awk 'NR > 1 {printf "%s %d of %d MB  ", $1, $3, $2} END {print ""}'; df -h --output=avail . | tail -n1; done) &
