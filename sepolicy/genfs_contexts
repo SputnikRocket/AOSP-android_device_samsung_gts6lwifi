@@ -85,8 +85,8 @@ genfscon proc    /sys/kernel/printk						u:object_r:proc_gts6lwifi_printk:s0
 # The grip sensors, on their two I2C buses (i2c-grip and i2c-gripwifi), which
 # the sensors HAL reads and sets
 genfscon sysfs   /devices/platform/i2c-grip						u:object_r:sysfs_gts6lwifi_grip:s0
-# The camera subsystem, and its I2C buses with the sensors and the lens, where
-# the camera HAL finds their devices' names
+# The camera subsystem, and its I2C buses with the sensors, the lens and the
+# EEPROMs, where the camera HAL finds their devices' names and calibration
 genfscon sysfs   /devices/platform/soc@0/acb3000.isp					u:object_r:sysfs_gts6lwifi_camera:s0
 genfscon sysfs   /devices/platform/soc@0/ac4a000.cci					u:object_r:sysfs_gts6lwifi_camera:s0
 genfscon sysfs   /devices/platform/soc@0/ac4b000.cci					u:object_r:sysfs_gts6lwifi_camera:s0

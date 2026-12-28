@@ -19,6 +19,7 @@
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 
+#include <array>
 #include <memory>
 
 #include "Geometry.h"
@@ -37,6 +38,10 @@ enum class Encoding {
     BT601_FULL,     // JFIF's: photos, and what apps get by default
     BT709_LIMITED,  // HD video's
 };
+
+// A tone curve in place of the frame's own: the red, green and blue to show for
+// each of its values
+using ToneCurve = std::array<std::array<float, 3>, 256>;
 
 /*
  * Makes the NV12 pictures of Android's streams from libcamera's RGB frames
@@ -84,6 +89,8 @@ class GpuProcessor {
         int denoiseRadius = 0;
         // How much of the detail to add, 0 for none
         float sharpness = 0;
+        // In place of the frame's own, if there is one
+        const ToneCurve* toneCurve = nullptr;
     };
 
     // Returns nullptr if the GPU's driver lacks something
@@ -112,15 +119,21 @@ class GpuProcessor {
         GLint weights = -1;
         GLint range = -1;
     };
+    using Programs = std::array<Program, 2>;  // one for each plane
 
     GpuProcessor() = default;
     bool initialize();
+    static bool linkPrograms(const char* options, Programs* programs);
     bool attachPlane(Picture* picture, int plane, int fd, EGLint format, size_t offset,
                      size_t stride);
 
     EGLDisplay mDisplay = EGL_NO_DISPLAY;
     EGLContext mContext = EGL_NO_CONTEXT;
-    Program mPrograms[2];  // for each plane
+    Programs mPrograms;
+    // The same with a tone curve, which takes another texture access for each
+    // of the frame
+    Programs mToneCurvePrograms;
+    GLuint mToneCurveTexture = 0;
 };
 
 }  // namespace gts6lwifi

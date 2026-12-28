@@ -1,0 +1,153 @@
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 12:39:52 +0000
+Subject: [PATCH] ipa: softisp: Report the lens shading's gains
+
+Android's cameras report the lens shading map if an application asks for it.
+Implement the draft control LensShadingMapMode, and add LensShadingMap for the
+map.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/ipa/softisp/algorithms/lsc.cpp   | 40 +++++++++++++++++++++++-----
+ src/ipa/softisp/algorithms/lsc.h     |  3 +++
+ src/libcamera/control_ids_draft.yaml | 12 +++++++++
+ 3 files changed, 49 insertions(+), 6 deletions(-)
+
+diff --git a/src/ipa/softisp/algorithms/lsc.cpp b/src/ipa/softisp/algorithms/lsc.cpp
+index 0798e44..06a5464 100644
+--- a/src/ipa/softisp/algorithms/lsc.cpp
++++ b/src/ipa/softisp/algorithms/lsc.cpp
+@@ -12,6 +12,8 @@
+ 
+ #include <libcamera/base/log.h>
+ 
++#include <libcamera/control_ids.h>
++
+ #include "libcamera/internal/vector.h"
+ 
+ #include "libipa/lsc_table.h"
+@@ -41,6 +43,9 @@ int Lsc::init(IPAContext &context, const ValueNode &tuningData)
+ 	moduleGains_ = loadModuleGains(context.calibration,
+ 				       tuningData["calibration"]);
+ 
++	context.ctrlMap[&controls::draft::LensShadingMapMode] =
++		ControlInfo(controls::draft::LensShadingMapModeValues);
++
+ 	context.lscEnabled = true;
+ 
+ 	return 0;
+@@ -59,6 +64,7 @@ int Lsc::configure(IPAContext &context,
+ 
+ 	/* The gains depend on the crop: prepare() has to update them. */
+ 	configured_ = true;
++	mapEnabled_ = false;
+ 
+ 	return lscAlgo_.configure(context.activeState.lsc, crop, gridPos_, gridPos_);
+ }
+@@ -132,7 +138,8 @@ void Lsc::prepare([[maybe_unused]] IPAContext &context,
+ 
+ 	if (!frameContext.lsc.enabled) {
+ 		if (lastAppliedCt_ != 0 || configured_) {
+-			params->lscLut = DebayerParams::identityLscLut;
++			lut_ = DebayerParams::identityLscLut;
++			params->lscLut = lut_;
+ 			params->lscLutVersion++;
+ 			lastAppliedCt_ = 0;
+ 			configured_ = false;
+@@ -153,7 +160,6 @@ void Lsc::prepare([[maybe_unused]] IPAContext &context,
+ 	const auto &green = set.at("g");
+ 	const auto &blue = set.at("b");
+ 
+-	DebayerParams::LscLookupTable &lut = params->lscLut;
+ 	constexpr unsigned int gridSize = DebayerParams::kLscGridSize;
+ 	for (unsigned int i = 0, j = 0; i < gridSize * gridSize; i++) {
+ 		RGB<float> gains{ { red[i] * sampledModuleGains_[0][i],
+@@ -165,11 +171,12 @@ void Lsc::prepare([[maybe_unused]] IPAContext &context,
+ 		if (max > 255.0f)
+ 			gains *= 255.0f / max;
+ 
+-		lut[j++] = std::lround(gains.r());
+-		lut[j++] = std::lround(gains.g());
+-		lut[j++] = std::lround(gains.b());
+-		lut[j++] = 0; /* padding */
++		lut_[j++] = std::lround(gains.r());
++		lut_[j++] = std::lround(gains.g());
++		lut_[j++] = std::lround(gains.b());
++		lut_[j++] = 0; /* padding */
+ 	}
++	params->lscLut = lut_;
+ 	params->lscLutVersion++;
+ 
+ 	LOG(IPASoftIspLsc, Debug)
+@@ -185,6 +192,10 @@ void Lsc::queueRequest(IPAContext &context, [[maybe_unused]] const uint32_t fram
+ {
+ 	lscAlgo_.queueRequest(context.activeState.lsc, frameContext.lsc,
+ 			      controls);
++
++	const auto &mapMode = controls.get(controls::draft::LensShadingMapMode);
++	if (mapMode)
++		mapEnabled_ = *mapMode == controls::draft::LensShadingMapModeOn;
+ }
+ 
+ void Lsc::process([[maybe_unused]] IPAContext &context,
+@@ -194,6 +205,23 @@ void Lsc::process([[maybe_unused]] IPAContext &context,
+ 		  ControlList &metadata)
+ {
+ 	lscAlgo_.process(frameContext.lsc, metadata);
++
++	if (!mapEnabled_) {
++		metadata.set(controls::draft::LensShadingMapMode,
++			     controls::draft::LensShadingMapModeOff);
++		return;
++	}
++
++	std::vector<float> map;
++	map.reserve(lut_.size());
++	for (unsigned int i = 0; i < lut_.size(); i += 4) {
++		const float green = lut_[i + 1] / 64.0f;
++		map.insert(map.end(), { lut_[i] / 64.0f, green, green, lut_[i + 2] / 64.0f });
++	}
++
++	metadata.set(controls::draft::LensShadingMapMode,
++		     controls::draft::LensShadingMapModeOn);
++	metadata.set(controls::draft::LensShadingMap, map);
+ }
+ 
+ REGISTER_IPA_ALGORITHM(Lsc, "Lsc")
+diff --git a/src/ipa/softisp/algorithms/lsc.h b/src/ipa/softisp/algorithms/lsc.h
+index c6e6cd3..200b823 100644
+--- a/src/ipa/softisp/algorithms/lsc.h
++++ b/src/ipa/softisp/algorithms/lsc.h
+@@ -59,6 +59,9 @@ private:
+ 	ModuleGains moduleGains_;
+ 	ModuleGains sampledModuleGains_;
+ 
++	DebayerParams::LscLookupTable lut_ = DebayerParams::identityLscLut;
++	bool mapEnabled_ = false;
++
+ 	std::vector<double> gridPos_;
+ 
+ 	unsigned int lastAppliedCt_ = 0;
+diff --git a/src/libcamera/control_ids_draft.yaml b/src/libcamera/control_ids_draft.yaml
+index 4255ff8..d51e721 100644
+--- a/src/libcamera/control_ids_draft.yaml
++++ b/src/libcamera/control_ids_draft.yaml
+@@ -136,6 +136,18 @@ controls:
+           value: 1
+           description: The lens shading map mode is available.
+ 
++  - LensShadingMap:
++      type: float
++      direction: out
++      description: |
++        The lens shading correction's gains for red, green (twice) and blue, on
++        a grid of nodes that are evenly spaced from edge to edge of the sensor
++        mode's analogue crop rectangle, row by row. The grid has as many
++        columns as rows.
++
++        This is reported while LensShadingMapMode is On.
++      size: [n]
++
+   - PipelineDepth:
+       type: int32_t
+       direction: out

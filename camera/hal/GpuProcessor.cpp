@@ -46,7 +46,8 @@ void main() {
 )";
 
 // What both planes' shaders start with
-constexpr char kCommonShader[] = R"(#version 300 es
+constexpr char kVersion[] = "#version 300 es\n";
+constexpr char kCommonShader[] = R"(
 precision highp float;
 uniform highp sampler2D frame;
 uniform vec2 crop;        // its corner in the frame, in pixels
@@ -58,8 +59,22 @@ uniform float sharpness;  // how much of the detail to add
 uniform vec3 weights;     // of red, green and blue in the luma
 uniform vec4 range;       // luma's scale and offset, chroma's scales
 
+#ifdef TONE_CURVE
+uniform highp sampler2D tone_curve;  // one row
+
+float apply_curve(float value, int channel) {
+    float size = float(textureSize(tone_curve, 0).x);
+    vec2 position = vec2((value * (size - 1.0) + 0.5) / size, 0.5);
+    return textureLod(tone_curve, position, 0.0)[channel];
+}
+#endif
+
 vec3 fetch(vec2 position) {
-    return textureLod(frame, position / vec2(textureSize(frame, 0)), 0.0).rgb;
+    vec3 rgb = textureLod(frame, position / vec2(textureSize(frame, 0)), 0.0).rgb;
+#ifdef TONE_CURVE
+    rgb = vec3(apply_curve(rgb.r, 0), apply_curve(rgb.g, 1), apply_curve(rgb.b, 2));
+#endif
+    return rgb;
 }
 
 // The average over a pixel of the plane
@@ -176,10 +191,9 @@ GLuint compileShader(GLenum type, const std::string& source) {
     return shader;
 }
 
-GLuint linkProgram(const char* fragmentSource) {
+GLuint linkProgram(const std::string& fragmentSource) {
     const GLuint vertex = compileShader(GL_VERTEX_SHADER, kVertexShader);
-    const GLuint fragment =
-            compileShader(GL_FRAGMENT_SHADER, std::string(kCommonShader) + fragmentSource);
+    const GLuint fragment = compileShader(GL_FRAGMENT_SHADER, fragmentSource);
     GLuint program = 0;
     if (vertex != 0 && fragment != 0) {
         program = glCreateProgram();
@@ -273,10 +287,36 @@ bool GpuProcessor::initialize() {
         return false;
     }
 
+    if (!linkPrograms("", &mPrograms) ||
+        !linkPrograms("#define TONE_CURVE\n", &mToneCurvePrograms)) {
+        return false;
+    }
+    for (const Program& program : mToneCurvePrograms) {
+        glUseProgram(program.id);
+        glUniform1i(glGetUniformLocation(program.id, "tone_curve"), 1);
+    }
+
+    glActiveTexture(GL_TEXTURE1);
+    glGenTextures(1, &mToneCurveTexture);
+    glBindTexture(GL_TEXTURE_2D, mToneCurveTexture);
+    glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGB16F, std::tuple_size_v<ToneCurve>, 1);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glActiveTexture(GL_TEXTURE0);
+
+    // The planes take the values as they are. The frame is texture unit 0, the
+    // tone curve unit 1.
+    glDisable(GL_DITHER);
+    return succeeded("initialize");
+}
+
+bool GpuProcessor::linkPrograms(const char* options, Programs* programs) {
     const char* const sources[] = {kLumaShader, kChromaShader};
-    for (int plane = 0; plane < 2; plane++) {
-        Program& program = mPrograms[plane];
-        program.id = linkProgram(sources[plane]);
+    for (size_t plane = 0; plane < programs->size(); plane++) {
+        Program& program = (*programs)[plane];
+        program.id = linkProgram(std::string(kVersion) + options + kCommonShader + sources[plane]);
         if (program.id == 0) return false;
         program.crop = glGetUniformLocation(program.id, "crop");
         program.step = glGetUniformLocation(program.id, "step_size");
@@ -287,16 +327,15 @@ bool GpuProcessor::initialize() {
         program.weights = glGetUniformLocation(program.id, "weights");
         program.range = glGetUniformLocation(program.id, "range");
     }
-
-    // The planes take the values as they are. The samplers are texture unit 0.
-    glDisable(GL_DITHER);
-    return succeeded("initialize");
+    return true;
 }
 
 GpuProcessor::~GpuProcessor() {
     if (mDisplay == EGL_NO_DISPLAY) return;
     if (mContext != EGL_NO_CONTEXT) {
         for (const Program& program : mPrograms) glDeleteProgram(program.id);
+        for (const Program& program : mToneCurvePrograms) glDeleteProgram(program.id);
+        glDeleteTextures(1, &mToneCurveTexture);
         eglMakeCurrent(mDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
         eglDestroyContext(mDisplay, mContext);
     }
@@ -361,9 +400,17 @@ std::unique_ptr<GpuProcessor::Picture> GpuProcessor::importPicture(int fd, Size 
 bool GpuProcessor::draw(const Frame& frame, const Picture& picture, const Settings& settings) {
     const EncodingValues values = valuesOf(settings.encoding);
 
+    if (settings.toneCurve != nullptr) {
+        glActiveTexture(GL_TEXTURE1);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, static_cast<GLsizei>(settings.toneCurve->size()),
+                        1, GL_RGB, GL_FLOAT, settings.toneCurve->data());
+        glActiveTexture(GL_TEXTURE0);
+    }
+    const Programs& programs = settings.toneCurve != nullptr ? mToneCurvePrograms : mPrograms;
+
     glBindTexture(GL_TEXTURE_2D, frame.mTexture);
     for (int plane = 0; plane < 2; plane++) {
-        const Program& program = mPrograms[plane];
+        const Program& program = programs[plane];
         const Size size = {picture.mSize.width >> plane, picture.mSize.height >> plane};
         const float stepX = settings.crop.width / static_cast<float>(size.width);
         const float stepY = settings.crop.height / static_cast<float>(size.height);

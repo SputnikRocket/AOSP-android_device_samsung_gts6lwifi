@@ -1,0 +1,743 @@
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 07:45:01 +0000
+Subject: [PATCH] ipa: softisp: Use the camera module's calibration
+
+Camera modules differ a little in their colour filters and lenses. Their
+makers measure each one, and write the result to an EEPROM in the module, but
+the tuning file is for a reference module.
+
+Read the calibration from the EEPROM, through the kernel's nvmem device that
+the tuning file names, and correct for the difference:
+
+- Awb scales the colour gains by the module's r/g and b/g ratios relative to
+  the reference module's.
+- Lsc does the same with the tables of the levels over the image. The three
+  colours are limited together where the gain exceeds the lookup table's
+  range, which would otherwise tint the corners.
+
+Where the values are depends on the module's maker, so that is in the tuning
+file, with the reference values. Without a calibration, or with an implausible
+one, the tuning applies as it is.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/ipa/libipa/awb.cpp             |  32 +++++++-
+ src/ipa/libipa/awb.h               |  16 +++-
+ src/ipa/libipa/awb_bayes.cpp       |   4 +-
+ src/ipa/libipa/awb_bayes.h         |   3 +-
+ src/ipa/libipa/awb_grey.cpp        |  10 ++-
+ src/ipa/libipa/awb_grey.h          |   3 +-
+ src/ipa/softisp/algorithms/awb.cpp |  45 ++++++++++-
+ src/ipa/softisp/algorithms/awb.h   |   2 +
+ src/ipa/softisp/algorithms/lsc.cpp | 108 +++++++++++++++++++++++++--
+ src/ipa/softisp/algorithms/lsc.h   |  19 +++++
+ src/ipa/softisp/calibration.cpp    | 115 +++++++++++++++++++++++++++++
+ src/ipa/softisp/calibration.h      |  33 +++++++++
+ src/ipa/softisp/ipa_context.h      |   2 +
+ src/ipa/softisp/meson.build        |   1 +
+ src/ipa/softisp/softisp.cpp        |   5 ++
+ 15 files changed, 377 insertions(+), 21 deletions(-)
+ create mode 100644 src/ipa/softisp/calibration.cpp
+ create mode 100644 src/ipa/softisp/calibration.h
+
+diff --git a/src/ipa/libipa/awb.cpp b/src/ipa/libipa/awb.cpp
+index d3cb60f..18adfed 100644
+--- a/src/ipa/libipa/awb.cpp
++++ b/src/ipa/libipa/awb.cpp
+@@ -158,6 +158,8 @@ namespace awb {
+ /**
+  * \fn AwbImplementation::init()
+  * \param[in] tuningData
++ * \param[in] moduleGains The gains of this camera module relative to those of
++ * the one that \a tuningData is for
+  * \brief Initialize the algorithm by parsing \a tuningData
+  */
+ 
+@@ -187,6 +189,29 @@ namespace awb {
+  * \return The colour gains or std::nullopt if the conversion is not possible
+  */
+ 
++/**
++ * \brief Adjust the tuning data's colour gains to this camera module
++ * \param[inout] curve The red and blue gains by colour temperature
++ * \param[in] moduleGains The gains of this camera module relative to those of
++ * the one that the tuning data is for
++ *
++ * The colour filters differ a little from one camera module to the next. The
++ * factory measures the ratios of each one's red and blue to its green, which
++ * give \a moduleGains.
++ */
++void AwbImplementation::scaleGainCurve(Interpolator<Vector<double, 2>> &curve,
++				       const RGB<double> &moduleGains)
++{
++	std::map<unsigned int, Vector<double, 2>> data = curve.data();
++
++	for (auto &[ct, gains] : data) {
++		gains[0] *= moduleGains.r() / moduleGains.g();
++		gains[1] *= moduleGains.b() / moduleGains.g();
++	}
++
++	curve.setData(std::move(data));
++}
++
+ /**
+  * \class AwbAlgorithmBase
+  * \brief Base class for AwbAlgorithm for non-templated functions implementation
+@@ -198,6 +223,8 @@ namespace awb {
+ /**
+  * \brief Initialize the algorithm with the given tuning data
+  * \param[in] tuningData The tuning data to use for the algorithm
++ * \param[in] moduleGains The gains of this camera module relative to those of
++ * the one that \a tuningData is for
+  *
+  * Parse \a tuningData to initialize the AWB algorithm and register controls.
+  * IPA modules are expected to call this function as part of their
+@@ -205,7 +232,8 @@ namespace awb {
+  *
+  * \return 0 on success, a negative error code otherwise
+  */
+-int AwbAlgorithmBase::init(const ValueNode &tuningData)
++int AwbAlgorithmBase::init(const ValueNode &tuningData,
++			   const RGB<double> &moduleGains)
+ {
+ 	bayes_ = false;
+ 
+@@ -225,7 +253,7 @@ int AwbAlgorithmBase::init(const ValueNode &tuningData)
+ 
+ 	LOG(Awb, Debug) << "Using AWB algorithm: " << mode;
+ 
+-	int ret = impl_->init(tuningData);
++	int ret = impl_->init(tuningData, moduleGains);
+ 	if (ret)
+ 		return ret;
+ 
+diff --git a/src/ipa/libipa/awb.h b/src/ipa/libipa/awb.h
+index 9952556..f5d9321 100644
+--- a/src/ipa/libipa/awb.h
++++ b/src/ipa/libipa/awb.h
+@@ -17,6 +17,8 @@
+ #include "libcamera/internal/value_node.h"
+ #include "libcamera/internal/vector.h"
+ 
++#include "interpolator.h"
++
+ namespace libcamera {
+ 
+ namespace ipa {
+@@ -59,17 +61,22 @@ public:
+ 	};
+ 
+ 	virtual ~AwbImplementation() = default;
+-	virtual int init(const ValueNode &tuningData) = 0;
++	virtual int init(const ValueNode &tuningData,
++			 const RGB<double> &moduleGains) = 0;
+ 	virtual Result calculateAwb(const AwbStats &stats, unsigned int lux,
+ 				    std::array<double, 2> range) = 0;
+ 	virtual std::optional<RGB<double>>
+ 	gainsFromColourTemperature(double colourTemperature) = 0;
++
++protected:
++	static void scaleGainCurve(Interpolator<Vector<double, 2>> &curve,
++				   const RGB<double> &moduleGains);
+ };
+ 
+ class AwbAlgorithmBase
+ {
+ public:
+-	int init(const ValueNode &tuningData);
++	int init(const ValueNode &tuningData, const RGB<double> &moduleGains);
+ 
+ 	int configure(awb::ActiveState &state);
+ 
+@@ -113,9 +120,10 @@ template<typename Q>
+ class AwbAlgorithm : public AwbAlgorithmBase
+ {
+ public:
+-	int init(const ValueNode &tuningData, ControlInfoMap::Map &controls)
++	int init(const ValueNode &tuningData, ControlInfoMap::Map &controls,
++		 const RGB<double> &moduleGains = RGB<double>{ { 1.0, 1.0, 1.0 } })
+ 	{
+-		int ret = AwbAlgorithmBase::init(tuningData);
++		int ret = AwbAlgorithmBase::init(tuningData, moduleGains);
+ 		if (ret)
+ 			return ret;
+ 
+diff --git a/src/ipa/libipa/awb_bayes.cpp b/src/ipa/libipa/awb_bayes.cpp
+index 10e0596..b8ffdfb 100644
+--- a/src/ipa/libipa/awb_bayes.cpp
++++ b/src/ipa/libipa/awb_bayes.cpp
+@@ -140,7 +140,7 @@ void Interpolator<Pwl>::interpolate(const Pwl &a, const Pwl &b, Pwl &dest, doubl
+  * \brief How far to wander off CT curve towards "more green"
+  */
+ 
+-int AwbBayes::init(const ValueNode &tuningData)
++int AwbBayes::init(const ValueNode &tuningData, const RGB<double> &moduleGains)
+ {
+ 	int ret = colourGainCurve_.readYaml(tuningData["colourGains"], "ct", "gains");
+ 	if (ret) {
+@@ -150,6 +150,8 @@ int AwbBayes::init(const ValueNode &tuningData)
+ 		return ret;
+ 	}
+ 
++	scaleGainCurve(colourGainCurve_, moduleGains);
++
+ 	ctR_.clear();
+ 	ctB_.clear();
+ 	for (const auto &[ct, g] : colourGainCurve_.data()) {
+diff --git a/src/ipa/libipa/awb_bayes.h b/src/ipa/libipa/awb_bayes.h
+index 04c18f5..f216cd4 100644
+--- a/src/ipa/libipa/awb_bayes.h
++++ b/src/ipa/libipa/awb_bayes.h
+@@ -27,7 +27,8 @@ class AwbBayes : public AwbImplementation
+ public:
+ 	AwbBayes() = default;
+ 
+-	int init(const ValueNode &tuningData) override;
++	int init(const ValueNode &tuningData,
++		 const RGB<double> &moduleGains) override;
+ 	AwbImplementation::Result
+ 	calculateAwb(const AwbStats &stats, unsigned int lux,
+ 		     std::array<double, 2> range) override;
+diff --git a/src/ipa/libipa/awb_grey.cpp b/src/ipa/libipa/awb_grey.cpp
+index 9ca9b5a..5e1df08 100644
+--- a/src/ipa/libipa/awb_grey.cpp
++++ b/src/ipa/libipa/awb_grey.cpp
+@@ -34,6 +34,8 @@ namespace ipa {
+ /**
+  * \brief Initialize the algorithm with the given tuning data
+  * \param[in] tuningData The tuning data for the algorithm
++ * \param[in] moduleGains The gains of this camera module relative to those of
++ * the one that the tuning data is for
+  *
+  * Load the colour temperature curve from the tuning data. If there is no tuning
+  * data available, continue with a warning. Manual colour temperature will not
+@@ -41,17 +43,19 @@ namespace ipa {
+  *
+  * \return 0 on success, a negative error code otherwise
+  */
+-int AwbGrey::init(const ValueNode &tuningData)
++int AwbGrey::init(const ValueNode &tuningData, const RGB<double> &moduleGains)
+ {
+ 	Interpolator<Vector<double, 2>> gains;
+ 	int ret = gains.readYaml(tuningData["colourGains"], "ct", "gains");
+-	if (ret < 0)
++	if (ret < 0) {
+ 		LOG(Awb, Warning)
+ 			<< "Failed to parse 'colourGains' "
+ 			<< "parameter from tuning file; "
+ 			<< "manual colour temperature will not work properly";
+-	else
++	} else {
++		scaleGainCurve(gains, moduleGains);
+ 		colourGainCurve_ = gains;
++	}
+ 
+ 	return 0;
+ }
+diff --git a/src/ipa/libipa/awb_grey.h b/src/ipa/libipa/awb_grey.h
+index d1b0088..72f48c1 100644
+--- a/src/ipa/libipa/awb_grey.h
++++ b/src/ipa/libipa/awb_grey.h
+@@ -23,7 +23,8 @@ class AwbGrey : public AwbImplementation
+ public:
+ 	AwbGrey() = default;
+ 
+-	int init(const ValueNode &tuningData) override;
++	int init(const ValueNode &tuningData,
++		 const RGB<double> &moduleGains) override;
+ 	AwbImplementation::Result
+ 	calculateAwb(const AwbStats &stats, unsigned int lux,
+ 		     std::array<double, 2> range) override;
+diff --git a/src/ipa/softisp/algorithms/awb.cpp b/src/ipa/softisp/algorithms/awb.cpp
+index fb9bcb0..2d516fe 100644
+--- a/src/ipa/softisp/algorithms/awb.cpp
++++ b/src/ipa/softisp/algorithms/awb.cpp
+@@ -7,7 +7,9 @@
+ 
+ #include "awb.h"
+ 
++#include <algorithm>
+ #include <stdint.h>
++#include <vector>
+ 
+ #include <libcamera/base/log.h>
+ 
+@@ -75,7 +77,48 @@ private:
+  */
+ int Awb::init(IPAContext &context, const ValueNode &tuningData)
+ {
+-	return awbAlgo_.init(tuningData, context.ctrlMap);
++	return awbAlgo_.init(tuningData, context.ctrlMap,
++			     moduleGains(context.calibration,
++					 tuningData["calibration"]));
++}
++
++/*
++ * The gains of this camera module relative to those of the reference module,
++ * which the tuning data is for. The factory measured the module's levels of R,
++ * Gr, Gb and B under the light that the reference module's r/g and b/g ratios
++ * in the tuning data are for.
++ */
++RGB<double> Awb::moduleGains(const Calibration &calibration,
++			     const ValueNode &tuningData)
++{
++	/* Modules of a kind differ by less than this. */
++	static constexpr double kMaxRatio = 1.3;
++	static constexpr RGB<double> kNone{ { 1.0, 1.0, 1.0 } };
++
++	const auto offset = tuningData["offset"].get<uint32_t>();
++	const auto reference = tuningData["reference"].get<std::vector<double>>();
++	if (!offset || !reference || reference->size() != 2)
++		return kNone;
++
++	const auto levels = calibration.read(*offset, 4);
++	if (!levels)
++		return kNone;
++
++	const double green = ((*levels)[1] + (*levels)[2]) / 2.0;
++	const RGB<double> gains{ { (*reference)[0] * green / (*levels)[0],
++				   1.0,
++				   (*reference)[1] * green / (*levels)[3] } };
++
++	const auto [min, max] = std::minmax(gains.r(), gains.b());
++	if (max > kMaxRatio || min < 1.0 / kMaxRatio) {
++		LOG(IPASoftIspAwb, Warning)
++			<< "Implausible white balance calibration " << gains;
++		return kNone;
++	}
++
++	LOG(IPASoftIspAwb, Debug) << "White balance calibration " << gains;
++
++	return gains;
+ }
+ 
+ /**
+diff --git a/src/ipa/softisp/algorithms/awb.h b/src/ipa/softisp/algorithms/awb.h
+index c92bdbf..68254cd 100644
+--- a/src/ipa/softisp/algorithms/awb.h
++++ b/src/ipa/softisp/algorithms/awb.h
+@@ -48,6 +48,8 @@ public:
+ 		     ControlList &metadata) override;
+ 
+ private:
++	static RGB<double> moduleGains(const Calibration &calibration,
++				       const ValueNode &tuningData);
+ 	SoftIspAwbStats calculateRgbMeans(IPAContext &context,
+ 					  const SwIspStats *stats) const;
+ 
+diff --git a/src/ipa/softisp/algorithms/lsc.cpp b/src/ipa/softisp/algorithms/lsc.cpp
+index 89cd37d..0798e44 100644
+--- a/src/ipa/softisp/algorithms/lsc.cpp
++++ b/src/ipa/softisp/algorithms/lsc.cpp
+@@ -5,8 +5,17 @@
+ 
+ #include "lsc.h"
+ 
++#include <algorithm>
++#include <array>
++#include <cmath>
++#include <vector>
++
+ #include <libcamera/base/log.h>
+ 
++#include "libcamera/internal/vector.h"
++
++#include "libipa/lsc_table.h"
++
+ namespace libcamera {
+ 
+ namespace ipa::softisp::algorithms {
+@@ -29,6 +38,9 @@ int Lsc::init(IPAContext &context, const ValueNode &tuningData)
+ 	if (ret)
+ 		return ret;
+ 
++	moduleGains_ = loadModuleGains(context.calibration,
++				       tuningData["calibration"]);
++
+ 	context.lscEnabled = true;
+ 
+ 	return 0;
+@@ -37,9 +49,77 @@ int Lsc::init(IPAContext &context, const ValueNode &tuningData)
+ int Lsc::configure(IPAContext &context,
+ 		   [[maybe_unused]] const IPAConfigInfo &configInfo)
+ {
+-	return lscAlgo_.configure(context.activeState.lsc,
+-				  context.sensorInfo.analogCrop,
+-				  gridPos_, gridPos_);
++	const Rectangle &crop = context.sensorInfo.analogCrop;
++
++	for (unsigned int i = 0; i < moduleGains_.size(); i++)
++		sampledModuleGains_[i] =
++			LscTable::sampleTable(moduleGains_[i], kModuleGridSize,
++					      context.sensorInfo.activeArea.size(),
++					      crop, gridPos_, gridPos_);
++
++	/* The gains depend on the crop: prepare() has to update them. */
++	configured_ = true;
++
++	return lscAlgo_.configure(context.activeState.lsc, crop, gridPos_, gridPos_);
++}
++
++/*
++ * The shading of this camera module relative to that of the reference module,
++ * which the tuning data is for. The factory measured the module's levels over
++ * the image, in a table each for R, Gr, Gb and B, and the tuning data has the
++ * reference module's.
++ */
++Lsc::ModuleGains Lsc::loadModuleGains(const Calibration &calibration,
++				      const ValueNode &tuningData)
++{
++	static constexpr unsigned int kSamples = kModuleGridSize.width *
++						 kModuleGridSize.height;
++	/* The shading differs by less than this, at the corners. */
++	static constexpr float kMaxRatio = 2.5;
++
++	ModuleGains gains;
++	gains.fill(std::vector<float>(kSamples, 1.0));
++
++	const auto offset = tuningData["offset"].get<uint32_t>();
++	if (!offset)
++		return gains;
++
++	const auto levels = calibration.read(*offset, 4 * kSamples);
++	if (!levels)
++		return gains;
++
++	/* The green level is the mean of Gr's and Gb's. */
++	static constexpr std::array<const char *, 3> kKeys{ "r", "g", "b" };
++	static constexpr std::array<std::array<unsigned int, 2>, 3> kTables{ {
++		{ 0, 0 }, { 1, 2 }, { 3, 3 },
++	} };
++
++	ModuleGains moduleGains;
++	for (unsigned int i = 0; i < kKeys.size(); i++) {
++		const auto reference =
++			tuningData[kKeys[i]].get<std::vector<float>>();
++		if (!reference || reference->size() != kSamples) {
++			LOG(IPASoftIspLsc, Error)
++				<< "Invalid reference table '" << kKeys[i] << "'";
++			return gains;
++		}
++
++		for (unsigned int j = 0; j < kSamples; j++) {
++			const float level = ((*levels)[kTables[i][0] * kSamples + j] +
++					     (*levels)[kTables[i][1] * kSamples + j]) /
++					    2.0f;
++			const float gain = (*reference)[j] / level;
++			if (gain > kMaxRatio || gain < 1.0f / kMaxRatio) {
++				LOG(IPASoftIspLsc, Warning)
++					<< "Implausible lens shading calibration";
++				return gains;
++			}
++
++			moduleGains[i].push_back(gain);
++		}
++	}
++
++	return moduleGains;
+ }
+ 
+ void Lsc::prepare([[maybe_unused]] IPAContext &context,
+@@ -51,10 +131,11 @@ void Lsc::prepare([[maybe_unused]] IPAContext &context,
+ 	constexpr unsigned int minTemperatureChange = 100;
+ 
+ 	if (!frameContext.lsc.enabled) {
+-		if (lastAppliedCt_ != 0) {
++		if (lastAppliedCt_ != 0 || configured_) {
+ 			params->lscLut = DebayerParams::identityLscLut;
+ 			params->lscLutVersion++;
+ 			lastAppliedCt_ = 0;
++			configured_ = false;
+ 
+ 			LOG(IPASoftIspLsc, Debug)
+ 				<< "LSC disabled (version " << params->lscLutVersion << ")";
+@@ -62,7 +143,8 @@ void Lsc::prepare([[maybe_unused]] IPAContext &context,
+ 		return;
+ 	}
+ 
+-	if (utils::abs_diff(ct, lastAppliedCt_) < minTemperatureChange)
++	if (!configured_ &&
++	    utils::abs_diff(ct, lastAppliedCt_) < minTemperatureChange)
+ 		return;
+ 
+ 	const auto &set = lscAlgo_.interpolateComponents(ct);
+@@ -74,9 +156,18 @@ void Lsc::prepare([[maybe_unused]] IPAContext &context,
+ 	DebayerParams::LscLookupTable &lut = params->lscLut;
+ 	constexpr unsigned int gridSize = DebayerParams::kLscGridSize;
+ 	for (unsigned int i = 0, j = 0; i < gridSize * gridSize; i++) {
+-		lut[j++] = red[i];
+-		lut[j++] = green[i];
+-		lut[j++] = blue[i];
++		RGB<float> gains{ { red[i] * sampledModuleGains_[0][i],
++				    green[i] * sampledModuleGains_[1][i],
++				    blue[i] * sampledModuleGains_[2][i] } };
++
++		/* Limit the three together, for them not to tint the image. */
++		const float max = std::max({ gains.r(), gains.g(), gains.b() });
++		if (max > 255.0f)
++			gains *= 255.0f / max;
++
++		lut[j++] = std::lround(gains.r());
++		lut[j++] = std::lround(gains.g());
++		lut[j++] = std::lround(gains.b());
+ 		lut[j++] = 0; /* padding */
+ 	}
+ 	params->lscLutVersion++;
+@@ -86,6 +177,7 @@ void Lsc::prepare([[maybe_unused]] IPAContext &context,
+ 		<< " and temperature " << ct << " (was " << lastAppliedCt_ << ")";
+ 
+ 	lastAppliedCt_ = ct;
++	configured_ = false;
+ }
+ 
+ void Lsc::queueRequest(IPAContext &context, [[maybe_unused]] const uint32_t frame,
+diff --git a/src/ipa/softisp/algorithms/lsc.h b/src/ipa/softisp/algorithms/lsc.h
+index 83ec5ae..c6e6cd3 100644
+--- a/src/ipa/softisp/algorithms/lsc.h
++++ b/src/ipa/softisp/algorithms/lsc.h
+@@ -5,6 +5,11 @@
+ 
+ #pragma once
+ 
++#include <array>
++#include <vector>
++
++#include <libcamera/geometry.h>
++
+ #include <libipa/interpolator.h>
+ 
+ #include "libipa/fixedpoint.h"
+@@ -39,11 +44,25 @@ public:
+ 		     ControlList &metadata) override;
+ 
+ private:
++	/* The size of the reference and module tables */
++	static constexpr Size kModuleGridSize{ 17, 13 };
++
++	/* A table each for red, green and blue */
++	using ModuleGains = std::array<std::vector<float>, 3>;
++
++	static ModuleGains loadModuleGains(const Calibration &calibration,
++					   const ValueNode &tuningData);
++
+ 	LscAlgorithm<UQ<2, 6>> lscAlgo_;
+ 
++	/* This module's gains, relative to the tuning data's */
++	ModuleGains moduleGains_;
++	ModuleGains sampledModuleGains_;
++
+ 	std::vector<double> gridPos_;
+ 
+ 	unsigned int lastAppliedCt_ = 0;
++	bool configured_ = false;
+ };
+ 
+ } /* namespace ipa::softisp::algorithms */
+diff --git a/src/ipa/softisp/calibration.cpp b/src/ipa/softisp/calibration.cpp
+new file mode 100644
+index 0000000..9d2d0b5
+--- /dev/null
++++ b/src/ipa/softisp/calibration.cpp
+@@ -0,0 +1,115 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++/*
++ * Factory calibration of a camera module
++ */
++
++#include "calibration.h"
++
++#include <algorithm>
++#include <ctype.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <filesystem>
++#include <system_error>
++#include <unistd.h>
++
++#include <libcamera/base/log.h>
++
++namespace libcamera {
++
++LOG_DEFINE_CATEGORY(IPASoftIspCalibration)
++
++namespace ipa::softisp {
++
++namespace {
++
++constexpr const char *kNvmemDevices = "/sys/bus/nvmem/devices";
++
++} /* namespace */
++
++/**
++ * \class Calibration
++ * \brief The calibration data in a camera module's EEPROM
++ *
++ * Modules can have what was measured of them in the factory in an EEPROM. The
++ * kernel provides its contents as an nvmem device. Where the values are and
++ * what they mean depends on the module's manufacturer: the tuning file has
++ * that, for each algorithm that uses them.
++ */
++
++/**
++ * \brief Open the EEPROM
++ * \param[in] name The nvmem device's name, without the number that the kernel
++ * may append to it
++ * \return 0 on success, or a negative error code
++ */
++int Calibration::open(const std::string &name)
++{
++	std::error_code error;
++	std::filesystem::path path;
++
++	for (const auto &entry : std::filesystem::directory_iterator(kNvmemDevices, error)) {
++		const std::string device = entry.path().filename();
++		if (device.compare(0, name.size(), name) == 0 &&
++		    std::all_of(device.begin() + name.size(), device.end(),
++				[](unsigned char c) { return isdigit(c); })) {
++			path = entry.path() / "nvmem";
++			break;
++		}
++	}
++
++	if (path.empty()) {
++		LOG(IPASoftIspCalibration, Warning) << "No nvmem device " << name;
++		return -ENOENT;
++	}
++
++	fd_ = UniqueFD(::open(path.c_str(), O_RDONLY | O_CLOEXEC));
++	if (!fd_.isValid()) {
++		int ret = -errno;
++		LOG(IPASoftIspCalibration, Warning)
++			<< "Failed to open " << path << ": " << strerror(-ret);
++		return ret;
++	}
++
++	return 0;
++}
++
++/**
++ * \brief Read little-endian 16-bit values
++ * \param[in] offset The offset of the first value, in bytes
++ * \param[in] count The number of values
++ *
++ * No calibration value is 0 or 0xffff, which is what is in unused memory.
++ *
++ * \return The values, or std::nullopt if any of them isn't there
++ */
++std::optional<std::vector<uint16_t>> Calibration::read(unsigned int offset,
++						       unsigned int count) const
++{
++	if (!fd_.isValid())
++		return std::nullopt;
++
++	std::vector<uint8_t> bytes(count * 2);
++	const ssize_t size = pread(fd_.get(), bytes.data(), bytes.size(), offset);
++	if (size != static_cast<ssize_t>(bytes.size())) {
++		LOG(IPASoftIspCalibration, Warning)
++			<< "Failed to read " << bytes.size() << " bytes at " << offset;
++		return std::nullopt;
++	}
++
++	std::vector<uint16_t> values(count);
++	for (unsigned int i = 0; i < count; i++) {
++		values[i] = bytes[2 * i] | bytes[2 * i + 1] << 8;
++		if (values[i] == 0 || values[i] == 0xffff) {
++			LOG(IPASoftIspCalibration, Warning)
++				<< "No calibration data at " << offset + 2 * i;
++			return std::nullopt;
++		}
++	}
++
++	return values;
++}
++
++} /* namespace ipa::softisp */
++
++} /* namespace libcamera */
+diff --git a/src/ipa/softisp/calibration.h b/src/ipa/softisp/calibration.h
+new file mode 100644
+index 0000000..de05932
+--- /dev/null
++++ b/src/ipa/softisp/calibration.h
+@@ -0,0 +1,33 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++/*
++ * Factory calibration of a camera module
++ */
++
++#pragma once
++
++#include <optional>
++#include <stdint.h>
++#include <string>
++#include <vector>
++
++#include <libcamera/base/unique_fd.h>
++
++namespace libcamera {
++
++namespace ipa::softisp {
++
++class Calibration
++{
++public:
++	int open(const std::string &name);
++
++	std::optional<std::vector<uint16_t>> read(unsigned int offset,
++						  unsigned int count) const;
++
++private:
++	UniqueFD fd_;
++};
++
++} /* namespace ipa::softisp */
++
++} /* namespace libcamera */
+diff --git a/src/ipa/softisp/ipa_context.h b/src/ipa/softisp/ipa_context.h
+index 05e2cd2..d63028a 100644
+--- a/src/ipa/softisp/ipa_context.h
++++ b/src/ipa/softisp/ipa_context.h
+@@ -25,6 +25,7 @@
+ #include <libipa/fc_queue.h>
+ #include "libipa/lsc.h"
+ 
++#include "calibration.h"
+ #include "core_ipa_interface.h"
+ 
+ namespace libcamera {
+@@ -93,6 +94,7 @@ struct IPAContext {
+ 	ControlInfoMap sensorControls;
+ 	ControlInfoMap lensControls;
+ 	std::unique_ptr<CameraSensorHelper> camHelper;
++	Calibration calibration;
+ 	IPASessionConfiguration configuration;
+ 	IPAActiveState activeState;
+ 	FCQueue<IPAFrameContext> frameContexts;
+diff --git a/src/ipa/softisp/meson.build b/src/ipa/softisp/meson.build
+index ee3ec79..96fe2df 100644
+--- a/src/ipa/softisp/meson.build
++++ b/src/ipa/softisp/meson.build
+@@ -6,6 +6,7 @@ subdir('data')
+ ipa_name = 'ipa_softisp'
+ 
+ softisp_sources = files([
++    'calibration.cpp',
+     'ipa_context.cpp',
+     'softisp.cpp',
+     'zones.cpp',
+diff --git a/src/ipa/softisp/softisp.cpp b/src/ipa/softisp/softisp.cpp
+index ac095e2..0e081e6 100644
+--- a/src/ipa/softisp/softisp.cpp
++++ b/src/ipa/softisp/softisp.cpp
+@@ -142,6 +142,11 @@ int IPASoftIsp::init(const IPASettings &settings,
+ 		return -EINVAL;
+ 	}
+ 
++	/* The cameras work without their calibration, only not as well. */
++	const auto nvmem = (*data)["calibration"]["nvmem"].get<std::string>();
++	if (nvmem)
++		context_.calibration.open(*nvmem);
++
+ 	int ret = createAlgorithms(context_, (*data)["algorithms"]);
+ 	if (ret)
+ 		return ret;
