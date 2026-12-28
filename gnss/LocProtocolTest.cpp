@@ -521,6 +521,7 @@ TEST(LocProtocolTest, EncodesDeletions) {
     EXPECT_EQ(system, 1u);
     EXPECT_EQ(orbits, 1);
     EXPECT_EQ(QmiFields(ephemeris).Find(0x14)->RemainingText().size(), 1u + 37 * 3);
+    EXPECT_EQ(QmiFields(ephemeris).Find(0x15)->RemainingText().size(), 1u + 36 * 3);
     EXPECT_FALSE(QmiFields(ephemeris).Find(0x11));
 }
 

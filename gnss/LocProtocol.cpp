@@ -848,7 +848,7 @@ std::vector<uint8_t> EncodeDeleteAllAssistance() {
 }
 
 std::vector<uint8_t> EncodeDeleteAssistance(uint32_t data) {
-    // The bits for GPS, GLONASS, SBAS and BeiDou, where there's one for each
+    // The bits for GPS, GLONASS, SBAS, BeiDou and Galileo, where there's one for each
     static constexpr struct {
         AssistanceData data;
         uint64_t bits;
@@ -858,8 +858,8 @@ std::vector<uint8_t> EncodeDeleteAssistance(uint32_t data) {
             {kAssistIonosphere, 0x1000},
             {kAssistUtc, 0x2000},
             {kAssistHealth, 0x4000},
-            {kAssistSatelliteDirections, 0x1 | 0x10 | 0x100 | 0x80000},
-            {kAssistSatelliteSteering, 0x2 | 0x20 | 0x200 | 0x100000},
+            {kAssistSatelliteDirections, 0x1 | 0x10 | 0x100 | 0x80000 | 0x8000000},
+            {kAssistSatelliteSteering, 0x2 | 0x20 | 0x200 | 0x100000 | 0x10000000},
             {kAssistSensitivity, 0x8000},
             {kAssistIntegrity, 0x10000},
     };
@@ -888,10 +888,13 @@ std::vector<uint8_t> EncodeDeleteAssistance(uint32_t data) {
     if (data & kAssistCells) fields.Put(0x12, kAllCellData);
 
     if (orbits) {
-        QmiWriter list;
-        list.Write(uint8_t{37});
-        for (uint16_t id = 201; id <= 237; id++) list.Write(id, orbits);
-        fields.Put(0x14, list);
+        QmiWriter beidou;
+        beidou.Write(uint8_t{37});
+        for (uint16_t id = 201; id <= 237; id++) beidou.Write(id, orbits);
+        QmiWriter galileo;
+        galileo.Write(uint8_t{36});
+        for (uint16_t id = 301; id <= 336; id++) galileo.Write(id, orbits);
+        fields.Put(0x14, beidou).Put(0x15, galileo);
     }
     return fields.data();
 }
