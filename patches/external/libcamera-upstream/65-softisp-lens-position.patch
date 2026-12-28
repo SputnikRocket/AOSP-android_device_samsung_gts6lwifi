@@ -1,0 +1,313 @@
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 07:45:16 +0000
+Subject: [PATCH] ipa: softisp: Support LensPosition with a calibrated lens
+
+The calibration in a camera module's EEPROM can have the lens positions that
+focus on a far and on a near target. With the distances of the two in the
+tuning file, they give the lens position for any distance.
+
+Implement the LensPosition control, in dioptres, for manual focus, and report
+the distance that the lens is focused at in all modes. The scan for the best
+focus keeps to the calibrated range, with a margin, and is faster for it.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/ipa/libipa/af_contrast.cpp    |  20 +++++-
+ src/ipa/libipa/af_contrast.h      |   5 +-
+ src/ipa/softisp/algorithms/af.cpp | 105 +++++++++++++++++++++++++++---
+ src/ipa/softisp/algorithms/af.h   |  21 ++++++
+ test/ipa/libipa/af_contrast.cpp   |  13 ++++
+ 5 files changed, 152 insertions(+), 12 deletions(-)
+
+diff --git a/src/ipa/libipa/af_contrast.cpp b/src/ipa/libipa/af_contrast.cpp
+index 28d8fc4..d10df5f 100644
+--- a/src/ipa/libipa/af_contrast.cpp
++++ b/src/ipa/libipa/af_contrast.cpp
+@@ -59,6 +59,8 @@ constexpr double kStableRatio = 0.1;
+  * \param[in] tuningData The tuning data
+  * \param[in] minPosition The lens' lowest position
+  * \param[in] maxPosition The lens' highest position
++ * \param[in] defaultPosition The lens' default position, if it is known better
++ * than from the tuning data
+  *
+  * All the tuning data is optional. \a minPosition, \a maxPosition and
+  * \a defaultPosition limit the range that is scanned and set the lens' position
+@@ -71,7 +73,8 @@ constexpr double kStableRatio = 0.1;
+  * \return 0 on success, or a negative error code
+  */
+ int AfContrast::init(const ValueNode &tuningData, int32_t minPosition,
+-		     int32_t maxPosition)
++		     int32_t maxPosition,
++		     std::optional<int32_t> defaultPosition)
+ {
+ 	minPosition_ = std::max(tuningData["minPosition"].get<int32_t>(minPosition),
+ 				minPosition);
+@@ -86,8 +89,9 @@ int AfContrast::init(const ValueNode &tuningData, int32_t minPosition,
+ 
+ 	const int32_t range = maxPosition_ - minPosition_;
+ 
+-	defaultPosition_ = std::clamp(tuningData["defaultPosition"].get<int32_t>(minPosition_),
+-				      minPosition_, maxPosition_);
++	if (!defaultPosition)
++		defaultPosition = tuningData["defaultPosition"].get<int32_t>(minPosition_);
++	defaultPosition_ = std::clamp(*defaultPosition, minPosition_, maxPosition_);
+ 	coarseStep_ = tuningData["coarseStep"].get<int32_t>(std::max(range / 16, 1));
+ 	fineStep_ = tuningData["fineStep"].get<int32_t>(std::max(coarseStep_ / 4, 1));
+ 	minPeakRatio_ = tuningData["minPeakRatio"].get<double>(1.2);
+@@ -136,6 +140,16 @@ void AfContrast::setMode(Mode mode)
+ 		startScan();
+ }
+ 
++/**
++ * \brief Set the lens' position, in manual mode
++ * \param[in] position The position, which the tuning data's range limits
++ */
++void AfContrast::setPosition(int32_t position)
++{
++	if (mode_ == Mode::Manual)
++		position_ = std::clamp(position, minPosition_, maxPosition_);
++}
++
+ /**
+  * \brief Start a scan, in auto mode, unless there is one in progress
+  */
+diff --git a/src/ipa/libipa/af_contrast.h b/src/ipa/libipa/af_contrast.h
+index 250b374..3dccd6c 100644
+--- a/src/ipa/libipa/af_contrast.h
++++ b/src/ipa/libipa/af_contrast.h
+@@ -5,6 +5,7 @@
+ 
+ #pragma once
+ 
++#include <optional>
+ #include <stdint.h>
+ 
+ namespace libcamera {
+@@ -42,10 +43,12 @@ public:
+ 	};
+ 
+ 	int init(const ValueNode &tuningData, int32_t minPosition,
+-		 int32_t maxPosition);
++		 int32_t maxPosition,
++		 std::optional<int32_t> defaultPosition = std::nullopt);
+ 	void reset();
+ 
+ 	void setMode(Mode mode);
++	void setPosition(int32_t position);
+ 	void trigger();
+ 	void cancel();
+ 	void pause(Pause pause);
+diff --git a/src/ipa/softisp/algorithms/af.cpp b/src/ipa/softisp/algorithms/af.cpp
+index a9d3144..68d2031 100644
+--- a/src/ipa/softisp/algorithms/af.cpp
++++ b/src/ipa/softisp/algorithms/af.cpp
+@@ -29,6 +29,13 @@ namespace {
+ constexpr double kStableExposureRatio = 0.1;
+ constexpr unsigned int kMaxUnstable = 8;
+ 
++/*
++ * How far to search for focus past the lens' calibrated positions, relative to
++ * the distance between them: gravity and temperature move the lens a bit.
++ */
++constexpr double kFarMargin = 0.3;
++constexpr double kNearMargin = 0.5;
++
+ /*
+  * The contrast in the focus windows: the mean square of the differences between
+  * neighbouring samples, relative to the square of the mean level, so that it
+@@ -71,17 +78,32 @@ int Af::init(IPAContext &context, const ValueNode &tuningData)
+ 		return 0;
+ 	}
+ 
+-	const ControlInfo &info = it->second;
+-	int ret = af_.init(tuningData, info.min().get<int32_t>(),
+-			   info.max().get<int32_t>());
++	int32_t minPosition = it->second.min().get<int32_t>();
++	int32_t maxPosition = it->second.max().get<int32_t>();
++	std::optional<int32_t> defaultPosition;
++
++	calibration_ = loadCalibration(context.calibration,
++				       tuningData["calibration"]);
++	if (calibration_) {
++		const double far = calibration_->far.position;
++		const double near = calibration_->near.position;
++
++		/* No need to search far from where this lens focuses. */
++		minPosition = std::max<int32_t>(minPosition, far - (near - far) * kFarMargin);
++		maxPosition = std::min<int32_t>(maxPosition, near + (near - far) * kNearMargin);
++		defaultPosition = std::lround(far);
++	}
++
++	int ret = af_.init(tuningData, minPosition, maxPosition, defaultPosition);
+ 	if (ret)
+ 		return ret;
+ 
+-	/*
+-	 * LensPosition is in dioptres, which needs a calibrated lens.
+-	 *
+-	 * \todo Support it with a map from dioptres in the tuning data.
+-	 */
++	/* LensPosition is in dioptres, which needs a calibrated lens. */
++	if (calibration_)
++		context.ctrlMap[&controls::LensPosition] =
++			ControlInfo(0.0f, static_cast<float>(calibration_->near.dioptres),
++				    static_cast<float>(calibration_->far.dioptres));
++
+ 	context.ctrlMap[&controls::AfMode] =
+ 		ControlInfo(controls::AfModeValues, controls::AfModeManual);
+ 	context.ctrlMap[&controls::AfTrigger] =
+@@ -149,6 +171,13 @@ void Af::queueRequest(IPAContext &context, [[maybe_unused]] const uint32_t frame
+ 		}
+ 	}
+ 
++	const auto &position = controls.get(controls::LensPosition);
++	if (position && calibration_) {
++		const double dioptres =
++			std::clamp<double>(*position, 0.0, calibration_->near.dioptres);
++		af_.setPosition(std::lround(calibration_->position(dioptres)));
++	}
++
+ 	const auto &trigger = controls.get(controls::AfTrigger);
+ 	if (trigger) {
+ 		if (*trigger == controls::AfTriggerStart)
+@@ -182,6 +211,11 @@ void Af::process(IPAContext &context, [[maybe_unused]] const uint32_t frame,
+ 	if (context.lensControls.empty())
+ 		return;
+ 
++	/* Where the lens was for this frame */
++	if (calibration_)
++		metadata.set(controls::LensPosition,
++			     static_cast<float>(calibration_->dioptres(af_.position())));
++
+ 	if (stats->valid && exposureStable(frameContext)) {
+ 		af_.process(contrast(*stats, weights_, context.activeState.blc.level));
+ 		context.activeState.lensPosition = af_.position();
+@@ -231,6 +265,61 @@ void Af::process(IPAContext &context, [[maybe_unused]] const uint32_t frame,
+ 	}
+ }
+ 
++double Af::LensCalibration::position(double dioptres) const
++{
++	return std::lerp(far.position, near.position,
++			 (dioptres - far.dioptres) / (near.dioptres - far.dioptres));
++}
++
++double Af::LensCalibration::dioptres(double position) const
++{
++	return std::max(std::lerp(far.dioptres, near.dioptres,
++				  (position - far.position) / (near.position - far.position)),
++			0.0);
++}
++
++/*
++ * The factory found the lens positions that focus on a far and on a near
++ * target. The tuning data has the distances of both, in dioptres. The lens
++ * moves by as much for each dioptre.
++ */
++std::optional<Af::LensCalibration>
++Af::loadCalibration(const Calibration &calibration, const ValueNode &tuningData)
++{
++	const auto loadPoint = [&](const char *name) -> std::optional<LensCalibration::Point> {
++		const ValueNode &data = tuningData[name];
++		const auto offset = data["offset"].get<uint32_t>();
++		const auto dioptres = data["dioptres"].get<double>();
++		if (!offset || !dioptres)
++			return std::nullopt;
++
++		const auto position = calibration.read(*offset, 1);
++		if (!position)
++			return std::nullopt;
++
++		return LensCalibration::Point{ *dioptres,
++					       static_cast<double>((*position)[0]) };
++	};
++
++	const auto far = loadPoint("far");
++	const auto near = loadPoint("near");
++	if (!far || !near)
++		return std::nullopt;
++
++	if (far->position >= near->position || far->dioptres >= near->dioptres) {
++		LOG(IPASoftIspAf, Warning)
++			<< "Implausible lens calibration: far " << far->position
++			<< ", near " << near->position;
++		return std::nullopt;
++	}
++
++	LOG(IPASoftIspAf, Debug)
++		<< "Lens calibration: far " << far->position
++		<< ", near " << near->position;
++
++	return LensCalibration{ *far, *near };
++}
++
+ void Af::updateWeights(const IPAContext &context)
+ {
+ 	const Rectangle &image = context.configuration.imageArea;
+diff --git a/src/ipa/softisp/algorithms/af.h b/src/ipa/softisp/algorithms/af.h
+index fbda002..2e6df01 100644
+--- a/src/ipa/softisp/algorithms/af.h
++++ b/src/ipa/softisp/algorithms/af.h
+@@ -5,6 +5,7 @@
+ 
+ #pragma once
+ 
++#include <optional>
+ #include <vector>
+ 
+ #include <libcamera/control_ids.h>
+@@ -35,10 +36,30 @@ public:
+ 		     ControlList &metadata) override;
+ 
+ private:
++	/*
++	 * The lens positions that the factory calibrated, with the distances
++	 * in dioptres that they are the focus for
++	 */
++	struct LensCalibration {
++		struct Point {
++			double dioptres;
++			double position;
++		};
++
++		Point far;
++		Point near;
++
++		double position(double dioptres) const;
++		double dioptres(double position) const;
++	};
++
++	static std::optional<LensCalibration>
++	loadCalibration(const Calibration &calibration, const ValueNode &tuningData);
+ 	void updateWeights(const IPAContext &context);
+ 	bool exposureStable(const IPAFrameContext &frameContext);
+ 
+ 	AfContrast af_;
++	std::optional<LensCalibration> calibration_;
+ 
+ 	controls::AfMeteringEnum metering_ = controls::AfMeteringAuto;
+ 	std::vector<Rectangle> windows_;
+diff --git a/test/ipa/libipa/af_contrast.cpp b/test/ipa/libipa/af_contrast.cpp
+index f52c0b0..30b0133 100644
+--- a/test/ipa/libipa/af_contrast.cpp
++++ b/test/ipa/libipa/af_contrast.cpp
+@@ -167,6 +167,19 @@ protected:
+ 		ASSERT_EQ(run(ranged, Scene(500, 9.0)) > 0, true);
+ 		ASSERT_EQ(ranged.position(), 399);
+ 
++		/* The lens can be moved in manual mode only, and in that range */
++		ranged.setPosition(100);
++		ASSERT_EQ(ranged.position(), 399);
++		ranged.setMode(AfContrast::Mode::Manual);
++		ranged.setPosition(100);
++		ASSERT_EQ(ranged.position(), 100);
++		ranged.setPosition(1000);
++		ASSERT_EQ(ranged.position(), 399);
++
++		/* The caller's default position goes before the tuning's */
++		ASSERT_EQ(ranged.init(limited, 0, 1023, 171), 0);
++		ASSERT_EQ(ranged.position(), 171);
++
+ 		/* Invalid tuning data */
+ 		ValueNode invalid;
+ 		invalid.add("coarseStep", std::make_unique<ValueNode>(16));

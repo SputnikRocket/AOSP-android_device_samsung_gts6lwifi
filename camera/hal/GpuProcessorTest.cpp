@@ -138,6 +138,27 @@ TEST_F(GpuProcessorTest, ScalesAndConverts) {
     EXPECT_LE(worst, 2.0f);
 }
 
+TEST_F(GpuProcessorTest, AppliesTheToneCurve) {
+    // Turns the brightness around, and gives the channels different ranges
+    ToneCurve curve;
+    for (size_t i = 0; i < curve.size(); i++) {
+        const float value = static_cast<float>(i) / static_cast<float>(curve.size() - 1);
+        curve[i] = {1 - value, 0.5f * value, 0.25f};
+    }
+    GpuProcessor::Settings settings;
+    settings.crop = cropToAspect({0, 0, kFrame.width, kFrame.height}, kPicture);
+    settings.toneCurve = &curve;
+    ASSERT_TRUE(mProcessor->draw(*mFrame, *mPicture, settings));
+    ASSERT_TRUE(mProcessor->finish());
+
+    ASSERT_TRUE(mPictureBuffer->readNv12(kPicture, [&](const Nv12View& view) {
+        // In the middle, where red and green are 0.5
+        const uint8_t luma =
+                view.luma[kPicture.height / 2 * view.lumaStride + kPicture.width / 2];
+        EXPECT_NEAR(luma, 255 * (0.299f * 0.5f + 0.587f * 0.25f + 0.114f * 0.25f), 2);
+    }));
+}
+
 TEST_F(GpuProcessorTest, TimePerPicture) {
     GpuProcessor::Settings settings;
     settings.crop = cropToAspect({0, 0, kFrame.width, kFrame.height}, kPicture);
