@@ -20,10 +20,31 @@
 #
 #   device/samsung/gts6lwifi/patches/apply.sh
 #
-# Patches that are there already are left alone, so it can run again.
+# Patches that are there already are left alone, so it can run again. They
+# apply in the order of their names. One may change lines next to those of an
+# earlier one, which then can't be found by itself, but is there if the later
+# one is.
 # libcamera's (external/libcamera-upstream) are camera/libcamera/setup.sh's.
 
 set -e
+
+# Whether the patch $2 is in the project $1
+is_applied() {
+	git -C "$1" apply --reverse --check "$2" 2>/dev/null
+}
+
+# Whether a patch that comes after $2 is in the project $1
+is_later_applied() {
+	later=false
+	for other in "$(dirname "$2")"/*.patch; do
+		if [ "$other" = "$2" ]; then
+			later=true
+		elif $later && is_applied "$1" "$other"; then
+			return 0
+		fi
+	done
+	return 1
+}
 
 patches=$(dirname "$(readlink -f "$0")")
 top=$(pwd)
@@ -37,8 +58,11 @@ fi
 	-name '*.patch' -print | sort) | while read -r patch; do
 	patch=${patch#./}
 	project=$(dirname "$patch")
-	if git -C "$top/$project" apply --reverse --check "$patches/$patch" 2>/dev/null; then
+	if is_applied "$top/$project" "$patches/$patch"; then
 		echo "$patch: already applied"
+	elif ! git -C "$top/$project" apply --check "$patches/$patch" 2>/dev/null &&
+			is_later_applied "$top/$project" "$patches/$patch"; then
+		echo "$patch: already applied, with a later patch on top"
 	elif git -C "$top/$project" apply "$patches/$patch"; then
 		echo "$patch: applied"
 	else

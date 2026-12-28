@@ -2,8 +2,8 @@
 
 The default AIDL Bluetooth HAL over the kernel's HCI user channel, with the
 device's address set at boot. The stack encodes music on the CPU: SBC, AAC,
-Opus, aptX, aptX HD, aptX Low Latency (a patch), LDAC and LHDC 5. Calls take
-their sound over HCI, in CVSD, mSBC or LC3 (to be tested). No LE Audio: by the
+Opus, aptX, aptX HD, aptX Low Latency and Samsung's SSC (patches), LDAC and
+LHDC 5. Calls take their sound over HCI, in CVSD, mSBC or LC3 (to be tested). No LE Audio: by the
 log of build 163, the controller has no isochronous channels.
 
 See also: the kernel tree's bringup-notes/bluetooth.md, for the other tree's side, where it has one.
