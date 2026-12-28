@@ -88,9 +88,23 @@ Device specifics:
   picture on every fourth frame and searches for the lens position with the
   most: about 2 to 3 seconds at 30 frames per second. It takes libcamera's
   `AfMode` (manual, the default, auto and continuous), `AfTrigger` and
-  `AfPause` controls, and reports `AfState`. Not yet: focus windows
-  (`AfWindows`), and distances (`LensPosition`), which need the lens'
-  calibration. The kernel needs the lens' driver (`CONFIG_VIDEO_DW9768`).
+  `AfPause` controls, and reports `AfState`. The kernel needs the lens' driver
+  (`CONFIG_VIDEO_DW9768`).
+* **Regions.** [`55-softisp-zones.patch`](../../patches/external/libcamera-upstream/55-softisp-zones.patch)
+  measures the brightness and the contrast in 16x12 zones, for focus on a part
+  of the picture (`AfMetering`, `AfWindows`) and exposure for one
+  (`AeMeteringMode`, and `AeWindows`, a new draft control).
+  [`52-softisp-sensor-info.patch`](../../patches/external/libcamera-upstream/52-softisp-sensor-info.patch)
+  corrects the exposure times and the crop in sensor modes other than the
+  first.
+* **Calibration** of each camera module, from its EEPROM, which the kernel has
+  in `/sys/bus/nvmem/devices/cam-*`:
+  [`60-softisp-calibration.patch`](../../patches/external/libcamera-upstream/60-softisp-calibration.patch)
+  for the white balance and the lens shading,
+  [`65-softisp-lens-position.patch`](../../patches/external/libcamera-upstream/65-softisp-lens-position.patch)
+  for manual focus by distance (`LensPosition`); see [`../README.md`](../README.md).
+  [`57-lsc-table-crop.patch`](../../patches/external/libcamera-upstream/57-lsc-table-crop.patch)
+  has the lens shading follow the part of the sensor that a mode reads.
 
 ## Trying it
 
