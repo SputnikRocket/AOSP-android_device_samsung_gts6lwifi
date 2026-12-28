@@ -287,3 +287,16 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-28 `c11fc80` **power: Slow the CPUs down while the screen is off**
   Not as stock. Its gain isn't measured yet. If music stutters or the tablet
   is slow to wake with the screen off, look here first.
+
+- 2026-12-28 `c9f64b6` **health: Wake up once an hour in suspend**
+  AOSP's health HAL wakes the tablet every ten minutes on battery, to see
+  whether it runs empty. Stock looks once an hour. The kernel now has the
+  fuel gauge wake the tablet at 15%, at each percent below, and for a low
+  voltage, so the HAL needn't look more often than stock.
+
+- 2026-12-28 `121eb74` **power: Charge slower while the tablet is warm and its screen on**
+  Stock's heat policy charges with 1 A from 38 degrees at the skin while the
+  screen is on, and doesn't hold back with the screen off. Only the steps at
+  41 and 43 degrees were there, as the thermal HAL doesn't know of the
+  screen. The power HAL knows of both, so have it lower the charger's
+  current.

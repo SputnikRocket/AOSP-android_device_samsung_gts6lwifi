@@ -51,9 +51,12 @@ subsystem usbmisc
 
 # The charger's controls, which the health HAL sets: whether it may charge,
 # to keep the battery below its charge limit (health/ChargeLimit.h), and
-# its float voltage, for the battery's age (health/BatteryAge.h)
+# its float voltage, for the battery's age (health/BatteryAge.h). And its
+# charge current, which the power HAL lowers while the tablet is warm and its
+# screen on (power/powerhint.json)
 /sys/class/power_supply/sm5705-charger    charge_behaviour           0664   system   system
 /sys/class/power_supply/sm5705-charger    constant_charge_voltage    0664   system   system
+/sys/class/power_supply/sm5705-charger    constant_charge_current    0664   system   system
 
 # The grip sensors, for the sensors HAL (sensors/grip): their events, which
 # it turns on and off, and their calibration

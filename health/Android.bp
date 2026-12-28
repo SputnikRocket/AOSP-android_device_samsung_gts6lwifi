@@ -20,7 +20,7 @@ package {
 
 // The health HAL: AOSP's, with the battery's charge cycles counted, stock's
 // ageing compensation and charge limit, and the battery's full charge
-// measured (see service.cpp). Also the charger mode's, as AOSP's example is,
+// measured, and the time to it (see service.cpp). Also the charger mode's, as AOSP's example is,
 // with AOSP's images for its screen (/vendor/etc/res/images/default/charger):
 // without them it has no battery to draw, so it clears the screen to black
 // and switches it off.
@@ -36,6 +36,7 @@ cc_binary {
         "BatteryAge.cpp",
         "CapacityEstimator.cpp",
         "ChargeLimit.cpp",
+        "ChargeTime.cpp",
         "CycleCounter.cpp",
         "StateFile.cpp",
         "service.cpp",
@@ -57,6 +58,8 @@ cc_test {
         "CapacityEstimator.cpp",
         "ChargeLimit.cpp",
         "ChargeLimitTest.cpp",
+        "ChargeTime.cpp",
+        "ChargeTimeTest.cpp",
         "CycleCounter.cpp",
         "CycleCounterTest.cpp",
         "StateFile.cpp",
