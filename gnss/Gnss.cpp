@@ -49,6 +49,10 @@ Gnss::Gnss()
       geofence_(ndk::SharedRefBase::make<GnssGeofence>(&engine_)),
       measurement_(ndk::SharedRefBase::make<GnssMeasurementInterface>(&engine_)),
       psds_(ndk::SharedRefBase::make<GnssPsds>(&engine_)),
+      // Those that every receiver of this modem takes. Which others there are
+      // depends on the model's antenna and amplifiers, so on what turns up.
+      signals_({Signal::kGpsL1Ca, Signal::kGlonassG1, Signal::kGalileoE1, Signal::kBeidouB1i,
+                Signal::kQzssL1Ca, Signal::kSbasL1}),
       engine_(this) {}
 
 ScopedAStatus Gnss::setCallback(const std::shared_ptr<IGnssCallback>& callback) {
@@ -61,15 +65,7 @@ ScopedAStatus Gnss::setCallback(const std::shared_ptr<IGnssCallback>& callback) 
             IGnssCallback::CAPABILITY_GEOFENCING | IGnssCallback::CAPABILITY_MEASUREMENTS |
             IGnssCallback::CAPABILITY_SATELLITE_BLOCKLIST);
     callback->gnssSetSystemInfoCb({.yearOfHw = 2019, .name = "Qualcomm SM8150 modem"});
-    // Only what the engine surely takes. It reports other signals too, if this
-    // model's receiver has them.
-    std::vector<GnssSignalType> signals;
-    for (const SatelliteSystem system :
-         {SatelliteSystem::kGps, SatelliteSystem::kGlonass, SatelliteSystem::kGalileo,
-          SatelliteSystem::kBeidou, SatelliteSystem::kQzss, SatelliteSystem::kSbas}) {
-        signals.push_back(ToSignalType(MainSignal(system)));
-    }
-    callback->gnssSetSignalTypeCapabilitiesCb(signals);
+    ReportSignals();
     return ScopedAStatus::ok();
 }
 
@@ -235,6 +231,7 @@ void Gnss::OnPosition(const PositionReport& report) {
 void Gnss::OnSatellites(const std::vector<SatelliteInfo>& satellites,
                         const std::vector<SatelliteSignal>& used) {
     debug_->SetSatellites(satellites);
+    LearnSignals(satellites);
     if (auto callback = callback_.Get()) {
         callback->gnssSvStatusCb(ToSvInfos(satellites, used, ElapsedNs()));
     }
@@ -275,6 +272,30 @@ void Gnss::OnGeofenceBreach(int id, const GeofenceBreach& breach) {
 
 void Gnss::OnGeofenceAvailability(bool available) {
     geofence_->ReportAvailability(available);
+}
+
+void Gnss::LearnSignals(const std::vector<SatelliteInfo>& satellites) {
+    bool learned = false;
+    {
+        std::lock_guard lock(signals_mutex_);
+        for (const SatelliteInfo& satellite : satellites) {
+            // The engine lists those it only looks for, too
+            if (satellite.cn0_dbhz <= 0) continue;
+            if (std::ranges::find(signals_, satellite.source.signal) != signals_.end()) continue;
+            signals_.push_back(satellite.source.signal);
+            learned = true;
+        }
+    }
+    if (learned) ReportSignals();
+}
+
+void Gnss::ReportSignals() {
+    std::vector<GnssSignalType> types;
+    {
+        std::lock_guard lock(signals_mutex_);
+        for (const Signal signal : signals_) types.push_back(ToSignalType(signal));
+    }
+    if (auto callback = callback_.Get()) callback->gnssSetSignalTypeCapabilitiesCb(types);
 }
 
 void Gnss::ReportStatus(IGnssCallback::GnssStatusValue status) {

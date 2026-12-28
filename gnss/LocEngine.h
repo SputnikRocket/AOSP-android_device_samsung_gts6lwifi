@@ -130,6 +130,7 @@ class LocEngine {
     std::optional<SessionConfig> WantedSession() const;
     uint64_t WantedEvents() const;
     void Update();
+    void EnableSecondBand();
     void StartOrbitTransfer(std::vector<uint8_t> file);
     void SendOrbitPart();
     void OnOrbitPartDone(LocStatus status);

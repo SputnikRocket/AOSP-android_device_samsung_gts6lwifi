@@ -411,6 +411,16 @@ TEST(LocProtocolTest, EncodesTheBlocklist) {
     EXPECT_EQ(fields.Get<uint64_t>(0x1b), ~uint64_t{0});
 }
 
+TEST(LocProtocolTest, TurnsOnTheSecondBand) {
+    const auto enabled = [](uint64_t systems) {
+        return DecodeGetSecondBand(QmiFields(QmiFieldsWriter().Put(0x10, systems).data()));
+    };
+    EXPECT_EQ(enabled(0x3f), true);
+    EXPECT_EQ(enabled(0x3e), false);
+    EXPECT_EQ(DecodeGetSecondBand(QmiFields(Bytes{})), std::nullopt);
+    EXPECT_EQ(QmiFields(EncodeEnableSecondBand()).Get<uint64_t>(0x10), 0x3fu);
+}
+
 TEST(LocProtocolTest, EncodesGeofences) {
     const Bytes add = EncodeAddGeofence(
             {.latitude = 51.5, .longitude = -0.125, .radius_m = 100, .responsiveness_s = 5});

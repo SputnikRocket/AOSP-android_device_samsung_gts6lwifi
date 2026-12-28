@@ -78,6 +78,8 @@ enum LocMessage : uint16_t {
     kLocSetMeasurementSystems = 0x0088,
     kLocInjectXtra = 0x00a7,
     kLocSetBlocklist = 0x00b6,
+    kLocSetSecondBand = 0x00e0,
+    kLocGetSecondBand = 0x00e1,
 };
 
 // What the service sends without being asked, to those who registered for it
@@ -334,6 +336,8 @@ std::optional<bool> DecodeGeofenceAlert(const QmiFields& fields);
 std::optional<GeofenceBreach> DecodeGeofenceBreach(const QmiFields& fields);
 // The answers to these requests
 std::optional<uint32_t> DecodeAddGeofence(const QmiFields& fields);  // the modem's ID for it
+// Whether the engine takes the second band, such as L5, of every system
+std::optional<bool> DecodeGetSecondBand(const QmiFields& fields);
 uint32_t DecodeGetBatchSize(const QmiFields& fields);
 std::vector<PositionReport> DecodeReadBatch(const QmiFields& fields);
 
@@ -347,6 +351,8 @@ std::vector<uint8_t> EncodeSetEngineLock(LocLock lock);
 std::vector<uint8_t> EncodeSetNmeaTypes();
 std::vector<uint8_t> EncodeSetStandaloneMode();
 std::vector<uint8_t> EncodeSetMeasurementSystems();
+// Of every system
+std::vector<uint8_t> EncodeEnableSecondBand();
 // In place of the one before
 std::vector<uint8_t> EncodeSetBlocklist(const SatelliteBlocklist& blocklist);
 // Both kLocInjectOrbits' and kLocInjectXtra's. Parts count from 1.

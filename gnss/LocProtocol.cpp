@@ -68,13 +68,14 @@ enum NmeaType : uint32_t {
     kNmeaCombinedGns = 0x200,
 };
 
-enum MeasurementSystems : uint64_t {
-    kMeasureGps = 0x1,
-    kMeasureGlonass = 0x2,
-    kMeasureBeidou = 0x4,
-    kMeasureGalileo = 0x8,
-    kMeasureQzss = 0x10,
-    kMeasureNavic = 0x20,
+enum SystemsMask : uint64_t {
+    kGpsBit = 0x1,
+    kGlonassBit = 0x2,
+    kBeidouBit = 0x4,
+    kGalileoBit = 0x8,
+    kQzssBit = 0x10,
+    kNavicBit = 0x20,
+    kAllSystems = kGpsBit | kGlonassBit | kBeidouBit | kGalileoBit | kQzssBit | kNavicBit,
 };
 
 // Which fields of a satellite's entry are valid
@@ -616,6 +617,12 @@ std::optional<uint32_t> DecodeAddGeofence(const QmiFields& fields) {
     return fields.Get<uint32_t>(0x11);
 }
 
+std::optional<bool> DecodeGetSecondBand(const QmiFields& fields) {
+    const std::optional<uint64_t> systems = fields.Get<uint64_t>(0x10);
+    if (!systems) return std::nullopt;
+    return (*systems & kAllSystems) == kAllSystems;
+}
+
 uint32_t DecodeGetBatchSize(const QmiFields& fields) {
     return fields.Get<uint32_t>(0x03).value_or(0);
 }
@@ -765,9 +772,11 @@ std::vector<uint8_t> EncodeSetStandaloneMode() {
 }
 
 std::vector<uint8_t> EncodeSetMeasurementSystems() {
-    const uint64_t systems = kMeasureGps | kMeasureGlonass | kMeasureBeidou | kMeasureGalileo |
-                             kMeasureQzss | kMeasureNavic;
-    return QmiFieldsWriter().Put(0x10, systems).data();
+    return QmiFieldsWriter().Put(0x10, kAllSystems).data();
+}
+
+std::vector<uint8_t> EncodeEnableSecondBand() {
+    return QmiFieldsWriter().Put(0x10, kAllSystems).data();
 }
 
 std::vector<uint8_t> EncodeSetBlocklist(const SatelliteBlocklist& blocklist) {

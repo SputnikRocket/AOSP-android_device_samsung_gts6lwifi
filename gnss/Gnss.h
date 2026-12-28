@@ -17,10 +17,12 @@
 #pragma once
 
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
 #include <aidl/android/hardware/gnss/BnGnss.h>
+#include <android-base/thread_annotations.h>
 
 #include "CallbackHolder.h"
 #include "GnssBatching.h"
@@ -104,6 +106,9 @@ class Gnss : public aidl::android::hardware::gnss::BnGnss, private LocEngine::Li
     void OnGeofenceBreach(int id, const GeofenceBreach& breach) override;
     void OnGeofenceAvailability(bool available) override;
 
+    // Tells the framework of signals that the engine wasn't known to take
+    void LearnSignals(const std::vector<SatelliteInfo>& satellites) EXCLUDES(signals_mutex_);
+    void ReportSignals() EXCLUDES(signals_mutex_);
     void ReportStatus(aidl_gnss::IGnssCallback::GnssStatusValue status);
 
     CallbackHolder<aidl_gnss::IGnssCallback> callback_;
@@ -112,6 +117,9 @@ class Gnss : public aidl::android::hardware::gnss::BnGnss, private LocEngine::Li
     const std::shared_ptr<GnssGeofence> geofence_;
     const std::shared_ptr<GnssMeasurementInterface> measurement_;
     const std::shared_ptr<GnssPsds> psds_;
+
+    std::mutex signals_mutex_;
+    std::vector<Signal> signals_ GUARDED_BY(signals_mutex_);
 
     // Last, for its thread to stop before the rest goes
     LocEngine engine_;

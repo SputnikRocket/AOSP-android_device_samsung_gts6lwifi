@@ -205,6 +205,7 @@ void LocEngine::OnConnected() {
     Update();
     client_.Request(kLocSetNmeaTypes, EncodeSetNmeaTypes());
     client_.Request(kLocSetMeasurementSystems, EncodeSetMeasurementSystems());
+    EnableSecondBand();
     // Even if it's empty: the engine may have kept one
     client_.Request(kLocSetBlocklist, EncodeSetBlocklist(blocklist_));
     batching_.OnConnected();
@@ -332,6 +333,15 @@ void LocEngine::Update() {
     }
 
     batching_.Update();
+}
+
+// The modem keeps this setting, so it's only written if it has to be
+void LocEngine::EnableSecondBand() {
+    client_.Request(kLocGetSecondBand, {}, [this](LocStatus status, const QmiFields& fields) {
+        if (status != LocStatus::kSuccess || DecodeGetSecondBand(fields).value_or(true)) return;
+        LOG(INFO) << "Turning on the second band";
+        client_.Request(kLocSetSecondBand, EncodeEnableSecondBand());
+    });
 }
 
 void LocEngine::StartOrbitTransfer(std::vector<uint8_t> file) {
