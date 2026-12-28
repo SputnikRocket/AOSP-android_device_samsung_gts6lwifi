@@ -21,7 +21,10 @@ Android's streams, and the software ISP has one RGB stream.
    cropped, zoomed and scaled, with noise reduction, sharpening, and the
    app's tone curve if it has one. No picture is copied. Up to three streams of any of the sizes, and a photo,
    come from the same frame.
-3. Photos are compressed on a thread of their own (`JpegEncoder`), with Exif
+3. A raw stream gets the frame that the RGB one was made of: the CPU unpacks its
+   10 bit pixels to 16 bits each (`RawFrame`). That is for all of the sensor, so
+   that wide streams use the largest mode, too, while there is a raw one.
+4. Photos are compressed on a thread of their own (`JpegEncoder`), with Exif
    data and a thumbnail, and come back on their own: the preview goes on
    meanwhile.
 
@@ -33,8 +36,8 @@ use.
 
 ## What it can do
 
-It is a `LIMITED` device, with the `MANUAL_SENSOR`, `READ_SENSOR_SETTINGS`
-and `MANUAL_POST_PROCESSING` capabilities:
+It is a `LIMITED` device, with the `MANUAL_SENSOR`, `READ_SENSOR_SETTINGS`,
+`MANUAL_POST_PROCESSING` and `RAW` capabilities:
 
 * exposure: automatic, for all of the picture or a region, with a lock,
   compensation of 2 stops either way, 15 to 30 frames per second, and against
@@ -45,6 +48,8 @@ and `MANUAL_POST_PROCESSING` capabilities:
 * focus (rear): continuous, or on a trigger, in the middle of the picture or in
   a region; or at the app's distance;
 * the app's tone curve; the lens shading's correction on or off, and its map;
+* raw frames, in Android's `RAW_SENSOR` format, beside the other streams, with
+  what a DNG file needs;
 * zoom up to 4 times, in the middle; noise reduction and sharpening, off, fast
   or in high quality.
 
@@ -58,8 +63,12 @@ A sensitivity of 100 stands for the sensors' lowest gain: theirs isn't
 published. libcamera's frames have a gamma of 2.2, in 8 bits, which a tone curve
 of an app takes back first: one that lifts the shadows a lot shows steps in them.
 
-There is no flash: the tablet has none. Not yet: raw and reprocessing streams,
-faces, video stabilisation, and video in 4K, for which the frames are ready but
+The colour matrices for DNG files are calculated from stock's tuning, for lamp
+light and daylight (`DngColors`). The noise model is an estimate from the pixels'
+size: the sensors' isn't published, and the values in stock's sensor data are
+Qualcomm's defaults or give no noise at low gain.
+
+There is no flash: the tablet has none. Not yet: reprocessing streams, faces, video stabilisation, and video in 4K, for which the frames are ready but
 not made fast enough, probably.
 
 Automatic flicker avoidance takes 50 Hz mains, unless

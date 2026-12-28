@@ -62,6 +62,8 @@ class ControlTranslator {
 
     void focusResult(const libcamera::ControlList& metadata, CameraMetadata* result);
     void colorResult(const libcamera::ControlList& metadata, CameraMetadata* result);
+    // What raw frames are developed with
+    void rawResult(CameraMetadata* result) const;
     uint8_t exposureState(const CameraMetadata& settings);
     uint8_t whiteBalanceState(const CameraMetadata& settings);
     uint8_t focusState(const CameraMetadata& settings);

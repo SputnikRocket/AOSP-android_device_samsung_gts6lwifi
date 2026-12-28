@@ -29,10 +29,14 @@
 #include <system/graphics.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <initializer_list>
+#include <optional>
 #include <span>
 #include <utility>
+
+#include "DngColors.h"
 
 namespace gts6lwifi {
 
@@ -53,12 +57,36 @@ struct CameraInfo::Module {
     float pixelMicrometers;
     float aperture;
     float focalLength;
+    // From its tuning (camera/tuning)
+    LightTuning incandescent;  // 2850 K
+    LightTuning daylight;      // 5000 K
 };
 
+namespace {
+
+// Stock's colour matrices. Only the main camera has one of its own.
+constexpr Matrix kIncandescentS5k3m5 = {1.3917f,  -0.2716f, -0.1201f,  //
+                                        -0.2062f, 1.2281f,  -0.0219f,  //
+                                        -0.0181f, -0.9288f, 1.9469f};
+constexpr Matrix kIncandescent = {1.5995f,  -0.4602f, -0.1393f,  //
+                                  -0.2879f, 1.3135f,  -0.0255f,  //
+                                  -0.1001f, -1.5046f, 2.6047f};
+constexpr Matrix kDaylight = {2.2087f,  -1.2345f, 0.0258f,   //
+                              -0.1409f, 1.5213f,  -0.3804f,  //
+                              0.0446f,  -0.7803f, 1.7357f};
+
+}  // namespace
+
 const CameraInfo::Module CameraInfo::kModules[] = {
-        {"s5k3m5", ANDROID_LENS_FACING_BACK, 1.0f, 2.0f, 3.15f},    // 26 mm
-        {"s5k4ha", ANDROID_LENS_FACING_FRONT, 1.12f, 2.0f, 2.75f},  // 26 mm
-        {"s5k5e9", ANDROID_LENS_FACING_BACK, 1.12f, 2.2f, 1.0f},    // 12 mm
+        // 26 mm
+        {"s5k3m5", ANDROID_LENS_FACING_BACK, 1.0f, 2.0f, 3.15f,
+         {{1.18f, 2.602f}, kIncandescentS5k3m5}, {{1.983f, 1.48f}, kDaylight}},
+        // 26 mm
+        {"s5k4ha", ANDROID_LENS_FACING_FRONT, 1.12f, 2.0f, 2.75f,
+         {{1.0635f, 2.705f}, kIncandescent}, {{1.7272f, 1.7391f}, kDaylight}},
+        // 12 mm
+        {"s5k5e9", ANDROID_LENS_FACING_BACK, 1.12f, 2.2f, 1.0f,
+         {{1.169f, 2.994f}, kIncandescent}, {{1.8614f, 1.8668f}, kDaylight}},
 };
 
 namespace controls = libcamera::controls;
@@ -76,6 +104,16 @@ constexpr int64_t kMaxFrameDurationNs = kSecondNs / kMinFps;
 constexpr int64_t kJpegStallNs = kSecondNs / 3;
 constexpr int32_t kMaxProcessedStreams = 3;
 constexpr int32_t kMaxJpegStreams = 1;
+constexpr int32_t kMaxRawStreams = 1;
+// The CPU unpacks raw frames
+constexpr int64_t kRawFrameDurationNs = kSecondNs / 15;
+constexpr int32_t kRawWhiteLevel = 1023;
+constexpr int32_t kRawBlackLevel = 64;  // as in the tuning
+constexpr int32_t kPostRawSensitivityBoost = 100;  // none
+// The white points of the lights that raw frames' colours are described for
+constexpr std::array<float, 3> kWhiteA = {1.0985f, 1.0f, 0.3558f};
+constexpr std::array<float, 3> kWhiteD50 = {0.9642f, 1.0f, 0.8251f};
+constexpr int32_t kMatrixDenominator = 10'000;
 constexpr int32_t kMaxExposureCompensation = 2 * CameraInfo::kExposureStepsPerStop;
 // The closest that the lens focuses, about 10 cm, if its positions aren't
 // calibrated
@@ -119,6 +157,15 @@ void setFloats(CameraMetadata* metadata, uint32_t tag, const std::vector<float>&
     set(metadata, tag, values);
 }
 
+void setMatrix(CameraMetadata* metadata, uint32_t tag, const Matrix& matrix) {
+    std::vector<camera_metadata_rational_t> values;
+    for (const float value : matrix) {
+        values.push_back({static_cast<int32_t>(std::lround(value * kMatrixDenominator)),
+                          kMatrixDenominator});
+    }
+    set(metadata, tag, values);
+}
+
 std::vector<int32_t> tagsOf(const CameraMetadata& metadata) {
     std::vector<int32_t> tags;
     const camera_metadata_t* buffer = metadata.getAndLock();
@@ -147,37 +194,29 @@ bool fits(Size size, Size within) {
 }
 
 // The sizes of libcamera's RGB frames, one for each sensor mode
-std::vector<Size> findFrameSizes(libcamera::Camera& camera) {
-    const auto raw = camera.generateConfiguration({libcamera::StreamRole::Raw});
-    const auto processed = camera.generateConfiguration({libcamera::StreamRole::Viewfinder});
-    if (!raw || raw->empty() || !processed || processed->empty()) return {};
-
-    std::vector<Size> sizes;
-    libcamera::StreamConfiguration& stream = processed->at(0);
-    for (const libcamera::Size& mode : raw->at(0).formats().sizes(raw->at(0).pixelFormat)) {
-        stream.pixelFormat = libcamera::formats::ABGR8888;
-        stream.size = libcamera::Size(mode.width - kFrameBorder, mode.height);
-        const libcamera::Size wanted = stream.size;
-        if (processed->validate() == libcamera::CameraConfiguration::Invalid ||
-            stream.pixelFormat != libcamera::formats::ABGR8888 || stream.size != wanted) {
-            LOG(WARNING) << camera.id() << ": no RGB frames in the mode " << mode;
-            continue;
-        }
-        sizes.push_back({static_cast<int32_t>(stream.size.width),
-                         static_cast<int32_t>(stream.size.height)});
-    }
-    std::sort(sizes.begin(), sizes.end(), [](Size a, Size b) {
-        return std::pair(a.width, a.height) < std::pair(b.width, b.height);
-    });
-    return sizes;
-}
-
-Size pixelArrayOf(const libcamera::Camera& camera, Size activeArray) {
+Size sensorArrayOf(const libcamera::Camera& camera, Size pixelArray) {
     const auto array = camera.properties()
                                .get(libcamera::properties::PixelArrayArea)
                                .value_or(libcamera::Rectangle());
-    return {std::max(static_cast<int32_t>(array.width), activeArray.width),
-            std::max(static_cast<int32_t>(array.height), activeArray.height)};
+    return {std::max(static_cast<int32_t>(array.width), pixelArray.width),
+            std::max(static_cast<int32_t>(array.height), pixelArray.height)};
+}
+
+// The order of the colour filters in raw frames that this HAL can unpack
+std::optional<uint8_t> colorFiltersOf(const libcamera::PixelFormat& format) {
+    if (format == libcamera::formats::SRGGB10_CSI2P) {
+        return ANDROID_SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB;
+    }
+    if (format == libcamera::formats::SGRBG10_CSI2P) {
+        return ANDROID_SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_GRBG;
+    }
+    if (format == libcamera::formats::SGBRG10_CSI2P) {
+        return ANDROID_SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_GBRG;
+    }
+    if (format == libcamera::formats::SBGGR10_CSI2P) {
+        return ANDROID_SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_BGGR;
+    }
+    return std::nullopt;
 }
 
 float maxLensPosition(const libcamera::ControlInfoMap& controls) {
@@ -236,21 +275,48 @@ std::unique_ptr<CameraInfo> CameraInfo::create(libcamera::Camera& camera) {
         return nullptr;
     }
 
-    std::vector<Size> frameSizes = findFrameSizes(camera);
-    if (frameSizes.empty()) {
+    Modes modes = findModes(camera);
+    if (modes.frameSizes.empty()) {
         LOG(ERROR) << camera.id() << ": no frame sizes";
         return nullptr;
     }
-    return std::unique_ptr<CameraInfo>(new CameraInfo(camera, *module, std::move(frameSizes)));
+    return std::unique_ptr<CameraInfo>(new CameraInfo(camera, *module, std::move(modes)));
 }
 
-CameraInfo::CameraInfo(const libcamera::Camera& camera, const Module& module,
-                       std::vector<Size> frameSizes)
+CameraInfo::Modes CameraInfo::findModes(libcamera::Camera& camera) {
+    const auto raw = camera.generateConfiguration({libcamera::StreamRole::Raw});
+    const auto processed = camera.generateConfiguration({libcamera::StreamRole::Viewfinder});
+    if (!raw || raw->empty() || !processed || processed->empty()) return {};
+
+    Modes modes;
+    modes.rawFormat = raw->at(0).pixelFormat;
+    std::vector<Size>& sizes = modes.frameSizes;
+    libcamera::StreamConfiguration& stream = processed->at(0);
+    for (const libcamera::Size& mode : raw->at(0).formats().sizes(modes.rawFormat)) {
+        stream.pixelFormat = libcamera::formats::ABGR8888;
+        stream.size = libcamera::Size(mode.width - kFrameBorder, mode.height);
+        const libcamera::Size wanted = stream.size;
+        if (processed->validate() == libcamera::CameraConfiguration::Invalid ||
+            stream.pixelFormat != libcamera::formats::ABGR8888 || stream.size != wanted) {
+            LOG(WARNING) << camera.id() << ": no RGB frames in the mode " << mode;
+            continue;
+        }
+        sizes.push_back({static_cast<int32_t>(stream.size.width),
+                         static_cast<int32_t>(stream.size.height)});
+    }
+    std::sort(sizes.begin(), sizes.end(), [](Size a, Size b) {
+        return std::pair(a.width, a.height) < std::pair(b.width, b.height);
+    });
+    return modes;
+}
+
+CameraInfo::CameraInfo(const libcamera::Camera& camera, const Module& module, Modes modes)
     : mId(camera.id()),
       mModule(module),
-      mFrameSizes(std::move(frameSizes)),
-      mActiveArray(mFrameSizes.back()),
-      mPixelArray(pixelArrayOf(camera, mActiveArray)),
+      mModes(std::move(modes)),
+      mActiveArray(mModes.frameSizes.back()),
+      mPixelArray({mActiveArray.width + kFrameBorder, mActiveArray.height}),
+      mSensorArray(sensorArrayOf(camera, mPixelArray)),
       mHasAutofocus(camera.controls().count(&controls::AfMode) != 0),
       mMinFocusDiopters(maxLensPosition(camera.controls())),
       mHasManualSensor(hasControls(camera.controls(), {&controls::ExposureTime,
@@ -260,7 +326,8 @@ CameraInfo::CameraInfo(const libcamera::Camera& camera, const Module& module,
       mHasManualPostProcessing(hasControls(
               camera.controls(), {&controls::ColourGains, &controls::ColourCorrectionMatrix,
                                   &controls::LensShadingCorrectionEnable,
-                                  &controls::draft::LensShadingMapMode})) {
+                                  &controls::draft::LensShadingMapMode})),
+      mHasRawFrames(mHasManualPostProcessing && colorFiltersOf(mModes.rawFormat)) {
     mStreamSizes = {largestSize(mActiveArray, {4, 3}), largestSize(mActiveArray, {16, 9})};
     std::copy_if(std::begin(kStreamSizes), std::end(kStreamSizes), std::back_inserter(mStreamSizes),
                  [this](Size size) {
@@ -271,6 +338,7 @@ CameraInfo::CameraInfo(const libcamera::Camera& camera, const Module& module,
     addCapabilities(camera);
     if (mHasManualSensor) addManualSensor(camera.controls());
     if (mHasManualPostProcessing) addManualPostProcessing();
+    if (mHasRawFrames) addRawFrames();
     addStreams();
     addKeys();
 }
@@ -285,6 +353,10 @@ float CameraInfo::aperture() const {
 
 float CameraInfo::focalLength() const {
     return mModule.focalLength;
+}
+
+float CameraInfo::pixelMicrometers() const {
+    return mModule.pixelMicrometers;
 }
 
 float CameraInfo::hyperfocalDiopters() const {
@@ -314,8 +386,8 @@ Rect CameraInfo::cropRegion(const CameraMetadata& settings) const {
 
 libcamera::Rectangle CameraInfo::toSensor(const Rect& rect) const {
     // The active array is in the middle of the sensor's pixels
-    return {static_cast<int>(rect.left) + (mPixelArray.width - mActiveArray.width) / 2,
-            static_cast<int>(rect.top) + (mPixelArray.height - mActiveArray.height) / 2,
+    return {static_cast<int>(rect.left) + (mSensorArray.width - mActiveArray.width) / 2,
+            static_cast<int>(rect.top) + (mSensorArray.height - mActiveArray.height) / 2,
             static_cast<unsigned int>(rect.width), static_cast<unsigned int>(rect.height)};
 }
 
@@ -334,13 +406,14 @@ void CameraInfo::addCapabilities(const libcamera::Camera& camera) {
     if (mHasManualPostProcessing) {
         capabilities.push_back(ANDROID_REQUEST_AVAILABLE_CAPABILITIES_MANUAL_POST_PROCESSING);
     }
+    if (mHasRawFrames) capabilities.push_back(ANDROID_REQUEST_AVAILABLE_CAPABILITIES_RAW);
     setBytes(info, ANDROID_REQUEST_AVAILABLE_CAPABILITIES, capabilities);
     setInts(info, ANDROID_REQUEST_PARTIAL_RESULT_COUNT, {1});
     setBytes(info, ANDROID_REQUEST_PIPELINE_MAX_DEPTH, {kPipelineDepth});
     setInts(info, ANDROID_REQUEST_MAX_NUM_INPUT_STREAMS, {0});
     // Raw, processed, and processed with a stall
     setInts(info, ANDROID_REQUEST_MAX_NUM_OUTPUT_STREAMS,
-            {0, kMaxProcessedStreams, kMaxJpegStreams});
+            {mHasRawFrames ? kMaxRawStreams : 0, kMaxProcessedStreams, kMaxJpegStreams});
     // libcamera doesn't say which frame is the first with a request's settings
     setInts(info, ANDROID_SYNC_MAX_LATENCY, {ANDROID_SYNC_MAX_LATENCY_UNKNOWN});
 
@@ -366,10 +439,10 @@ void CameraInfo::addCapabilities(const libcamera::Camera& camera) {
     // Sensor
     const auto rotation = camera.properties().get(libcamera::properties::Rotation).value_or(0);
     setInts(info, ANDROID_SENSOR_INFO_PIXEL_ARRAY_SIZE, {mPixelArray.width, mPixelArray.height});
-    setInts(info, ANDROID_SENSOR_INFO_ACTIVE_ARRAY_SIZE,
-            {0, 0, mActiveArray.width, mActiveArray.height});
-    setInts(info, ANDROID_SENSOR_INFO_PRE_CORRECTION_ACTIVE_ARRAY_SIZE,
-            {0, 0, mActiveArray.width, mActiveArray.height});
+    for (const uint32_t tag : {ANDROID_SENSOR_INFO_ACTIVE_ARRAY_SIZE,
+                               ANDROID_SENSOR_INFO_PRE_CORRECTION_ACTIVE_ARRAY_SIZE}) {
+        setInts(info, tag, {kFrameBorder / 2, 0, mActiveArray.width, mActiveArray.height});
+    }
     setFloats(info, ANDROID_SENSOR_INFO_PHYSICAL_SIZE,
               {static_cast<float>(mPixelArray.width) * mModule.pixelMicrometers / 1000,
                static_cast<float>(mPixelArray.height) * mModule.pixelMicrometers / 1000});
@@ -488,25 +561,59 @@ void CameraInfo::addManualPostProcessing() {
               ANDROID_STATISTICS_LENS_SHADING_MAP_MODE_ON});
 }
 
+void CameraInfo::addRawFrames() {
+    CameraMetadata* const info = &mCharacteristics;
+    setBytes(info, ANDROID_SENSOR_INFO_COLOR_FILTER_ARRANGEMENT,
+             {colorFiltersOf(mModes.rawFormat).value()});
+    setInts(info, ANDROID_SENSOR_INFO_WHITE_LEVEL, {kRawWhiteLevel});
+    setInts(info, ANDROID_SENSOR_BLACK_LEVEL_PATTERN, std::vector<int32_t>(4, kRawBlackLevel));
+    setBytes(info, ANDROID_SENSOR_INFO_LENS_SHADING_APPLIED,
+             {ANDROID_SENSOR_INFO_LENS_SHADING_APPLIED_FALSE});
+    // Android wants FAST of cameras with raw frames. libcamera has no
+    // correction, so that it is the same as OFF.
+    setBytes(info, ANDROID_HOT_PIXEL_AVAILABLE_HOT_PIXEL_MODES,
+             {ANDROID_HOT_PIXEL_MODE_OFF, ANDROID_HOT_PIXEL_MODE_FAST});
+    // There is no gain that only the processed pictures get
+    setInts(info, ANDROID_CONTROL_POST_RAW_SENSITIVITY_BOOST_RANGE,
+            {kPostRawSensitivityBoost, kPostRawSensitivityBoost});
+
+    // The neutral point of each frame has the module's own differences
+    constexpr Matrix kIdentity = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    const DngColors incandescent = dngColors(mModule.incandescent, kWhiteA);
+    setBytes(info, ANDROID_SENSOR_REFERENCE_ILLUMINANT1,
+             {ANDROID_SENSOR_REFERENCE_ILLUMINANT1_STANDARD_A});
+    setMatrix(info, ANDROID_SENSOR_COLOR_TRANSFORM1, incandescent.colorTransform);
+    setMatrix(info, ANDROID_SENSOR_FORWARD_MATRIX1, incandescent.forwardMatrix);
+    setMatrix(info, ANDROID_SENSOR_CALIBRATION_TRANSFORM1, kIdentity);
+    const DngColors daylight = dngColors(mModule.daylight, kWhiteD50);
+    setBytes(info, ANDROID_SENSOR_REFERENCE_ILLUMINANT2,
+             {ANDROID_SENSOR_REFERENCE_ILLUMINANT1_D50});
+    setMatrix(info, ANDROID_SENSOR_COLOR_TRANSFORM2, daylight.colorTransform);
+    setMatrix(info, ANDROID_SENSOR_FORWARD_MATRIX2, daylight.forwardMatrix);
+    setMatrix(info, ANDROID_SENSOR_CALIBRATION_TRANSFORM2, kIdentity);
+}
+
 void CameraInfo::addStreams() {
     CameraMetadata* const info = &mCharacteristics;
 
     std::vector<int32_t> configurations;
     std::vector<int64_t> minDurations;
     std::vector<int64_t> stallDurations;
+    const auto add = [&](int32_t format, Size size, int64_t minDuration, int64_t stall) {
+        configurations.insert(configurations.end(),
+                              {format, size.width, size.height,
+                               ANDROID_SCALER_AVAILABLE_STREAM_CONFIGURATIONS_OUTPUT});
+        minDurations.insert(minDurations.end(), {format, size.width, size.height, minDuration});
+        stallDurations.insert(stallDurations.end(), {format, size.width, size.height, stall});
+    };
     for (const int32_t format : {HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED,
                                  HAL_PIXEL_FORMAT_YCBCR_420_888, HAL_PIXEL_FORMAT_BLOB}) {
         for (const Size size : mStreamSizes) {
-            configurations.insert(configurations.end(),
-                                  {format, size.width, size.height,
-                                   ANDROID_SCALER_AVAILABLE_STREAM_CONFIGURATIONS_OUTPUT});
-            minDurations.insert(minDurations.end(),
-                                {format, size.width, size.height, kMinFrameDurationNs});
-            stallDurations.insert(stallDurations.end(),
-                                  {format, size.width, size.height,
-                                   format == HAL_PIXEL_FORMAT_BLOB ? kJpegStallNs : 0});
+            add(format, size, kMinFrameDurationNs,
+                format == HAL_PIXEL_FORMAT_BLOB ? kJpegStallNs : 0);
         }
     }
+    if (mHasRawFrames) add(HAL_PIXEL_FORMAT_RAW16, mPixelArray, kRawFrameDurationNs, 0);
     setInts(info, ANDROID_SCALER_AVAILABLE_STREAM_CONFIGURATIONS, configurations);
     setLongs(info, ANDROID_SCALER_AVAILABLE_MIN_FRAME_DURATIONS, minDurations);
     setLongs(info, ANDROID_SCALER_AVAILABLE_STALL_DURATIONS, stallDurations);
@@ -534,6 +641,11 @@ void CameraInfo::addKeys() {
                        ANDROID_SENSOR_TIMESTAMP, ANDROID_STATISTICS_SCENE_FLICKER});
     if (hasFocusDistance()) resultKeys.push_back(ANDROID_LENS_FOCUS_RANGE);
     if (mHasManualPostProcessing) resultKeys.push_back(ANDROID_STATISTICS_LENS_SHADING_MAP);
+    if (mHasRawFrames) {
+        resultKeys.insert(resultKeys.end(),
+                          {ANDROID_SENSOR_GREEN_SPLIT, ANDROID_SENSOR_NEUTRAL_COLOR_POINT,
+                           ANDROID_SENSOR_NOISE_PROFILE});
+    }
     std::sort(resultKeys.begin(), resultKeys.end());
     resultKeys.erase(std::unique(resultKeys.begin(), resultKeys.end()), resultKeys.end());
     setInts(&mCharacteristics, ANDROID_REQUEST_AVAILABLE_RESULT_KEYS, resultKeys);
@@ -649,12 +761,18 @@ CameraMetadata CameraInfo::defaultSettings(RequestTemplate type) const {
         setBytes(&settings, ANDROID_TONEMAP_PRESET_CURVE, {ANDROID_TONEMAP_PRESET_CURVE_SRGB});
     }
 
+    if (mHasRawFrames) {
+        setInts(&settings, ANDROID_CONTROL_POST_RAW_SENSITIVITY_BOOST, {kPostRawSensitivityBoost});
+    }
+
     setBytes(&settings, ANDROID_FLASH_MODE, {ANDROID_FLASH_MODE_OFF});
     setBytes(&settings, ANDROID_LENS_OPTICAL_STABILIZATION_MODE,
              {ANDROID_LENS_OPTICAL_STABILIZATION_MODE_OFF});
     setBytes(&settings, ANDROID_COLOR_CORRECTION_ABERRATION_MODE,
              {ANDROID_COLOR_CORRECTION_ABERRATION_MODE_OFF});
-    setBytes(&settings, ANDROID_HOT_PIXEL_MODE, {ANDROID_HOT_PIXEL_MODE_OFF});
+    setBytes(&settings, ANDROID_HOT_PIXEL_MODE,
+             {static_cast<uint8_t>(mHasRawFrames ? ANDROID_HOT_PIXEL_MODE_FAST
+                                                 : ANDROID_HOT_PIXEL_MODE_OFF)});
     setInts(&settings, ANDROID_SENSOR_TEST_PATTERN_MODE, {ANDROID_SENSOR_TEST_PATTERN_MODE_OFF});
     setBytes(&settings, ANDROID_STATISTICS_FACE_DETECT_MODE,
              {ANDROID_STATISTICS_FACE_DETECT_MODE_OFF});
@@ -684,6 +802,7 @@ bool CameraInfo::isSupported(const StreamConfiguration& configuration) const {
 
     int processed = 0;
     int jpeg = 0;
+    int raw = 0;
     for (const Stream& stream : configuration.streams) {
         if (stream.streamType != StreamType::OUTPUT ||
             stream.rotation != StreamRotation::ROTATION_0 || !stream.physicalCameraId.empty() ||
@@ -695,6 +814,11 @@ bool CameraInfo::isSupported(const StreamConfiguration& configuration) const {
             return false;
         }
         const Size size = {stream.width, stream.height};
+        if (stream.format == PixelFormat::RAW16) {
+            if (!mHasRawFrames || size != mPixelArray) return false;
+            raw++;
+            continue;
+        }
         if (std::find(mStreamSizes.begin(), mStreamSizes.end(), size) == mStreamSizes.end()) {
             return false;
         }
@@ -715,7 +839,9 @@ bool CameraInfo::isSupported(const StreamConfiguration& configuration) const {
                 return false;
         }
     }
-    if (processed > kMaxProcessedStreams || jpeg > kMaxJpegStreams) return false;
+    if (processed > kMaxProcessedStreams || jpeg > kMaxJpegStreams || raw > kMaxRawStreams) {
+        return false;
+    }
 
     const CameraMetadata parameters = fromAidl(configuration.sessionParams.metadata);
     const camera_metadata_ro_entry fps = parameters.find(ANDROID_CONTROL_AE_TARGET_FPS_RANGE);
@@ -731,8 +857,8 @@ bool CameraInfo::isSupported(const StreamConfiguration& configuration) const {
 
 Size CameraInfo::frameSizeFor(const std::vector<Stream>& streams) const {
     // The smaller modes cut off the picture's top and bottom, which only wide
-    // streams don't show
-    for (const Size frame : mFrameSizes) {
+    // streams don't show. Raw streams don't fit any but the largest.
+    for (const Size frame : mModes.frameSizes) {
         const bool enough = std::all_of(streams.begin(), streams.end(), [&](const Stream& stream) {
             const Size size = {stream.width, stream.height};
             return fits(size, frame) && isWide(size);
