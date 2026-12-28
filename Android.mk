@@ -48,7 +48,7 @@ $(call gts6lwifi-check-patch,external/drm_hwcomposer/compositor/CompositionPlann
 $(call gts6lwifi-check-patch,external/drm_hwcomposer/utils/properties.cpp,panel_color_mode_path)
 $(call gts6lwifi-check-patch,external/drm_hwcomposer/drm/DrmDisplayPipeline.cpp,CanClone)
 $(call gts6lwifi-check-patch,external/minigbm/msm.c,MSM_BO_CACHED_COHERENT)
-$(call gts6lwifi-check-patch,external/minigbm/msm.c,P010.*BO_USE_SCANOUT)
+$(call gts6lwifi-check-patch,external/minigbm/msm.c,video encoder take the 10 bit)
 $(call gts6lwifi-check-patch,external/v4l2_codec2/v4l2/V4L2Decoder.cpp,VIDIOC_S_PARM)
 $(call gts6lwifi-check-patch,external/v4l2_codec2/v4l2/V4L2Device.cpp,supportsHEVCHighTier)
 $(call gts6lwifi-check-patch,external/v4l2_codec2/v4l2/V4L2Decoder.cpp,YCBCR_P010)
