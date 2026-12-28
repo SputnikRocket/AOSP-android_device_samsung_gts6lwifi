@@ -131,14 +131,22 @@ void QseecomApp::clear() {
     if (mUsed) memset_explicit(mBuffer.data, 0, mUsed);
     mUsed = 0;
     mCommandSize = 0;
+    mResponseWritten = false;
 }
 
 std::span<uint8_t> QseecomApp::command(size_t size) {
     clear();
-    if (size > mBuffer.size) return {};
+    if (alignUp(size) > mBuffer.size) return {};
     mCommandSize = alignUp(size);
     mUsed = size;
     return {mBuffer.data, size};
+}
+
+std::span<uint8_t> QseecomApp::response(size_t size) {
+    if (!mCommandSize || size > mBuffer.size - mCommandSize) return {};
+    mUsed = mCommandSize + size;
+    mResponseWritten = true;
+    return {mBuffer.data + mCommandSize, size};
 }
 
 bool QseecomApp::invoke(size_t responseSize, bool answersOverCommand) {
@@ -155,8 +163,9 @@ bool QseecomApp::invoke(size_t responseSize, bool answersOverCommand) {
     invoke.param(0) = memref(answersOverCommand ? TEE_IOCTL_PARAM_ATTR_TYPE_MEMREF_INOUT
                                                 : TEE_IOCTL_PARAM_ATTR_TYPE_MEMREF_INPUT,
                              0, mCommandSize, mBuffer.id);
-    invoke.param(1) = memref(TEE_IOCTL_PARAM_ATTR_TYPE_MEMREF_OUTPUT, mCommandSize,
-                             alignUp(responseSize), mBuffer.id);
+    invoke.param(1) = memref(mResponseWritten ? TEE_IOCTL_PARAM_ATTR_TYPE_MEMREF_INOUT
+                                              : TEE_IOCTL_PARAM_ATTR_TYPE_MEMREF_OUTPUT,
+                             mCommandSize, alignUp(responseSize), mBuffer.id);
     tee_ioctl_buf_data data = invoke.data();
     // Not repeated if a signal interrupts it: the application may have run
     if (ioctl(mTee.get(), TEE_IOC_INVOKE, &data) != 0) {

@@ -35,6 +35,10 @@ class TrustedApp {
     // written in place, and what follows it is the response's.
     virtual std::span<uint8_t> command(size_t size) = 0;
 
+    // The response's memory behind that command, for what some applications
+    // look for there before they answer. Without this it is zeroed.
+    virtual std::span<uint8_t> response(size_t size) = 0;
+
     // Sends the command that was written last. The response stays readable
     // until the next command() or clear(); it is empty if sending failed.
     // Some applications answer over the command instead: the response is then
@@ -57,6 +61,7 @@ class QseecomApp : public TrustedApp {
     ~QseecomApp() override;
 
     std::span<uint8_t> command(size_t size) override;
+    std::span<uint8_t> response(size_t size) override;
     std::span<const uint8_t> send(size_t responseSize) override;
     std::span<const uint8_t> sendForAnswerOverCommand(size_t responseSize) override;
     void clear() override;
@@ -83,6 +88,7 @@ class QseecomApp : public TrustedApp {
     SharedMemory mBuffer;
     uint32_t mSession = 0;
     size_t mCommandSize = 0;
+    bool mResponseWritten = false;
     size_t mUsed = 0;  // of the buffer, since it was last wiped
 };
 

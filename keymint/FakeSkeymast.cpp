@@ -172,6 +172,10 @@ class FakeSkeymast::App : public TrustedApp {
         mCommand.assign(size, 0);
         return mCommand;
     }
+    std::span<uint8_t> response(size_t) override {
+        ADD_FAILURE() << "only for other applications";
+        return {};
+    }
     std::span<const uint8_t> send(size_t responseSize) override {
         if (!mFake->mLoaded) return {};
         mResponse = mFake->answer(mCommand);
