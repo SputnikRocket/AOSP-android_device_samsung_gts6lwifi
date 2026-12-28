@@ -89,7 +89,8 @@ class StreamOutSpeakers final : public StreamOut,
     ndk::ScopedAStatus setHwVolume(const std::vector<float>& in_channelVolumes) override;
 
     bool isSupported() const;
-    void closePcm();
+    void openPcm();
+    void closePcm(bool lost = false);  // lost: the sound card is gone
     Routing currentRouting() const;
     void applyHwVolume();
     void applySurround(size_t frameCount);
@@ -111,7 +112,8 @@ class StreamOutSpeakers final : public StreamOut,
 
     // Used on the worker thread only
     struct pcm* mPcm = nullptr;
-    bool mDiscard = false;  // no sound card: play nothing, in real time
+    bool mStarted = false;  // without a PCM: play nothing, in real time
+    PcmRetry mRetry;
     ChannelBed mBed;
     std::unique_ptr<SurroundSound> mSurround;  // null but for media
     SpeakerRouter mRouter;

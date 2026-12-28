@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "MicTuning.h"
+#include "SoundCard.h"
 #include "core-impl/Stream.h"
 
 struct pcm;
@@ -62,6 +63,7 @@ class StreamInMics final : public StreamIn, public StreamCommonImpl {
   private:
     void onClose(StreamDescriptor::State) override { defaultOnClose(); }
 
+    void openPcm();
     void closePcm();
     size_t tuningLatencyFrames() const;
 
@@ -72,7 +74,8 @@ class StreamInMics final : public StreamIn, public StreamCommonImpl {
 
     // Used on the worker thread only
     struct pcm* mPcm = nullptr;
-    bool mSilence = false;  // no microphones: record silence, in real time
+    bool mStarted = false;  // without a PCM: record silence, in real time
+    PcmRetry mRetry;
     std::vector<int16_t> mBuffer;
     std::optional<MicTuner> mTuner;  // none if the stream isn't tuned
 };

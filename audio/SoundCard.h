@@ -16,6 +16,8 @@
 
 #pragma once
 
+#include <chrono>
+
 namespace aidl::android::hardware::audio::core::gts6lwifi {
 
 // The sound card's periods, for the speakers and the microphones: 20 ms at
@@ -38,6 +40,20 @@ inline constexpr unsigned int kPeriodStepFrames = 480;
 constexpr unsigned int stopThreshold(unsigned int periodFrames, unsigned int periodCount) {
     return periodFrames * periodCount + 1;
 }
+
+// When a stream without its PCM tries to open it again. The sound card goes
+// with the ADSP when that restarts, and comes back with it a few seconds later:
+// until then, the stream plays nothing, or records silence, in real time.
+class PcmRetry {
+  public:
+    // The PCM is gone, or didn't open
+    void schedule() { mAt = std::chrono::steady_clock::now() + kInterval; }
+    bool isDue() const { return std::chrono::steady_clock::now() >= mAt; }
+
+  private:
+    static constexpr std::chrono::seconds kInterval{1};
+    std::chrono::steady_clock::time_point mAt;
+};
 
 // The speakers' three playback streams, three of the ADSP's, which it mixes
 // into the speakers' TDM port: the primary output's, with 10 ms periods, for

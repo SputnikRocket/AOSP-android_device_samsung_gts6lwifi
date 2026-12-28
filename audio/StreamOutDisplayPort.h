@@ -18,6 +18,7 @@
 
 #include <optional>
 
+#include "SoundCard.h"
 #include "core-impl/Stream.h"
 
 struct pcm;
@@ -51,13 +52,15 @@ class StreamOutDisplayPort final : public StreamOut, public StreamCommonImpl {
 
   private:
     void onClose(StreamDescriptor::State) override { defaultOnClose(); }
+    void openPcm();
     void closePcm();
 
     const int mSampleRate;
 
     // Used on the worker thread only
     struct pcm* mPcm = nullptr;
-    bool mDiscard = false;  // no display to play to: play nothing, in real time
+    bool mStarted = false;  // without a PCM: play nothing, in real time
+    PcmRetry mRetry;
 };
 
 }  // namespace aidl::android::hardware::audio::core::gts6lwifi

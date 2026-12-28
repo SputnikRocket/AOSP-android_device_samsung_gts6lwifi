@@ -205,20 +205,27 @@ StreamInMics::~StreamInMics() {
 }
 
 ::android::status_t StreamInMics::standby() {
-    closePcm();
+    shutdown();
     return ::android::OK;
 }
 
 ::android::status_t StreamInMics::start() {
-    if (mPcm != nullptr || mSilence) {
+    if (mStarted) {
         return ::android::OK;  // resuming after a pause
     }
+    mStarted = true;
 
     mTuner.reset();
     if (mRecording && ::android::base::GetBoolProperty(kTuningProperty, true)) {
         mTuner.emplace(mSampleRate, mChannels);
     }
+    openPcm();
+    return ::android::OK;
+}
 
+// Without the PCM, Android's recording goes on, and the log says why it is
+// silent
+void StreamInMics::openPcm() {
     struct pcm_config config = {};
     config.channels = kPcmChannels;
     config.rate = mSampleRate;
@@ -229,42 +236,43 @@ StreamInMics::~StreamInMics() {
     routeMics(mGains);
     mPcm = pcm_open(kCard, kDevice, PCM_IN | PCM_MONOTONIC, &config);
     if (!pcm_is_ready(mPcm)) {
-        // Keep Android's recording going, and say why it is silent
         LOG(ERROR) << __func__ << ": cannot open the microphones (card " << kCard << ", device "
                    << kDevice << "): " << pcm_get_error(mPcm);
         pcm_close(mPcm);
         mPcm = nullptr;
-        mSilence = true;
-        return ::android::OK;
+        mRetry.schedule();
+        return;
     }
     if (pcm_prepare(mPcm) != 0) {
         LOG(WARNING) << __func__ << ": cannot prepare the microphones: " << pcm_get_error(mPcm);
     }
-    return ::android::OK;
 }
 
 ::android::status_t StreamInMics::transfer(void* buffer, size_t frameCount,
                                            size_t* actualFrameCount, int32_t* latencyMs) {
-    auto* out = static_cast<int16_t*>(buffer);
-    if (mSilence) {
-        std::fill(out, out + frameCount * mChannels, 0);
-        usleep(static_cast<useconds_t>(frameCount * MICROS_PER_SECOND / mSampleRate));
-        *actualFrameCount = frameCount;
-        *latencyMs = StreamDescriptor::LATENCY_UNKNOWN;
-        return ::android::OK;
-    }
-    if (mPcm == nullptr) {
+    if (!mStarted) {
         LOG(ERROR) << __func__ << ": the stream is not started";
         return ::android::NO_INIT;
     }
+    auto* out = static_cast<int16_t*>(buffer);
+    *actualFrameCount = frameCount;
+    if (mPcm == nullptr && mRetry.isDue()) openPcm();
 
     if (mBuffer.size() < frameCount * kPcmChannels) {
         mBuffer.resize(frameCount * kPcmChannels);
     }
-    // tinyalsa recovers from overruns itself
-    if (pcm_readi(mPcm, mBuffer.data(), static_cast<unsigned int>(frameCount)) < 0) {
+    // tinyalsa recovers from overruns itself: the sound card is gone
+    if (mPcm != nullptr &&
+        pcm_readi(mPcm, mBuffer.data(), static_cast<unsigned int>(frameCount)) < 0) {
         LOG(WARNING) << __func__ << ": read failed: " << pcm_get_error(mPcm);
-        return ::android::INVALID_OPERATION;
+        closePcm();
+        mRetry.schedule();
+    }
+    if (mPcm == nullptr) {
+        std::fill_n(out, frameCount * mChannels, 0);
+        usleep(static_cast<useconds_t>(frameCount * MICROS_PER_SECOND / mSampleRate));
+        *latencyMs = StreamDescriptor::LATENCY_UNKNOWN;
+        return ::android::OK;
     }
     if (mTuner.has_value()) {
         mTuner->process(mBuffer.data(), out, frameCount);
@@ -275,7 +283,6 @@ StreamInMics::~StreamInMics() {
             out[i] = mBuffer[i * kPcmChannels + kMainMic];
         }
     }
-    *actualFrameCount = frameCount;
     *latencyMs = static_cast<int32_t>((pcm_get_buffer_size(mPcm) + tuningLatencyFrames()) *
                                       MILLIS_PER_SECOND / mSampleRate);
     return ::android::OK;
@@ -306,11 +313,11 @@ void StreamInMics::closePcm() {
         pcm_close(mPcm);
         mPcm = nullptr;
     }
-    mSilence = false;  // try again on the next start
 }
 
 void StreamInMics::shutdown() {
     closePcm();
+    mStarted = false;
 }
 
 }  // namespace aidl::android::hardware::audio::core::gts6lwifi
