@@ -73,6 +73,7 @@ cc_binary {
         "GpuProcessor.cpp",
         "GrallocBuffer.cpp",
         "JpegEncoder.cpp",
+        "ToneCurve.cpp",
         "Worker.cpp",
         "service.cpp",
     ],
@@ -107,7 +108,7 @@ cc_binary {
     ],
 }
 
-// The geometry, and the GPU's processing against its formula, with its time.
+// The geometry, the tone curves, and the GPU's processing against its formula, with its time.
 // It needs the tablet: run it there.
 cc_test {
     name: "gts6lwifi_camera_hal_test",
@@ -118,6 +119,8 @@ cc_test {
         "GpuProcessor.cpp",
         "GpuProcessorTest.cpp",
         "GrallocBuffer.cpp",
+        "ToneCurve.cpp",
+        "ToneCurveTest.cpp",
     ],
     static_libs: [
         "android.hardware.camera.common-helper",
