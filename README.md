@@ -377,8 +377,8 @@ as it takes the controller's firmware to do so. What isn't there:
 
 * LE Audio (LC3 for music, Auracast): the controller has no isochronous
   channels, so no software can add it;
-* aptX Adaptive and Samsung's own codec (SSC, "Scalable"): there is no open
-  encoder. Stock's for aptX Adaptive runs on the ADSP.
+* aptX Adaptive and Samsung's own codec (SSC, "Scalable"): AOSP has neither,
+  and stock's encoders are proprietary.
 
 Sound with more channels, such as a film's 5.1, plays without being mixed to
 stereo first, on an output for one app at a time: Android gives it 4.0 to
