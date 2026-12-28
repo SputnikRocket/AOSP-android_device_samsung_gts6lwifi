@@ -22,6 +22,11 @@
     <string name="sunlight_boost_switch">Use sunlight boost</string>
     <string name="sunlight_boost_details">At full brightness, the screen goes on to its high brightness mode, as automatic brightness does in bright light. It uses more power and warms the tablet; the brightness comes down as usual when the tablet is hot.</string>
 
+    <string name="touch_sensitivity_title">Touch sensitivity</string>
+    <string name="touch_sensitivity_summary">For gloves and thick screen protectors</string>
+    <string name="touch_sensitivity_switch">Use higher touch sensitivity</string>
+    <string name="touch_sensitivity_details">The screen also feels light touches, as through a glove or a thick screen protector. A finger or a sleeve close to the screen may then count as a touch: turn it off if the screen reacts without one.</string>
+
     <string name="charge_limit_title">Protect battery</string>
     <string name="charge_limit_summary" formatted="false">Charge to 85%, for a longer battery life</string>
     <string name="charge_limit_switch">Use battery protection</string>
@@ -54,6 +59,11 @@
     <string name="bluetooth_speaker_title">Use tablet as a Bluetooth speaker</string>
     <string name="bluetooth_speaker_summary">Plays the sound of paired phones and computers. Restart the tablet to apply.</string>
     <string name="bluetooth_details">High quality SBC only changes sound that is sent in the SBC codec, and only for devices that support its Dual Channel mode. Turn it off if the sound breaks up. Dual Audio sends all Bluetooth sound in the SBC codec, also to a single device. The tablet\'s volume keys only change the volume of the active device: change the other one\'s on the device itself. With the tablet as a speaker, a phone\'s or a computer\'s media plays on the tablet while they are connected; to stop that for one of them, turn off its media audio in the settings of the paired device.</string>
+
+    <string name="usb_dsp_title">USB headphones battery saver</string>
+    <string name="usb_dsp_summary">The audio processor plays on USB headphones by itself</string>
+    <string name="usb_dsp_switch">Use the audio processor</string>
+    <string name="usb_dsp_details">The tablet\'s main processor sleeps more while USB headphones play. The sound is 16-bit at 48 kHz, and a little later: turn this off for hi-res music, or if a game\'s sound lags. Headphones that can\'t play this way go on as usual. Plug them in again to apply.</string>
 
     <string name="desktop_mode_title">Enable desktop mode for primary display</string>
     <string name="desktop_mode_summary">Keeps the taskbar on the home screen, and opens apps in windows. Restart the tablet to apply.</string>

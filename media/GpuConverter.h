@@ -25,15 +25,22 @@
 namespace gts6lwifi {
 
 /*
- * Converts RGB pictures to NV12 with the GPU, through OpenGL ES, in limited
- * range: as BT.601 up to 720x576, and BT.709 above. The encoded video doesn't
- * say which, and this is what Android's decoders and most others take it for.
+ * Converts RGB pictures with the GPU, through OpenGL ES, to what the video
+ * encoder takes: NV12, or P010 with its ten bits per sample.
  *
  * A converter and its pictures belong to the thread that made them, where the
  * converter's context is current, and the pictures have to go first.
  */
 class GpuConverter {
   public:
+    // The colours of the converted pictures: whose weights of red, green and
+    // blue luma has, and whether the samples use all their values
+    enum class Matrix { kBt601, kBt709, kBt2020 };
+    struct Colors {
+        Matrix matrix;
+        bool fullRange;
+    };
+
     // A buffer to read from
     class RgbPicture {
       public:
@@ -49,18 +56,19 @@ class GpuConverter {
     };
 
     // A buffer to write to, with a framebuffer for each of its planes
-    class Nv12Picture {
+    class YuvPicture {
       public:
-        ~Nv12Picture();
+        ~YuvPicture();
 
       private:
         friend class GpuConverter;
-        Nv12Picture() = default;
+        YuvPicture() = default;
 
         GLuint mRenderbuffers[2] = {};
         GLuint mFramebuffers[2] = {};
         GLsizei mWidth = 0;
         GLsizei mHeight = 0;
+        bool mTenBits = false;
     };
 
     // Returns nullptr if the GPU's driver lacks something
@@ -68,24 +76,31 @@ class GpuConverter {
     ~GpuConverter();
 
     // These return nullptr if the buffer isn't of that kind, or the GPU can't
-    // use it. The pictures keep the memory, but not the AHardwareBuffer. An
-    // NV12 buffer has to be linear, and readable by the CPU, for its layout.
+    // use it. The pictures keep the memory, but not the AHardwareBuffer. A
+    // buffer to write to has to be linear, and readable by the CPU, for its
+    // layout.
     std::unique_ptr<RgbPicture> importRgb(AHardwareBuffer* buffer);
-    std::unique_ptr<Nv12Picture> importNv12(AHardwareBuffer* buffer);
+    std::unique_ptr<YuvPicture> importYuv(AHardwareBuffer* buffer);
 
     // Converts a picture to another of the same size, and waits for the GPU
-    bool convert(const RgbPicture& rgb, const Nv12Picture& nv12);
+    bool convert(const RgbPicture& rgb, const YuvPicture& yuv, const Colors& colors);
 
   private:
     GpuConverter() = default;
     bool initialize();
-    bool attachPlane(Nv12Picture* picture, int plane, int fd, EGLint format, EGLint offset,
+    bool attachPlane(YuvPicture* picture, int plane, int fd, EGLint format, EGLint offset,
                      EGLint stride);
 
     EGLDisplay mDisplay = EGL_NO_DISPLAY;
     EGLContext mContext = EGL_NO_CONTEXT;
-    GLuint mPrograms[2] = {};  // for each plane
-    GLint mWeights[2] = {};    // their uniforms' locations
+    // For each plane, with its uniforms' locations
+    struct Program {
+        GLuint program = 0;
+        GLint weights = -1;
+        GLint offset = -1;
+        GLint unit = -1;
+    };
+    Program mPrograms[2];
 };
 
 }  // namespace gts6lwifi

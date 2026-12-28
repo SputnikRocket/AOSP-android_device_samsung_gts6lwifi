@@ -18,6 +18,7 @@
 #include <android-base/logging.h>
 #include <android-base/properties.h>
 #include <android-base/stringprintf.h>
+#include <android-base/strings.h>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
@@ -310,6 +311,54 @@ constexpr char kJSON_ADPF[] = R"(
         "MaxNumOfCachedSessionMetrics": 100,
         "EnableSFPreferHighCap": true
     }
+}
+)";
+
+constexpr char kJSON_CONDITIONS[] = R"(
+{
+    "Nodes": [
+        {
+            "Name": "MaxFreq",
+            "Path": "@PATH@",
+            "Values": ["9999999", "1708800", "1804800"],
+            "DefaultIndex": 0,
+            "ResetOnInit": true
+        },
+        {
+            "Name": "GameProperty",
+            "Paths": ["vendor.pwhal.mode"],
+            "Values": ["1", "0"],
+            "Type": "Property"
+        }
+    ],
+    "Actions": [
+        {
+            "PowerHint": "GAME",
+            "Node": "GameProperty",
+            "Value": "1",
+            "Duration": 0
+        },
+        {
+            "PowerHint": "WARM",
+            "Node": "MaxFreq",
+            "Value": "1708800",
+            "DisableHint": "GAME",
+            "Duration": 0
+        },
+        {
+            "PowerHint": "WARM_GAME",
+            "Node": "MaxFreq",
+            "Value": "1804800",
+            "EnableHint": "GAME",
+            "Duration": 0
+        },
+        {
+            "PowerHint": "LAUNCH",
+            "Node": "MaxFreq",
+            "Value": "9999999",
+            "Duration": 200
+        }
+    ]
 }
 )";
 
@@ -1189,6 +1238,74 @@ TEST_F(HintManagerTest, OtherConfigs) {
     EXPECT_EQ(other_configs.enableMetricCollection, std::nullopt);
     EXPECT_EQ(other_configs.maxNumOfCachedSessionMetrics, std::nullopt);
     EXPECT_FALSE(other_configs.enableSFPreferHighCap);
+}
+
+// Test node actions that depend on another hint
+TEST_F(HintManagerTest, HintConditions) {
+    TemporaryFile node;
+    TemporaryFile json_file;
+    const std::string json =
+            android::base::StringReplace(kJSON_CONDITIONS, "@PATH@", node.path, false);
+    ASSERT_TRUE(android::base::WriteStringToFile(json, json_file.path)) << strerror(errno);
+    HintManager *hm = HintManager::GetFromJSON(json_file.path);
+    ASSERT_NE(nullptr, hm);
+    std::this_thread::sleep_for(kSLEEP_TOLERANCE_MS);
+    VERIFY_PATH_VALUE(node.path, "9999999");
+
+    // The condition doesn't hold yet
+    EXPECT_TRUE(hm->DoHint("WARM_GAME"));
+    std::this_thread::sleep_for(kSLEEP_TOLERANCE_MS);
+    VERIFY_PATH_VALUE(node.path, "9999999");
+    EXPECT_TRUE(hm->DoHint("WARM"));
+    std::this_thread::sleep_for(kSLEEP_TOLERANCE_MS);
+    VERIFY_PATH_VALUE(node.path, "1708800");
+
+    // The condition changes while the hints are active
+    EXPECT_TRUE(hm->DoHint("GAME"));
+    std::this_thread::sleep_for(kSLEEP_TOLERANCE_MS);
+    VERIFY_PATH_VALUE(node.path, "1804800");
+    EXPECT_TRUE(hm->DoHint("LAUNCH"));
+    std::this_thread::sleep_for(kSLEEP_TOLERANCE_MS);
+    VERIFY_PATH_VALUE(node.path, "9999999");
+    std::this_thread::sleep_for(200ms);
+    VERIFY_PATH_VALUE(node.path, "1804800");
+
+    // The hints change while the condition holds
+    EXPECT_TRUE(hm->EndHint("WARM_GAME"));
+    std::this_thread::sleep_for(kSLEEP_TOLERANCE_MS);
+    VERIFY_PATH_VALUE(node.path, "9999999");
+    EXPECT_TRUE(hm->DoHint("WARM_GAME"));
+    std::this_thread::sleep_for(kSLEEP_TOLERANCE_MS);
+    VERIFY_PATH_VALUE(node.path, "1804800");
+    EXPECT_TRUE(hm->EndHint("GAME"));
+    std::this_thread::sleep_for(kSLEEP_TOLERANCE_MS);
+    VERIFY_PATH_VALUE(node.path, "1708800");
+
+    // A hint that has ended stays off when the condition changes
+    EXPECT_TRUE(hm->EndHint("WARM"));
+    EXPECT_TRUE(hm->DoHint("GAME"));
+    EXPECT_TRUE(hm->EndHint("GAME"));
+    std::this_thread::sleep_for(kSLEEP_TOLERANCE_MS);
+    VERIFY_PATH_VALUE(node.path, "9999999");
+}
+
+// Test parsing node actions that depend on an unusable hint
+TEST_F(HintManagerTest, ParseBadHintConditions) {
+    const std::string json =
+            android::base::StringReplace(kJSON_CONDITIONS, "@PATH@", files_[0]->path, false);
+    const auto parse = [&json](const std::string &from, const std::string &to) {
+        const std::string changed = android::base::StringReplace(json, from, to, false);
+        return HintManager::ParseActions(changed, HintManager::ParseNodes(changed)).size();
+    };
+    EXPECT_EQ(4u, parse("", ""));
+    // Unknown hint
+    EXPECT_EQ(0u, parse(R"("EnableHint": "GAME")", R"("EnableHint": "NO_SUCH_HINT")"));
+    // The hint itself
+    EXPECT_EQ(0u, parse(R"("DisableHint": "GAME")", R"("DisableHint": "WARM")"));
+    // A hint with a timeout
+    EXPECT_EQ(0u, parse(R"("EnableHint": "GAME")", R"("EnableHint": "LAUNCH")"));
+    // A timeout of its own
+    EXPECT_EQ(0u, parse(R"("Duration": 200)", R"("EnableHint": "GAME", "Duration": 200)"));
 }
 
 TEST_F(HintManagerTest, EnableFlag) {

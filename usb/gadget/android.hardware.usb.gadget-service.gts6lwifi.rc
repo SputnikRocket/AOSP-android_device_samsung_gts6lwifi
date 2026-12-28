@@ -1,0 +1,4 @@
+service vendor.usb-gadget-gts6lwifi /vendor/bin/hw/android.hardware.usb.gadget-service.gts6lwifi
+    class hal
+    user system
+    group system shell mtp

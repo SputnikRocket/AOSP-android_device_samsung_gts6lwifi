@@ -1,0 +1,25 @@
+minigbm: msm: Let the video encoder take P010
+
+Venus encodes HEVC with 10 bits per sample from it, not only on the SC7280, and
+reads the layout that these buffers have.
+
+---
+diff --git a/msm.c b/msm.c
+index 7a7bf3f..63f0e7a 100644
+--- a/msm.c
++++ b/msm.c
+@@ -269,11 +269,9 @@ static int msm_init(struct driver *drv)
+ 	/* Android CTS tests require this. */
+ 	drv_add_combination(drv, DRM_FORMAT_BGR888, &LINEAR_METADATA, BO_USE_SW_MASK);
+ 
+-	/* The display takes the 10 bit pictures of HDR video as they are. */
+-	drv_modify_combination(drv, DRM_FORMAT_P010, &LINEAR_METADATA, BO_USE_SCANOUT);
+-#ifdef SC_7280
+-	drv_modify_combination(drv, DRM_FORMAT_P010, &LINEAR_METADATA, BO_USE_HW_VIDEO_ENCODER);
+-#endif
++	/* The display and the video encoder take the 10 bit pictures of HDR video as they are. */
++	drv_modify_combination(drv, DRM_FORMAT_P010, &LINEAR_METADATA,
++			       BO_USE_SCANOUT | BO_USE_HW_VIDEO_ENCODER);
+ 
+ 	drv_modify_linear_combinations(drv);
+ 

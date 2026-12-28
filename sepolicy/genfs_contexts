@@ -47,11 +47,24 @@ genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c8c000.serial/wakeup		u:
 # The keyboard cover's, whose keys wake the tablet
 genfscon sysfs   /devices/platform/soc@0/ac0000.geniqup/a80000.i2c/i2c-7/7-002a/wakeup	u:object_r:sysfs_wakeup:s0
 # The touchscreen's, which wakes the tablet on a double tap, and whether it
-# may, which the power HAL sets
+# does, which the power HAL sets
 genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c80000.i2c/i2c-3/3-0049/wakeup	u:object_r:sysfs_wakeup:s0
-genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c80000.i2c/i2c-3/3-0049/power/wakeup	u:object_r:sysfs_gts6lwifi_touch_wakeup:s0
+genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c80000.i2c/i2c-3/3-0049/double_tap	u:object_r:sysfs_gts6lwifi_touch_wakeup:s0
 # Its game mode, which the power HAL sets while a game is in front
 genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c80000.i2c/i2c-3/3-0049/game_mode	u:object_r:sysfs_gts6lwifi_touch_game_mode:s0
+# Whether it reports a single tap, which the sensors HAL sets
+genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c80000.i2c/i2c-3/3-0049/single_tap	u:object_r:sysfs_gts6lwifi_touch_single_tap:s0
+# What init sets: the glove mode, and whether there is an external display
+genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c80000.i2c/i2c-3/3-0049/external_display	u:object_r:sysfs_gts6lwifi_touch_control:s0
+genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c80000.i2c/i2c-3/3-0049/glove_mode	u:object_r:sysfs_gts6lwifi_touch_control:s0
+# The S Pen's digitizer (I2C14, bus 6): its wakeup sources, the pen's battery,
+# which the health HAL lists, and what the sensors HAL sets: whether the pen may
+# wake the tablet, and whether it may be charged
+genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c90000.i2c/i2c-6/6-0056/wakeup	u:object_r:sysfs_wakeup:s0
+genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c90000.i2c/i2c-6/6-0056/power/wakeup	u:object_r:sysfs_gts6lwifi_spen_control:s0
+genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c90000.i2c/i2c-6/6-0056/power_supply	u:object_r:sysfs_batteryinfo:s0
+genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c90000.i2c/i2c-6/6-0056/power_supply/wacom-w9000-pen/charge_behaviour	u:object_r:sysfs_gts6lwifi_spen_control:s0
+genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c90000.i2c/i2c-6/6-0056/power_supply/wacom-w9000-pen/wakeup	u:object_r:sysfs_wakeup:s0
 # The SM5705's charger (I2C4), which the health HAL lists
 genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0049/power_supply	u:object_r:sysfs_batteryinfo:s0
 # Its controls, which the health HAL sets: whether it may charge, and its
@@ -71,6 +84,10 @@ genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0025/
 # lines (the S2MM005's), and D+ and D- (the SM5705's MUIC, on I2C4)
 genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c94000.i2c/i2c-5/5-0033/usb_data_enabled	u:object_r:sysfs_gts6lwifi_usb_data:s0
 genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0025/usb_data_enabled	u:object_r:sysfs_gts6lwifi_usb_data:s0
+# The USB device controller, whose speed the USB gadget HAL reads
+genfscon sysfs   /devices/platform/soc@0/a6f8800.usb/a600000.usb/udc	u:object_r:sysfs_usb:s0
+# How much the tablet may draw from the port, which the USB HAL sets
+genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0025/power_supply/sm5705-usb/input_current_limit	u:object_r:sysfs_gts6lwifi_usb_power:s0
 # The kernel's firmware search path, which tqftpserv reads
 genfscon sysfs   /module/firmware_class/parameters/path				u:object_r:sysfs_gts6lwifi_fw_path:s0
 # The Wi-Fi driver's MAC address, which init sets

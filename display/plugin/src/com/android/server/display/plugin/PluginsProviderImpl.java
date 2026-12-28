@@ -18,8 +18,10 @@ package com.android.server.display.plugin;
 
 import android.content.Context;
 
+import org.gts6lwifi.display.ExternalDisplayPlugin;
 import org.gts6lwifi.display.SunlightBoostPlugin;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
@@ -29,9 +31,11 @@ public class PluginsProviderImpl implements PluginsProvider {
     public List<Plugin> getPlugins(Context context, PluginStorage storage,
             PluginManager.PluginProviderDependencies dependencies,
             Set<PluginType<?>> enabledTypes) {
-        if (!enabledTypes.contains(PluginType.HDR_BOOST_OVERRIDE)) {
-            return List.of();
+        List<Plugin> plugins = new ArrayList<>();
+        plugins.add(new ExternalDisplayPlugin(context));
+        if (enabledTypes.contains(PluginType.HDR_BOOST_OVERRIDE)) {
+            plugins.add(new SunlightBoostPlugin(context, storage));
         }
-        return List.of(new SunlightBoostPlugin(context, storage));
+        return plugins;
     }
 }

@@ -1,5 +1,10 @@
 # The user's choices in the tablet's settings app (settings/), which vendor
-# processes follow: the sunlight boost (init.gts6lwifi.rc), the surround sound
-# (audio/) and the tablet as a Bluetooth speaker (init.gts6lwifi.rc). The
-# Bluetooth stack follows two, too: the high quality SBC and Dual Audio.
+# processes follow: the sunlight boost and the touch sensitivity
+# (init.gts6lwifi.rc), the surround sound and USB headphones (audio/), and the
+# tablet as a Bluetooth speaker (init.gts6lwifi.rc). The Bluetooth stack
+# follows two, too: the high quality SBC and Dual Audio.
 system_restricted_prop(gts6lwifi_settings_prop)
+
+# Whether an external display is on, which init tells the touchscreen
+# (init.gts6lwifi.rc)
+system_restricted_prop(gts6lwifi_display_prop)

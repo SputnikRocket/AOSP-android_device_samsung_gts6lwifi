@@ -1,0 +1,2 @@
+# The S Pen's service (sensors/spen)
+vendor.gts6lwifi.spen.ISPen/default	u:object_r:gts6lwifi_spen_service:s0

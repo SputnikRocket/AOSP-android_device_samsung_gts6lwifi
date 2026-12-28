@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <vector>
 
 struct mixer;
 
@@ -44,6 +45,9 @@ class CardMixer {
 
     // A block of bytes, from its start
     bool setBytes(const char* name, const uint8_t* data, size_t size);
+
+    // A block of bytes, whole; empty if it can't be read
+    std::vector<uint8_t> getBytes(const char* name);
 
     // A word of a DSP's memory, which its control has in big-endian order
     bool setWord(const char* name, uint32_t value);

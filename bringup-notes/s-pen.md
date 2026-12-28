@@ -1,21 +1,88 @@
 # S Pen
 
-The S Pen needs no HAL and no configuration: the kernel's digitizer driver
-(`wacom_w9000`) is an input device, a touchscreen with a pen, from which the
-framework takes position, pressure, tilt, hovering, the side button and the
-eraser for its stylus events. AOSP's defaults show a pointer under a hovering
-stylus (`config_enableStylusPointerIcon`).
+The pen reaches Android in three ways, all of it to be tested on the tablet:
 
-**Untested on the tablet** so far.
+* **On the screen**, the kernel's digitizer driver (`wacom_w9000`) is an input
+  device, a touchscreen with a pen, from which the framework takes position,
+  pressure, tilt, hovering, the side button and the eraser for its stylus
+  events. AOSP's defaults show a pointer under a hovering stylus
+  (`config_enableStylusPointerIcon`).
+* **On the dark screen**, the button held over the screen opens the default
+  notes app (Settings, Apps, Default apps), also over the lock screen, and a
+  double tap turns the screen on (`input/Wacom_W9021_Digitizer.kl`).
+* **In the air**, over Bluetooth. The app in [`spen/`](../spen) finds the pen
+  when it is put on the tablet's back, pairs with it and stays connected. The
+  button's press, double press, hold, and hold with a movement each do what
+  Settings, Connected devices, S Pen says. With the camera open, a press takes
+  a picture. Bluetooth's page in Settings shows the pen's battery.
 
-* The kernel says whether the pen is on the tablet's back (`SW_PEN_INSERTED`),
-  as on stock. AOSP does nothing with that switch.
-* Not there: the pen's Bluetooth button and gestures ("air actions"), for
-  which LineageOS has a HAL and an app of its own, writing on the dark screen,
-  and updates of the digitizer's firmware.
+What the hardware knows of the pen is in sensors that apps find by their type
+([`sensors/spen`](../sensors/spen)). They don't wake the tablet:
 
-To check: `adb shell dumpsys input` lists "Wacom W9021 Digitizer", with the
-source STYLUS and the device type TOUCH_SCREEN; Developer options, Pointer
-location draws its events.
+| Type | Values |
+| --- | --- |
+| `com.samsung.sensor.spen_detector` | 1 with the pen on the tablet's back, else 0 |
+| `com.samsung.sensor.spen_battery` | The battery's level in percent, -1 while it isn't known, and whether it is charged |
+| `com.samsung.sensor.spen_button` | 1 with the button held, else 0 |
+| `com.samsung.sensor.spen_motion` | How far the pen moved in the air to the right and up, with its button held |
+
+The pen's position, pressure and tilt are input events only, which go to the
+app that is written in. As sensors, any app could read along.
+
+Not there: the pen's raw motion values, whose Bluetooth characteristic
+nothing describes, and updates of the digitizer's firmware, which already is
+stock's newest (0x402a).
+
+To check:
+- `adb shell dumpsys input` lists "Wacom W9021 Digitizer", with the source
+  STYLUS and the device type TOUCH_SCREEN; Developer options, Pointer location
+  draws its events.
+- `adb shell dumpsys sensorservice` lists the four sensors, and has their last
+  events as the pen is put on the back, taken off, and its button pressed.
+- Settings, Connected devices, S Pen says "Connected" within a minute of the
+  pen being put on the back, with the battery's level.
+- With the tablet unplugged and asleep: the button held over the screen opens
+  the notes app, a double tap turns the screen on. If either drains the
+  battery, "Use the pen on the dark screen" turns both off.
 
 See also: the kernel tree's bringup-notes/s-pen.md, which has the driver's changelog.
+
+## Changelog
+
+- 2026-12-28 `f304b49` **sensors: Expose the S Pen as sensors**
+  The pen writes, but the rest of what the hardware knows of it was nowhere
+  to be found: Android drops the switch for the pen on the tablet's back,
+  and has no place for the pen's battery.
+
+  Add a sub-HAL to the sensors HAL with four sensors: whether the pen is on
+  the back, its battery's level and whether it is charged, its button, and
+  its movement in the air while the button is held. The kernel's digitizer
+  knows the first and the charging. The rest comes from the pen over
+  Bluetooth, for which the sub-HAL has a service,
+  vendor.gts6lwifi.spen.ISPen. The service also sets whether the pen may be
+  charged, and whether it may wake the tablet.
+
+  The pen's position, pressure and tilt stay input events, for the app that
+  is written in: as sensors, any app could read along.
+
+- 2026-12-28 `b93e7ca` **spen: Add the S Pen's app**
+  Connects to the pen over Bluetooth, as stock does: the pen is found when
+  it is put on the tablet's back, paired, and stays connected. Its button
+  then does what the user chose in Settings, Connected devices, S Pen, for a
+  press, two presses, a hold, and a hold with a movement in one of four
+  directions; with the camera open, a press takes a picture. Over the
+  screen, the button is left to the app there.
+
+  What the pen reports goes to its sensors, and its battery also to its page
+  in Settings, Bluetooth. The protocol is the one LineageOS's SPenActions
+  speaks.
+
+  It can also open the notes app when the pen is taken off, and says whether
+  the pen may wake the tablet.
+
+- 2026-12-28 `6b1ca97` **input: Open the notes app with the S Pen on the dark screen**
+  With the screen off, the kernel reports the pen's button held over it as
+  KEY_MEMO, and the pen's double tap as KEY_WAKEUP. Map the first to the
+  stylus button with which Android opens the default notes app, also over
+  the lock screen, have both wake the tablet, and turn on the default notes
+  app, which AOSP leaves off.

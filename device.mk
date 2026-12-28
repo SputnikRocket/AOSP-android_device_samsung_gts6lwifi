@@ -100,8 +100,9 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     Gts6lwifiSettings
 
-# Keeps the interface's brightness under HDR with the sunlight boost on: loaded
-# by the display service, from the path in the framework's overlay. Not in
+# Keeps the interface's brightness under HDR with the sunlight boost on, and
+# tells the touchscreen of an external display: loaded by the display service,
+# from the path in the framework's overlay. Not in
 # PRODUCT_STANDALONE_SYSTEM_SERVER_JARS: the build looks for those outside of
 # any Soong namespace, and this tree is one.
 PRODUCT_PACKAGES += \
@@ -212,17 +213,26 @@ PRODUCT_VENDOR_PROPERTIES += \
     vendor.hwc.drm.device=/dev/dri/card1
 
 # HDR (HDR10 and HLG) and wide colour. The panel takes neither as a signal:
-# SurfaceFlinger tone-maps HDR on the GPU, to Display P3, which is the panel's
-# native gamut to within a few percent, and the composer switches the panel
-# between that (the driver's auto) and the stock calibration's sRGB
-# (patches/external/drm_hwcomposer). The luminance is stock's, from its
-# panel's device tree: at most, at most on average, and black, in nits.
+# HDR is tone-mapped, to Display P3, which is the panel's native gamut to
+# within a few percent, and the composer switches the panel between that (the
+# driver's auto) and the stock calibration's sRGB. The display controller
+# converts each window's colours, with the curves that SurfaceFlinger has the
+# GPU use otherwise: convert_layer_colors, for which the kernel has to offer
+# colour pipelines (without them, the GPU goes on doing it). All this is in
+# patches/external/drm_hwcomposer. The luminance is stock's, from its panel's
+# device tree: at most, at most on average, and black, in nits.
 PRODUCT_VENDOR_PROPERTIES += \
     ro.surface_flinger.has_HDR_display=true \
     ro.surface_flinger.has_wide_color_display=true \
+    ro.vendor.hwc.drm.convert_layer_colors=true \
     ro.vendor.hwc.drm.panel_color_mode_path=/sys/bus/mipi-dsi/devices/ae94000.dsi.0/screen_mode \
     ro.vendor.hwc.drm.panel_color_modes=native:auto,srgb:srgb,display_p3:auto \
     ro.vendor.hwc.drm.panel_hdr_luminance=564.3,200,0.6134
+
+# The panel is lit at the backlight's level 0, its darkest (2 nits), where
+# the composer otherwise starts at level 1
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.vendor.hwc.drm.backlight_lit_at_zero=true
 
 # 2560x1600 on 10.5": 287 dpi
 PRODUCT_VENDOR_PROPERTIES += \
@@ -250,6 +260,7 @@ PRODUCT_COPY_FILES += \
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/tablet_core_hardware.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/tablet_core_hardware.xml \
     frameworks/native/data/etc/android.hardware.touchscreen.multitouch.jazzhand.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.touchscreen.multitouch.jazzhand.xml \
+    frameworks/native/data/etc/android.hardware.usb.accessory.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.usb.accessory.xml \
     frameworks/native/data/etc/android.hardware.usb.host.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.usb.host.xml \
     frameworks/native/data/etc/android.software.freeform_window_management.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.freeform_window_management.xml \
     frameworks/native/data/etc/android.software.midi.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.midi.xml
@@ -291,6 +302,17 @@ PRODUCT_COPY_FILES += \
 PRODUCT_PACKAGES += \
     android.hardware.usb-service.gts6lwifi
 
+# What the tablet is to a computer: the USB gadget HAL (usb/gadget/), over the
+# functions in init.gts6lwifi.usb.rc. The webcam is AOSP's DeviceAsWebcam app,
+# accessory mode its aoad (with a patch from patches/build/release): both only
+# start with these properties.
+PRODUCT_PACKAGES += \
+    android.hardware.usb.gadget-service.gts6lwifi
+
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.usb.userspace.aoa.enabled=true \
+    ro.usb.uvc.enabled=true
+
 # Power and thermal: the Pixel HALs (pixel/, as AOSP last released them),
 # configured for this tablet. Power: libperfmgr's, which raises and caps the
 # CPU and GPU frequencies for Android's hints (power/powerhint.json, with
@@ -328,7 +350,7 @@ PRODUCT_PACKAGES += \
 # set. The Bluetooth, USB and remote submix modules, and the effects (in
 # AOSP's audio APEX, whose core service this device's replaces), are AOSP's:
 # headphones play without the speakers' tuning; Bluetooth ones with the surround
-# sound, if the user turned it on.
+# sound, and USB ones by the ADSP, if the user turned that on.
 PRODUCT_PACKAGES += \
     com.android.hardware.audio \
     com.android.hardware.audio.gts6lwifi \
@@ -433,16 +455,24 @@ PRODUCT_PACKAGES += \
     gts6lwifi_hexagonrpcd_ssc_core
 
 # The sensors HAL: AOSP's multi-HAL, with this device's sub-HALs, which
-# hals.conf lists: for the sensor core (sensors/hal), and for the grip
-# sensors, which the kernel drives (sensors/grip)
+# hals.conf lists: for the sensor core (sensors/hal), for the grip sensors and
+# the touchscreen's tap with the screen off, which the kernel drives
+# (sensors/grip, sensors/tap), and for the S Pen (sensors/spen).
+# AOSP's own brings the sensors of Bluetooth and USB devices, such as
+# headphones that track the head.
 PRODUCT_PACKAGES += \
     android.hardware.sensors-service.multihal \
+    sensors.dynamic_sensor_hal \
     sensors.grip.gts6lwifi \
+    sensors.spen.gts6lwifi \
     sensors.ssc.gts6lwifi \
-    sensors.ssc.gts6lwifi.hals.conf
+    sensors.ssc.gts6lwifi.hals.conf \
+    sensors.tap.gts6lwifi
 
-# The sensors stock declares (as LineageOS's tree for the LTE model does)
+# The sensors stock declares (as LineageOS's tree for the LTE model does), and
+# head trackers
 PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.sensor.dynamic.head_tracker.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.dynamic.head_tracker.xml \
     frameworks/native/data/etc/android.hardware.sensor.gyroscope.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.gyroscope.xml \
     frameworks/native/data/etc/android.hardware.sensor.light.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.light.xml \
     frameworks/native/data/etc/android.hardware.sensor.stepcounter.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.stepcounter.xml \
@@ -473,12 +503,20 @@ PRODUCT_PACKAGES += \
     gts6lwifi_firmware-5.bin \
     gts6lwifi_regulatory.db
 
+# The S Pen: its app, for the pen's button and battery over Bluetooth (spen/),
+# on system_ext, and the keys of its digitizer
+PRODUCT_PACKAGES += \
+    Gts6lwifiSPen
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/input/Wacom_W9021_Digitizer.kl:$(TARGET_COPY_OUT_VENDOR)/usr/keylayout/Wacom_W9021_Digitizer.kl
+
 # The keyboard cover: the image of the FPGA it is behind, which its driver
 # loads, and its input devices' configuration
 PRODUCT_PACKAGES += \
     gts6lwifi_pogo_gts5l.fw
 PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/input/Vendor_04e8_Product_a035.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/Vendor_04e8_Product_a035.idc
+    $(LOCAL_PATH)/input/Vendor_04e8_Product_a035.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/Vendor_04e8_Product_a035.idc \
+    $(LOCAL_PATH)/input/Vendor_04e8_Product_a035.kl:$(TARGET_COPY_OUT_VENDOR)/usr/keylayout/Vendor_04e8_Product_a035.kl
 
 # Wi-Fi, hotspot (hostapd) and Wi-Fi Direct (wpa_supplicant's P2P device).
 # AOSP's Wi-Fi HAL, with this device's vendor library over nl80211
@@ -500,6 +538,7 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.wifi.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.wifi.xml \
     frameworks/native/data/etc/android.hardware.wifi.direct.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.wifi.direct.xml \
     frameworks/native/data/etc/android.hardware.wifi.passpoint.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.wifi.passpoint.xml \
+    frameworks/native/data/etc/android.hardware.wifi.rtt.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.wifi.rtt.xml \
     $(LOCAL_PATH)/wifi/wpa_supplicant_overlay.conf:$(TARGET_COPY_OUT_VENDOR)/etc/wifi/wpa_supplicant_overlay.conf \
     $(LOCAL_PATH)/wifi/p2p_supplicant_overlay.conf:$(TARGET_COPY_OUT_VENDOR)/etc/wifi/p2p_supplicant_overlay.conf
 
@@ -552,6 +591,7 @@ PRODUCT_PRODUCT_PROPERTIES += \
     persist.bluetooth.opus.enabled=true
 
 DEVICE_MANIFEST_FILE := $(LOCAL_PATH)/manifest.xml
+DEVICE_PRODUCT_COMPATIBILITY_MATRIX_FILE := $(LOCAL_PATH)/compatibility_matrix.xml
 
 # adb asks to trust a computer on the screen, which may not work yet. Keys
 # put in $(GTS6LWIFI_LOCAL_DIR)/adb_keys (adbkey.pub files, one per line;
