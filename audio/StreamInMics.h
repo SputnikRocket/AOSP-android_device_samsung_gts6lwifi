@@ -35,7 +35,8 @@ namespace aidl::android::hardware::audio::core::gts6lwifi {
 
 // The two microphones, on the CS48L33 codec, as one stream: the main
 // microphone for mono, both (sub on the left, main on the right, as stock)
-// for stereo.
+// for stereo. In high resolution, 24 bits and up to 96 kHz, it is another of the
+// ADSP's streams, which records beside the usual one.
 class StreamInMics final : public StreamIn, public StreamCommonImpl {
   public:
     friend class ndk::SharedRefBase;
@@ -44,7 +45,8 @@ class StreamInMics final : public StreamIn, public StreamCommonImpl {
             StreamContext&& context,
             const ::aidl::android::hardware::audio::common::SinkMetadata& sinkMetadata,
             const std::vector<::aidl::android::media::audio::common::MicrophoneInfo>& microphones,
-            std::shared_ptr<MicInput> input, std::shared_ptr<EchoReference> echo);
+            std::shared_ptr<MicInput> input, std::shared_ptr<SharedPcm> sharedPcm,
+            std::shared_ptr<EchoReference> echo);
     ~StreamInMics();
 
     // DriverInterface, on the stream's worker thread
@@ -76,11 +78,15 @@ class StreamInMics final : public StreamIn, public StreamCommonImpl {
     void cancelEcho(int16_t* frames, size_t frameCount);
 
     const int mSampleRate;
-    const size_t mChannels;  // 1 or 2
+    const size_t mChannels;                                        // 1 or 2
+    const ::aidl::android::media::audio::common::PcmType mFormat;  // to Android
+    const bool mHighResolution;
+    const unsigned int mPeriodFrames;
     const MicGains mGains;
     const bool mRecording;  // one that has the microphones' tuning
 
     const std::shared_ptr<MicInput> mInput;
+    const std::shared_ptr<SharedPcm> mSharedPcm;  // in high resolution
     const std::shared_ptr<EchoReference> mEcho;
     std::atomic<bool> mCancelsEcho = false;
 
@@ -88,8 +94,10 @@ class StreamInMics final : public StreamIn, public StreamCommonImpl {
     struct pcm* mPcm = nullptr;
     bool mStarted = false;  // without a PCM: record silence, in real time
     PcmRetry mRetry;
-    std::vector<int16_t> mBuffer;
-    std::optional<MicTuner> mTuner;  // none if the stream isn't tuned
+    std::vector<int32_t> mFrames;             // from the sound card, of either size
+    std::vector<float> mSamples;              // of both microphones
+    std::vector<float> mRecorded;             // the stream's channels
+    std::optional<MicTuner> mTuner;           // none if the stream isn't tuned
     std::optional<EchoCanceller> mCanceller;  // while the effect is on
 };
 

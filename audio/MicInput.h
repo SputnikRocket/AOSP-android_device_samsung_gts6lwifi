@@ -30,7 +30,8 @@ struct MicGains {
 
 // The microphones' settings in the codec, which recordings through the
 // ADSP share with the codec's own DSP, as it listens for a hotword
-// (HotwordDsp.h). A recording has its own; between recordings, the DSP has stock's.
+// (HotwordDsp.h). A recording has its own, and shares them with a second one
+// at the same time; between recordings, the DSP has stock's.
 class MicInput {
   public:
     void startRecording(CardMixer& mixer, const MicGains& gains);
@@ -40,7 +41,7 @@ class MicInput {
 
   private:
     std::mutex mLock;
-    bool mRecords = false;
+    int mRecordings = 0;
     bool mListens = false;
 };
 
