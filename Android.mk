@@ -52,6 +52,7 @@ $(call gts6lwifi-check-patch,external/minigbm/msm.c,video encoder take the 10 bi
 $(call gts6lwifi-check-patch,external/v4l2_codec2/v4l2/V4L2Decoder.cpp,VIDIOC_S_PARM)
 $(call gts6lwifi-check-patch,external/v4l2_codec2/v4l2/V4L2Device.cpp,supportsHEVCHighTier)
 $(call gts6lwifi-check-patch,external/v4l2_codec2/v4l2/V4L2Decoder.cpp,YCBCR_P010)
+$(call gts6lwifi-check-patch,external/v4l2_codec2/v4l2/V4L2Encoder.cpp,mPlanes\[0\].mSize + planes)
 $(call gts6lwifi-check-patch,external/webrtc/Android.bp,//device/samsung/gts6lwifi/audio)
 $(call gts6lwifi-check-patch,frameworks/native/opengl/libs/hooks.h,GL_EXTENSIONS 512)
 $(call gts6lwifi-check-patch,vendor/mesa3d/src/freedreno/vulkan/tu_knl_drm.cc,64 \* 1024)
