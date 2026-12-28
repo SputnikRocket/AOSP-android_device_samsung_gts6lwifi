@@ -21,6 +21,7 @@
 #include "EchoCanceller.h"
 #include "HotwordDsp.h"
 #include "MicInput.h"
+#include "SoundCard.h"
 #include "SpeakerAmps.h"
 #include "StreamOutDisplayPort.h"
 #include "StreamOutSpeakers.h"
@@ -66,6 +67,7 @@ class PrimaryModule final : public Module {
     const std::shared_ptr<MicInput> mMicInput;
     const std::shared_ptr<HotwordDsp> mHotwordDsp;
     const std::shared_ptr<DisplayPortOwner> mDisplayPort;
+    const std::shared_ptr<SharedPcm> mSharedPcm;
     const std::shared_ptr<EchoReference> mEcho;  // what the outputs play, for the microphones
 };
 

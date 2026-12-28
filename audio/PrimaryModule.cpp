@@ -119,6 +119,7 @@ PrimaryModule::PrimaryModule(std::unique_ptr<Configuration>&& config,
       mMicInput(std::move(micInput)),
       mHotwordDsp(std::move(hotwordDsp)),
       mDisplayPort(std::make_shared<DisplayPortOwner>()),
+      mSharedPcm(std::make_shared<SharedPcm>()),
       mEcho(std::make_shared<EchoReference>()) {}
 
 // Android reports the rotation when ro.audio.monitorRotation is set
@@ -162,7 +163,7 @@ ndk::ScopedAStatus PrimaryModule::createInputStream(StreamContext&& context,
                                                      microphones, mHotwordDsp);
     }
     return createStreamInstance<StreamInMics>(result, std::move(context), sinkMetadata, microphones,
-                                              mMicInput, mEcho);
+                                              mMicInput, mSharedPcm, mEcho);
 }
 
 ndk::ScopedAStatus PrimaryModule::createOutputStream(
@@ -183,7 +184,7 @@ ndk::ScopedAStatus PrimaryModule::createOutputStream(
     if (pcm == nullptr) {
         return createStreamInstance<StreamOutDisplayPort>(
                 result, std::move(context), sourceMetadata, offloadInfo, isDisplayDirect(flags),
-                mDisplayPort, mEcho);
+                mDisplayPort, mSharedPcm, mEcho);
     }
     return createStreamInstance<StreamOutSpeakers>(result, std::move(context), sourceMetadata,
                                                    offloadInfo, *pcm, mRotation, mAmps, mEcho);
@@ -195,7 +196,7 @@ int32_t PrimaryModule::getNominalLatencyMs(const AudioPortConfig& portConfig) {
     const SpeakerPcm* pcm =
             portConfig.flags.has_value() ? speakerPcmFor(*portConfig.flags) : nullptr;
     return pcm != nullptr ? speakerLatencyMs(*pcm, rate)
-                          : static_cast<int32_t>(displayPeriodFrames(rate) * kPeriodCount * 1000 /
+                          : static_cast<int32_t>(periodFramesAt(rate) * kPeriodCount * 1000 /
                                                  static_cast<unsigned int>(std::max(rate, 1)));
 }
 
@@ -222,8 +223,8 @@ ndk::ScopedAStatus PrimaryModule::calculateBufferSizeFrames(const AudioFormatDes
         return ndk::ScopedAStatus::ok();
     }
     const SpeakerPcm* pcm = speakerPcmFor(flags);
-    *bufferSizeFrames = static_cast<int32_t>(pcm != nullptr ? pcm->periodFrames
-                                                            : displayPeriodFrames(sampleRateHz));
+    *bufferSizeFrames =
+            static_cast<int32_t>(pcm != nullptr ? pcm->periodFrames : periodFramesAt(sampleRateHz));
     return ndk::ScopedAStatus::ok();
 }
 
