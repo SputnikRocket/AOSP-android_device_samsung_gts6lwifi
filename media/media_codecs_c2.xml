@@ -119,6 +119,8 @@
             <Feature name="bitrate-modes" value="VBR,CBR,CQ" />
             <Feature name="intra-refresh" />
             <Feature name="qp-bounds" />
+            <Feature name="hdr-editing" />
+            <Feature name="hlg-editing" />
             <Limit name="performance-point-4096x2304" value="56" />
             <Limit name="performance-point-4096x2160" value="60" />
             <Limit name="performance-point-3840x2160" value="60" />
