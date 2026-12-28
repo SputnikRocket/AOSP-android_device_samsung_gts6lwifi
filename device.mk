@@ -266,6 +266,14 @@ ifeq ($(GTS6LWIFI_SECURE_KEYS),true)
 PRODUCT_PACKAGES += \
     android.hardware.security.keymint-service.gts6lwifi
 
+# The fingerprint sensor under the display (fingerprint/README.md). Its
+# application's tokens only count for keys of that KeyMint.
+PRODUCT_PACKAGES += \
+    android.hardware.biometrics.fingerprint-service.gts6lwifi
+
+PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.fingerprint.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.fingerprint.xml
+
 # The application can't make keys that only work early at boot, which
 # keystore2 would take by default: it uses one up at each boot instead
 PRODUCT_VENDOR_PROPERTIES += \

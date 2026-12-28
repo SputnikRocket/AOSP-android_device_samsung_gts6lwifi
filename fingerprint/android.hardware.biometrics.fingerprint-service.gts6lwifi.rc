@@ -1,0 +1,26 @@
+# What the application last made of the sensor's calibration
+on post-fs-data
+    mkdir /data/vendor/fingerprint 0700 system system
+
+# Load Samsung's trusted applications for the fingerprint sensor, and for the
+# key that its tokens are signed with, from the firmware partition, and keep
+# them loaded. The driver is loaded by then (keymint/).
+service vendor.qsee-dualfp /vendor/bin/qsee-app-loader qcom/sm8150/samsung/gts6lwifi/dualfp
+    class hal
+    user system
+    group system
+    capabilities SYS_ADMIN
+    stdio_to_kmsg
+
+service vendor.qsee-authhat /vendor/bin/qsee-app-loader qcom/sm8150/samsung/gts6lwifi/authhat
+    class hal
+    user system
+    group system
+    capabilities SYS_ADMIN
+    stdio_to_kmsg
+
+service vendor.fingerprint-gts6lwifi /vendor/bin/hw/android.hardware.biometrics.fingerprint-service.gts6lwifi
+    interface aidl android.hardware.biometrics.fingerprint.IFingerprint/default
+    class late_start
+    user system
+    group system

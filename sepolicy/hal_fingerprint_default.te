@@ -1,0 +1,24 @@
+# The fingerprint HAL on Samsung's trusted applications (fingerprint/)
+allow hal_fingerprint_default tee_device:chr_file rw_file_perms;
+
+# The time of the application that signs the tokens, by the KeyMint HAL
+# (keymint/)
+hal_client_domain(hal_fingerprint_default, hal_keymint)
+
+# The sensor's power and reset
+allow hal_fingerprint_default gts6lwifi_gpio_device:chr_file rw_file_perms;
+
+# The panel has to be at its brightest to light a finger
+allow hal_fingerprint_default sysfs_gts6lwifi_backlight:dir r_dir_perms;
+allow hal_fingerprint_default sysfs_gts6lwifi_backlight:lnk_file r_file_perms;
+allow hal_fingerprint_default sysfs_gts6lwifi_backlight:file rw_file_perms;
+
+# The application asks for the battery's temperature
+allow hal_fingerprint_default sysfs_batteryinfo:dir r_dir_perms;
+allow hal_fingerprint_default sysfs_batteryinfo:file r_file_perms;
+
+# The factory's calibration of the sensor, on stock's sec_efs, mounted
+# read-only
+allow hal_fingerprint_default mnt_vendor_file:dir search;
+allow hal_fingerprint_default gts6lwifi_efs_file:dir search;
+allow hal_fingerprint_default gts6lwifi_efs_file:file r_file_perms;

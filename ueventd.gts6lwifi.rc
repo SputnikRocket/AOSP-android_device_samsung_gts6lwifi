@@ -36,6 +36,11 @@ subsystem usbmisc
 # The secure world's trusted applications (qsee-supplicant)
 /dev/tee*                 0600   system     system
 
+# The GPIO chips. The fingerprint HAL drives its sensor's power and reset with
+# the one that the kernel has for just those (fingerprint/). Its number isn't
+# fixed, so they all are the system user's; SELinux keeps the rest out.
+/dev/gpiochip*            0600   system     system
+
 # The Bluetooth HAL blocks Bluetooth while it's off, and unblocks it
 /dev/rfkill               0660   bluetooth  bluetooth
 

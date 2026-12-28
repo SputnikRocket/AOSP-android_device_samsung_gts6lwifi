@@ -54,6 +54,13 @@
 # KeyMint and Gatekeeper on one of them (keymint/)
 /vendor/bin/hw/android\.hardware\.security\.keymint-service\.gts6lwifi	u:object_r:hal_keymint_default_exec:s0
 
+# The fingerprint HAL (fingerprint/), and what it keeps of the sensor's
+# calibration
+/vendor/bin/hw/android\.hardware\.biometrics\.fingerprint-service\.gts6lwifi	u:object_r:hal_fingerprint_default_exec:s0
+/data/vendor/fingerprint(/.*)?						u:object_r:fingerprint_vendor_data_file:s0
+# Its sensor's lines are one of these. The others are the SoC's and the PMICs'.
+/dev/gpiochip[0-9]+							u:object_r:gts6lwifi_gpio_device:s0
+
 # The kernel's switch for radios, for the Bluetooth HAL
 /dev/rfkill							u:object_r:gts6lwifi_rfkill_device:s0
 
