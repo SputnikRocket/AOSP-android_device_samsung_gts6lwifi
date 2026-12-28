@@ -90,6 +90,10 @@ type sysfs_gts6lwifi_camera, sysfs_type, fs_type;
 # The grip sensors, which the sensors HAL reads and sets (sensors/grip)
 type sysfs_gts6lwifi_grip, sysfs_type, fs_type;
 
+# Whether the S Pen may wake the tablet, and whether it may be charged, which
+# the sensors HAL sets (sensors/spen)
+type sysfs_gts6lwifi_spen_control, sysfs_type, fs_type;
+
 # The processor's and the charger's thermistors
 type sysfs_gts6lwifi_thermistor, sysfs_type, fs_type;
 

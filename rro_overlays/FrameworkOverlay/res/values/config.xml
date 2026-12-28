@@ -49,6 +49,14 @@
     <integer name="config_autoBrightnessBrighteningLightDebounce">2000</integer>
     <integer name="config_autoBrightnessDarkeningLightDebounce">6000</integer>
 
+    <!-- The screen's white follows the colour of the light around it (Settings,
+         Display, off by default), from the ambient light sensor's colour
+         temperature (sensors/hal). Android's own figures for an sRGB display
+         fit, as that is the colour space the composer sets outside wide-gamut
+         content -->
+    <bool name="config_displayWhiteBalanceAvailable">true</bool>
+    <string name="config_displayWhiteBalanceColorTemperatureSensorName" translatable="false">org.gts6lwifi.sensor.color_temperature</string>
+
     <!-- Doze, which AOSP leaves off: with the screen off and on battery, the
          device idle controller holds apps' jobs, alarms and network access
          to maintenance windows, and spaces those out once the tablet has
@@ -125,6 +133,10 @@
          (Settings, Security & privacy, and tiles in Quick Settings) -->
     <bool name="config_supportsMicToggle">true</bool>
     <bool name="config_supportsCamToggle">true</bool>
+
+    <!-- A default notes app (Settings, Apps, Default apps), which the S Pen
+         opens with its button held over the dark screen (input/) -->
+    <bool name="config_enableDefaultNotes">true</bool>
 
     <!-- A setting of its own for the keyboard's vibration, without a strength:
          the motor is on or off -->

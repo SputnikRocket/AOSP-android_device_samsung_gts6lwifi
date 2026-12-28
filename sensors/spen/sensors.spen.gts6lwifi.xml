@@ -1,0 +1,9 @@
+<!-- The S Pen's service, which its sensors' sub-HAL has in the sensors HAL's
+     process -->
+<manifest version="1.0" type="device">
+    <hal format="aidl">
+        <name>vendor.gts6lwifi.spen</name>
+        <version>1</version>
+        <fqname>ISPen/default</fqname>
+    </hal>
+</manifest>

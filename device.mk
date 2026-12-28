@@ -432,16 +432,22 @@ PRODUCT_PACKAGES += \
     gts6lwifi_hexagonrpcd_ssc_core
 
 # The sensors HAL: AOSP's multi-HAL, with this device's sub-HALs, which
-# hals.conf lists: for the sensor core (sensors/hal), and for the grip
-# sensors, which the kernel drives (sensors/grip)
+# hals.conf lists: for the sensor core (sensors/hal), for the grip sensors,
+# which the kernel drives (sensors/grip), and for the S Pen (sensors/spen).
+# AOSP's own brings the sensors of Bluetooth and USB devices, such as
+# headphones that track the head.
 PRODUCT_PACKAGES += \
     android.hardware.sensors-service.multihal \
+    sensors.dynamic_sensor_hal \
     sensors.grip.gts6lwifi \
+    sensors.spen.gts6lwifi \
     sensors.ssc.gts6lwifi \
     sensors.ssc.gts6lwifi.hals.conf
 
-# The sensors stock declares (as LineageOS's tree for the LTE model does)
+# The sensors stock declares (as LineageOS's tree for the LTE model does), and
+# head trackers
 PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.sensor.dynamic.head_tracker.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.dynamic.head_tracker.xml \
     frameworks/native/data/etc/android.hardware.sensor.gyroscope.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.gyroscope.xml \
     frameworks/native/data/etc/android.hardware.sensor.light.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.light.xml \
     frameworks/native/data/etc/android.hardware.sensor.stepcounter.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.stepcounter.xml \
@@ -472,12 +478,20 @@ PRODUCT_PACKAGES += \
     gts6lwifi_firmware-5.bin \
     gts6lwifi_regulatory.db
 
+# The S Pen: its app, for the pen's button and battery over Bluetooth (spen/),
+# on system_ext, and the keys of its digitizer
+PRODUCT_PACKAGES += \
+    Gts6lwifiSPen
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/input/Wacom_W9021_Digitizer.kl:$(TARGET_COPY_OUT_VENDOR)/usr/keylayout/Wacom_W9021_Digitizer.kl
+
 # The keyboard cover: the image of the FPGA it is behind, which its driver
 # loads, and its input devices' configuration
 PRODUCT_PACKAGES += \
     gts6lwifi_pogo_gts5l.fw
 PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/input/Vendor_04e8_Product_a035.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/Vendor_04e8_Product_a035.idc
+    $(LOCAL_PATH)/input/Vendor_04e8_Product_a035.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/Vendor_04e8_Product_a035.idc \
+    $(LOCAL_PATH)/input/Vendor_04e8_Product_a035.kl:$(TARGET_COPY_OUT_VENDOR)/usr/keylayout/Vendor_04e8_Product_a035.kl
 
 # Wi-Fi, hotspot (hostapd) and Wi-Fi Direct (wpa_supplicant's P2P device).
 # AOSP's Wi-Fi HAL, with this device's vendor library over nl80211
@@ -551,6 +565,7 @@ PRODUCT_PRODUCT_PROPERTIES += \
     persist.bluetooth.opus.enabled=true
 
 DEVICE_MANIFEST_FILE := $(LOCAL_PATH)/manifest.xml
+DEVICE_PRODUCT_COMPATIBILITY_MATRIX_FILE := $(LOCAL_PATH)/compatibility_matrix.xml
 
 # adb asks to trust a computer on the screen, which may not work yet. Keys
 # put in $(GTS6LWIFI_LOCAL_DIR)/adb_keys (adbkey.pub files, one per line;

@@ -1,0 +1,59 @@
+//
+// Copyright (C) 2026 The Android Open Source Project
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+
+package {
+    default_applicable_licenses: ["device_samsung_gts6lwifi_license"],
+}
+
+// The S Pen's app: holds the Bluetooth connection to the pen, does what the
+// user chose for its button and its gestures in the air, and has their page in
+// Settings, in Connected devices. What the pen reports it passes on to the
+// S Pen's sensors (sensors/spen). On system_ext, so absent under a generic
+// system image, under which the pen still writes.
+android_app {
+    name: "Gts6lwifiSPen",
+    srcs: ["src/**/*.java"],
+    resource_dirs: ["res"],
+    certificate: "platform",
+    platform_apis: true,
+    privileged: true,
+    system_ext_specific: true,
+    use_resource_processor: true,
+    required: ["privapp-permissions-gts6lwifi-spen.xml"],
+    static_libs: [
+        "SettingsLibCollapsingToolbarBaseActivity",
+        "SettingsLibFooterPreference",
+        "SettingsLibMainSwitchPreference",
+        "SettingsLibSettingsTheme",
+        "androidx.fragment_fragment",
+        "androidx.preference_preference",
+        "vendor.gts6lwifi.spen-V1-java",
+    ],
+}
+
+// What the pen sends, and its gestures: atest Gts6lwifiSPenTests
+java_test_host {
+    name: "Gts6lwifiSPenTests",
+    srcs: [
+        "src/org/gts6lwifi/spen/ButtonGestures.java",
+        "src/org/gts6lwifi/spen/PenEvent.java",
+        "tests/src/**/*.java",
+    ],
+    static_libs: ["junit"],
+    test_options: {
+        unit_test: true,
+    },
+}

@@ -25,6 +25,6 @@ Vendor policy must not use `coredomain` or label files on the system partition:
 AOSP's Treble labeling check rejects db845c's tinymix domain and its label for
 the system's libdrm, which this tablet doesn't use.
 
-The tablet's settings app has its domain in
+The tablet's settings app and the S Pen's have their domains in
 [`../sepolicy_system_ext`](../sepolicy_system_ext). How to see what would be
 denied, and to enforce the policy: [Security](../README.md#security).

@@ -1,0 +1,11 @@
+# The S Pen's app (spen/), in a domain of its own: it only needs what every app
+# may use, and the S Pen's service in the sensors HAL
+type gts6lwifi_spen, domain, coredomain;
+app_domain(gts6lwifi_spen)
+
+allow gts6lwifi_spen app_api_service:service_manager find;
+# Whether the camera is open
+allow gts6lwifi_spen cameraserver_service:service_manager find;
+
+allow gts6lwifi_spen gts6lwifi_spen_service:service_manager find;
+binder_call(gts6lwifi_spen, hal_sensors_server)
