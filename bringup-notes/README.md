@@ -13,11 +13,11 @@ each. Commits that only edit the documentation are left out.
 | [GPU](gpu.md) | 16 |
 | [Video codecs](video-codecs.md) | 29 |
 | [Cameras](cameras.md) | 24 |
-| [Audio](audio.md) | 60 |
+| [Audio](audio.md) | 62 |
 | [USB-C and DisplayPort](usb-c-and-displayport.md) | 14 |
 | [Battery and charging](battery-and-charging.md) | 27 |
 | [Wi-Fi](wifi.md) | 22 |
-| [Bluetooth](bluetooth.md) | 15 |
+| [Bluetooth](bluetooth.md) | 19 |
 | [Remote processors](remote-processors.md) | 12 |
 | [Location](location.md) | 12 |
 | [Sensors](sensors.md) | 41 |
