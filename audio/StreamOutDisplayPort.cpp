@@ -73,10 +73,12 @@ bool setRoute(bool on) {
 
 StreamOutDisplayPort::StreamOutDisplayPort(StreamContext&& context,
                                            const SourceMetadata& sourceMetadata,
-                                           const std::optional<AudioOffloadInfo>& offloadInfo)
+                                           const std::optional<AudioOffloadInfo>& offloadInfo,
+                                           std::shared_ptr<EchoReference> echo)
     : StreamOut(std::move(context), offloadInfo),
       StreamCommonImpl(&mContextInstance, sourceMetadata),
-      mSampleRate(getContext().getSampleRate()) {}
+      mSampleRate(getContext().getSampleRate()),
+      mEcho(std::move(echo)) {}
 
 StreamOutDisplayPort::~StreamOutDisplayPort() {
     cleanupWorker();
@@ -116,15 +118,22 @@ StreamOutDisplayPort::~StreamOutDisplayPort() {
 }
 
 ::android::status_t StreamOutDisplayPort::standby() {
-    closePcm();
+    shutdown();
     return ::android::OK;
 }
 
 ::android::status_t StreamOutDisplayPort::start() {
-    if (mPcm != nullptr || mDiscard) {
+    if (mStarted) {
         return ::android::OK;  // resuming after a pause
     }
+    mStarted = true;
+    openPcm();
+    return ::android::OK;
+}
 
+// Without the PCM, Android's playback goes on, and the log says why there is
+// no sound
+void StreamOutDisplayPort::openPcm() {
     struct pcm_config config = {};
     config.channels = kChannels;
     config.rate = mSampleRate;
@@ -138,38 +147,48 @@ StreamOutDisplayPort::~StreamOutDisplayPort() {
     mPcm = pcm_open(kCard, kDevice, PCM_OUT | PCM_MONOTONIC, &config);
     // The DisplayPort link may be down: that shows when the ADSP's port starts, in prepare
     if (!pcm_is_ready(mPcm) || pcm_prepare(mPcm) != 0) {
-        // Keep Android's playback going, and say why there is no sound
         LOG(ERROR) << __func__ << ": cannot start the display's audio (card " << kCard
                    << ", device " << kDevice << "): " << pcm_get_error(mPcm);
         pcm_close(mPcm);
         mPcm = nullptr;
         setRoute(false);
-        mDiscard = true;
+        mRetry.schedule();
     }
-    return ::android::OK;
 }
 
 ::android::status_t StreamOutDisplayPort::transfer(void* buffer, size_t frameCount,
                                                    size_t* actualFrameCount, int32_t* latencyMs) {
-    if (mDiscard) {
-        usleep(static_cast<useconds_t>(frameCount * MICROS_PER_SECOND / mSampleRate));
-        *actualFrameCount = frameCount;
-        *latencyMs = StreamDescriptor::LATENCY_UNKNOWN;
-        return ::android::OK;
-    }
-    if (mPcm == nullptr) {
+    if (!mStarted) {
         LOG(ERROR) << __func__ << ": the stream is not started";
         return ::android::NO_INIT;
     }
-
-    // tinyalsa recovers from underruns itself
-    if (pcm_writei(mPcm, buffer, static_cast<unsigned int>(frameCount)) < 0) {
-        LOG(WARNING) << __func__ << ": write failed: " << pcm_get_error(mPcm);
-        return ::android::INVALID_OPERATION;
-    }
     *actualFrameCount = frameCount;
+    if (mPcm == nullptr && mRetry.isDue()) openPcm();
+    // tinyalsa recovers from underruns itself: the sound card is gone
+    if (mPcm != nullptr && pcm_writei(mPcm, buffer, static_cast<unsigned int>(frameCount)) < 0) {
+        LOG(WARNING) << __func__ << ": write failed: " << pcm_get_error(mPcm);
+        closePcm();
+        mRetry.schedule();
+    }
+    if (mPcm == nullptr) {
+        usleep(static_cast<useconds_t>(frameCount * MICROS_PER_SECOND / mSampleRate));
+        *latencyMs = StreamDescriptor::LATENCY_UNKNOWN;
+        return ::android::OK;
+    }
+    if (mEcho.isNeeded()) tellEchoCanceller(static_cast<const int16_t*>(buffer), frameCount);
     *latencyMs = static_cast<int32_t>(pcm_get_buffer_size(mPcm) * MILLIS_PER_SECOND / mSampleRate);
     return ::android::OK;
+}
+
+// The frames that were just written
+void StreamOutDisplayPort::tellEchoCanceller(const int16_t* frames, size_t frameCount) {
+    static_assert(kChannels == EchoReference::kChannels);
+    const std::optional<int64_t> played = playbackTimeNs(mPcm, frameCount, mSampleRate);
+    if (!played.has_value()) return;
+    mEchoFrames.resize(frameCount * kChannels);
+    std::transform(frames, frames + mEchoFrames.size(), mEchoFrames.begin(),
+                   [](int16_t sample) { return static_cast<float>(sample) / 32768; });
+    mEcho.write(mEchoFrames.data(), frameCount, *played);
 }
 
 // The position counts the frames written: take off those not played yet
@@ -194,11 +213,11 @@ void StreamOutDisplayPort::closePcm() {
         mPcm = nullptr;
         setRoute(false);
     }
-    mDiscard = false;  // try again on the next start
 }
 
 void StreamOutDisplayPort::shutdown() {
     closePcm();
+    mStarted = false;
 }
 
 }  // namespace aidl::android::hardware::audio::core::gts6lwifi

@@ -16,8 +16,6 @@
 
 #include "GnssMeasurementInterface.h"
 
-#include <algorithm>
-
 #include <aidl/android/hardware/gnss/IGnss.h>
 
 namespace gts6lwifi::gnss {
@@ -34,7 +32,7 @@ ScopedAStatus GnssMeasurementInterface::setCallback(
         bool enableCorrVecOutputs) {
     return setCallbackWithOptions(callback, {.enableFullTracking = enableFullTracking,
                                              .enableCorrVecOutputs = enableCorrVecOutputs,
-                                             .intervalMs = kMinIntervalMs});
+                                             .intervalMs = kDefaultIntervalMs});
 }
 
 // This engine has no correlation vectors to give
@@ -43,9 +41,8 @@ ScopedAStatus GnssMeasurementInterface::setCallbackWithOptions(
     if (!callback) return ScopedAStatus::fromServiceSpecificError(IGnss::ERROR_INVALID_ARGUMENT);
     callback_.Set(callback);
     new_callback_ = true;
-    engine_->SetMeasurements(MeasurementConfig{
-            .interval_ms = static_cast<uint32_t>(std::max(options.intervalMs, kMinIntervalMs)),
-            .full_tracking = options.enableFullTracking});
+    engine_->SetMeasurements(MeasurementConfig{.interval_ms = ToIntervalMs(options.intervalMs),
+                                               .full_tracking = options.enableFullTracking});
     return ScopedAStatus::ok();
 }
 

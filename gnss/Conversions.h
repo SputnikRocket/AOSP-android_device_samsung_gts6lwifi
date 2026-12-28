@@ -60,6 +60,9 @@ class MeasurementConverter {
     aidl::android::hardware::gnss::GnssData Convert(const MeasurementReport& report,
                                                     int64_t elapsed_ns);
 
+    // For the measurements after it, in place of the satellite's last one
+    void SetOrbit(const SatelliteOrbit& orbit);
+
     // There may have been epochs that weren't reported
     void ForgetPhases() { phases_.clear(); }
 
@@ -69,6 +72,8 @@ class MeasurementConverter {
         std::optional<uint8_t> cycle_slips;
     };
 
+    void ConvertOrbit(const SignalMeasurement& from, const ReceiverClock& clock,
+                      aidl::android::hardware::gnss::GnssMeasurement* to) const;
     void ConvertPhase(const SignalMeasurement& from,
                       aidl::android::hardware::gnss::GnssMeasurement* to) const;
     aidl::android::hardware::gnss::GnssClock ConvertClock(const ReceiverClock& clock,
@@ -77,6 +82,7 @@ class MeasurementConverter {
     std::optional<uint32_t> last_counter_ms_;
     int32_t discontinuities_ = 0;
     std::vector<Phase> phases_;  // the last epoch's
+    std::vector<SatelliteOrbit> orbits_;
 };
 
 // To AssistanceData, but for ALL

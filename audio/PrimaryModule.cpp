@@ -19,11 +19,14 @@
 #include "PrimaryModule.h"
 
 #include <algorithm>
+#include <utility>
 
+#include <aidl/android/media/audio/common/AudioInputFlags.h>
 #include <aidl/android/media/audio/common/AudioOutputFlags.h>
 #include <android-base/logging.h>
 
 #include "SoundCard.h"
+#include "StreamInHotword.h"
 #include "StreamInMics.h"
 #include "StreamOutDisplayPort.h"
 #include "StreamOutDisplayPortOffload.h"
@@ -32,6 +35,7 @@ using aidl::android::hardware::audio::common::SinkMetadata;
 using aidl::android::hardware::audio::common::SourceMetadata;
 using aidl::android::media::audio::common::AudioFormatDescription;
 using aidl::android::media::audio::common::AudioFormatType;
+using aidl::android::media::audio::common::AudioInputFlags;
 using aidl::android::media::audio::common::AudioIoFlags;
 using aidl::android::media::audio::common::AudioOffloadInfo;
 using aidl::android::media::audio::common::AudioOutputFlags;
@@ -46,6 +50,11 @@ namespace {
 bool hasOutputFlag(const AudioIoFlags& flags, AudioOutputFlags flag) {
     return flags.getTag() == AudioIoFlags::Tag::output &&
            (flags.get<AudioIoFlags::Tag::output>() & (1 << static_cast<int32_t>(flag))) != 0;
+}
+
+bool hasInputFlag(const AudioIoFlags& flags, AudioInputFlags flag) {
+    return flags.getTag() == AudioIoFlags::Tag::input &&
+           (flags.get<AudioIoFlags::Tag::input>() & (1 << static_cast<int32_t>(flag))) != 0;
 }
 
 // The speakers' PCM for an output's flags; null for the display's
@@ -68,10 +77,15 @@ int32_t speakerLatencyMs(const SpeakerPcm& pcm, int32_t rate) {
 
 }  // namespace
 
-PrimaryModule::PrimaryModule(std::unique_ptr<Configuration>&& config)
+PrimaryModule::PrimaryModule(std::unique_ptr<Configuration>&& config,
+                             std::shared_ptr<MicInput> micInput,
+                             std::shared_ptr<HotwordDsp> hotwordDsp)
     : Module(Type::DEFAULT, std::move(config)),
       mRotation(std::make_shared<RotationState>(ScreenRotation::DEG_0)),
-      mAmps(std::make_shared<SpeakerAmps>()) {}
+      mAmps(std::make_shared<SpeakerAmps>()),
+      mMicInput(std::move(micInput)),
+      mHotwordDsp(std::move(hotwordDsp)),
+      mEcho(std::make_shared<EchoReference>()) {}
 
 // Android reports the rotation when ro.audio.monitorRotation is set
 ndk::ScopedAStatus PrimaryModule::updateScreenRotation(ScreenRotation rotation) {
@@ -89,7 +103,8 @@ ndk::ScopedAStatus PrimaryModule::populateConnectedDevicePort(AudioPort* audioPo
     return ndk::ScopedAStatus::ok();
 }
 
-// The two microphones, on the CS48L33 codec
+// The two microphones, on the CS48L33 codec, or what its DSP heard as it
+// detected a hotword
 ndk::ScopedAStatus PrimaryModule::createInputStream(StreamContext&& context,
                                                     const SinkMetadata& sinkMetadata,
                                                     const std::vector<MicrophoneInfo>& microphones,
@@ -98,8 +113,12 @@ ndk::ScopedAStatus PrimaryModule::createInputStream(StreamContext&& context,
         LOG(ERROR) << __func__ << ": MMAP streams are not supported";
         return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
     }
-    return createStreamInstance<StreamInMics>(result, std::move(context), sinkMetadata,
-                                              microphones);
+    if (hasInputFlag(context.getFlags(), AudioInputFlags::HW_HOTWORD)) {
+        return createStreamInstance<StreamInHotword>(result, std::move(context), sinkMetadata,
+                                                     microphones, mHotwordDsp);
+    }
+    return createStreamInstance<StreamInMics>(result, std::move(context), sinkMetadata, microphones,
+                                              mMicInput, mEcho);
 }
 
 ndk::ScopedAStatus PrimaryModule::createOutputStream(
@@ -118,10 +137,10 @@ ndk::ScopedAStatus PrimaryModule::createOutputStream(
     const SpeakerPcm* pcm = speakerPcmFor(context.getFlags());
     if (pcm == nullptr) {
         return createStreamInstance<StreamOutDisplayPort>(result, std::move(context),
-                                                          sourceMetadata, offloadInfo);
+                                                          sourceMetadata, offloadInfo, mEcho);
     }
     return createStreamInstance<StreamOutSpeakers>(result, std::move(context), sourceMetadata,
-                                                   offloadInfo, *pcm, mRotation, mAmps);
+                                                   offloadInfo, *pcm, mRotation, mAmps, mEcho);
 }
 
 // The sound card's buffer, and the speakers' tuning's delay
@@ -151,6 +170,10 @@ ndk::ScopedAStatus PrimaryModule::calculateBufferSizeFrames(const AudioFormatDes
     if (format.type != AudioFormatType::PCM) {
         return Module::calculateBufferSizeFrames(format, flags, latencyMs, sampleRateHz,
                                                  bufferSizeFrames);
+    }
+    if (hasInputFlag(flags, AudioInputFlags::HW_HOTWORD)) {
+        *bufferSizeFrames = StreamInHotword::kBufferFrames;
+        return ndk::ScopedAStatus::ok();
     }
     const SpeakerPcm* pcm = speakerPcmFor(flags);
     *bufferSizeFrames = static_cast<int32_t>(pcm != nullptr ? pcm->periodFrames : kPeriodFrames);

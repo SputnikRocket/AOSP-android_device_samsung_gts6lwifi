@@ -18,6 +18,8 @@
 
 #include "SpeakerAmps.h"
 
+#include <sys/stat.h>
+
 #include <chrono>
 #include <optional>
 #include <string>
@@ -32,6 +34,7 @@ namespace aidl::android::hardware::audio::core::gts6lwifi {
 namespace {
 
 constexpr unsigned int kCard = 0;
+constexpr char kControlDevice[] = "/dev/snd/controlC0";
 
 // Each amplifier's controls are prefixed with its name, as the device tree
 // names them (sound-name-prefix). Samsung's calibration files are suffixed
@@ -221,18 +224,48 @@ bool hasProtection(struct mixer* mixer) {
 
 }  // namespace
 
-SpeakerAmps::SpeakerAmps() : mMixer(mixer_open(kCard)) {
-    if (mMixer == nullptr) {
-        LOG(ERROR) << "cannot open the sound card's mixer (card " << kCard << ")";
-        return;
-    }
-    applyStockSettings(mMixer);
-    mLoader = std::thread([this] { loadProtection(); });
+SpeakerAmps::SpeakerAmps() {
+    std::lock_guard<std::mutex> lock(mLock);
+    openMixer();
+    closeMixer();
 }
 
 SpeakerAmps::~SpeakerAmps() {
     if (mLoader.joinable()) mLoader.join();
+    closeMixer();
+}
+
+// static
+SpeakerAmps::CardId SpeakerAmps::currentCard() {
+    struct stat info;
+    if (stat(kControlDevice, &info) != 0) return {};
+    return {.inode = info.st_ino, .seconds = info.st_mtim.tv_sec};
+}
+
+void SpeakerAmps::openMixer() {
+    const CardId card = currentCard();
+    if (mMixer != nullptr && card == mCard) return;
+    closeMixer();  // another stream's, of a card that is gone
+    mMixer = mixer_open(kCard);
+    if (mMixer == nullptr) {
+        LOG(ERROR) << "cannot open the sound card's mixer (card " << kCard << ")";
+        return;
+    }
+    if (card == mCard) return;
+
+    // A new card, at the kernel's defaults
+    mCard = card;
+    if (mLoader.joinable()) mLoader.join();
+    mLoaded = false;
+    mThroughDsp = false;
+    mLogsStart = true;
+    applyStockSettings(mMixer);
+    mLoader = std::thread([this] { loadProtection(); });
+}
+
+void SpeakerAmps::closeMixer() {
     if (mMixer != nullptr) mixer_close(mMixer);
+    mMixer = nullptr;
 }
 
 // On a mixer of its own, so that streams don't wait for it. Preloading a
@@ -276,23 +309,21 @@ void SpeakerAmps::loadProtection() {
         return;
     }
     mixer_close(mixer);
-
-    {
-        std::lock_guard<std::mutex> lock(mLock);
-        mixer_add_new_ctls(mMixer);
-    }
     mLoaded = true;
     LOG(INFO) << "speaker protection loaded";
 }
 
-void SpeakerAmps::route(const char* routeControl) {
+void SpeakerAmps::acquire(const char* routeControl) {
     std::lock_guard<std::mutex> lock(mLock);
+    mStreams++;
+    openMixer();
     if (mMixer == nullptr) return;
 
     // The ADSP's route from the stream's PCM to the speakers' TDM port
     setValue(mMixer, routeControl, 1);
 
     if (!mLoaded || mThroughDsp) return;
+    mixer_add_new_ctls(mMixer);  // the firmware's, if it was open before them
 
     // Each DSP takes its amplifier's slot on both inputs, as on stock
     bool ok = true;
@@ -321,7 +352,7 @@ void SpeakerAmps::route(const char* routeControl) {
 // prepared, and the amplifiers on
 void SpeakerAmps::calibrate() {
     std::lock_guard<std::mutex> lock(mLock);
-    if (!mThroughDsp) return;
+    if (mMixer == nullptr || !mThroughDsp) return;
 
     for (size_t i = 0; i < kAmps.size(); i++) {
         for (const auto& [name, value] : calibrationCoefficients(mCalibration[i])) {
@@ -335,7 +366,7 @@ void SpeakerAmps::calibrate() {
 // The status coefficients are volatile too
 void SpeakerAmps::report() {
     std::lock_guard<std::mutex> lock(mLock);
-    if (!mThroughDsp) return;
+    if (mMixer == nullptr || !mThroughDsp) return;
 
     logStatus("stream done");
 
@@ -355,6 +386,11 @@ void SpeakerAmps::report() {
             }
         }
     }
+}
+
+void SpeakerAmps::release() {
+    std::lock_guard<std::mutex> lock(mLock);
+    if (--mStreams == 0) closeMixer();
 }
 
 void SpeakerAmps::logStatus(const char* when) {

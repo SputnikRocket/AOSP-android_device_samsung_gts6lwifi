@@ -20,8 +20,10 @@
 //    from before, if it left any (BatteryAge.h);
 //  - stock's ageing compensation (BatteryAge.h);
 //  - the battery's full charge, measured, for its health (CapacityEstimator.h);
+//  - how long the charge still takes (ChargeTime.h);
 //  - stock's charge limit, as Android's long life charging policy
-//    (ChargeLimit.h).
+//    (ChargeLimit.h);
+//  - which supply Android calls what: a wall charger, and a dock.
 // The kernel reports the rest: the fuel gauge the level, voltage, current,
 // temperature and health, the MUIC whether a charger is plugged in, and
 // which kind, and the charger whether it is done.
@@ -43,6 +45,7 @@
 #include "BatteryAge.h"
 #include "CapacityEstimator.h"
 #include "ChargeLimit.h"
+#include "ChargeTime.h"
 #include "CycleCounter.h"
 
 namespace aidl::android::hardware::health::gts6lwifi {
@@ -56,8 +59,9 @@ constexpr char kCapacityPath[] = "/data/vendor/health/capacity";
 // Samsung's EFS partition, mounted read-only
 constexpr char kStockCyclesPath[] = "/mnt/vendor/sec_efs/FactoryApp/batt_discharge_level";
 
-// The charger driver's: whether it is done, its float voltage, and
-// whether it may charge
+// The charger driver's: its health, whether it is done, its float voltage,
+// and whether it may charge
+constexpr char kChargerHealthPath[] = "/sys/class/power_supply/sm5705-charger/health";
 constexpr char kChargerStatusPath[] = "/sys/class/power_supply/sm5705-charger/status";
 constexpr char kChargeVoltagePath[] =
         "/sys/class/power_supply/sm5705-charger/constant_charge_voltage";
@@ -66,6 +70,11 @@ constexpr char kChargeBehaviourPath[] = "/sys/class/power_supply/sm5705-charger/
 // The MUIC's port detection (BC1.2): the type in brackets, e.g.
 // "Unknown SDP [DCP] CDP"
 constexpr char kUsbTypePath[] = "/sys/class/power_supply/sm5705-usb/usb_type";
+
+// How often the tablet wakes up in suspend for the battery's state, on
+// battery: stock's hour, rather than AOSP's ten minutes. The fuel gauge wakes
+// it for a low level or voltage.
+constexpr int kSuspendedIntervalSeconds = 3600;
 
 // The port types of a wall charger rather than a computer's port
 bool IsWallCharger(const std::string& usb_types) {
@@ -90,6 +99,12 @@ bool ChargerDone() {
     std::string status;
     return ::android::base::ReadFileToString(kChargerStatusPath, &status) &&
            ::android::base::Trim(status) == "Full";
+}
+
+bool ChargerOverVoltage() {
+    std::string health;
+    return ::android::base::ReadFileToString(kChargerHealthPath, &health) &&
+           ::android::base::Trim(health) == "Over voltage";
 }
 
 int64_t BoottimeNs() {
@@ -144,6 +159,13 @@ class Health : public ::aidl::android::hardware::health::Health {
 
   protected:
     void UpdateHealthInfo(HealthInfo* info) override {
+        // The only supply that the kernel calls mains is a charging dock, on
+        // the pogo pins
+        if (info->chargerAcOnline) {
+            info->chargerAcOnline = false;
+            info->chargerDockOnline = true;
+        }
+
         // The kernel's power supply is USB whatever the port: report a wall
         // charger as AC, as Android does for its own USB_DCP type
         std::string usb_types;
@@ -154,6 +176,9 @@ class Health : public ::aidl::android::hardware::health::Health {
         }
 
         if (!info->batteryPresent) return;
+
+        // The charger takes none of it, for the user to know why
+        if (ChargerOverVoltage()) info->batteryHealth = BatteryHealth::OVER_VOLTAGE;
 
         const bool plugged = info->chargerAcOnline || info->chargerUsbOnline ||
                              info->chargerWirelessOnline || info->chargerDockOnline;
@@ -187,6 +212,8 @@ class Health : public ::aidl::android::hardware::health::Health {
             }
         }
 
+        info->batteryChargeTimeToFullNowSeconds = chargeTimeSeconds(*info);
+
         if (limit_) {
             const bool holding = limit_->update(info->batteryLevel, plugged);
             info->chargingPolicy = limit_->enabled() ? BatteryChargingPolicy::LONG_LIFE
@@ -199,6 +226,19 @@ class Health : public ::aidl::android::hardware::health::Health {
     }
 
   private:
+    // To the charge limit, if there is one, as stock's
+    int64_t chargeTimeSeconds(const HealthInfo& info) {
+        if (info.batteryStatus == BatteryStatus::FULL) return 0;
+        // The charge left is in the gauge model's full charge
+        const int64_t design = info.batteryFullChargeDesignCapacityUah;
+        if (info.batteryStatus != BatteryStatus::CHARGING || design <= 0) {
+            return HealthInfo::BATTERY_CHARGE_TIME_TO_FULL_NOW_SECONDS_UNSUPPORTED;
+        }
+        const int level = static_cast<int>(info.batteryChargeCounterUah * int64_t{1000} / design);
+        const int target = limit_ && limit_->enabled() ? ChargeLimit::kStopLevel * 10 : 1000;
+        return ChargeTimeSeconds(level, target, info.batteryCurrentAverageMicroamps / 1000);
+    }
+
     const std::unique_ptr<CycleCounter> cycles_;
     const int stock_cycles_;
     const std::unique_ptr<AgeCompensation> age_;
@@ -224,6 +264,7 @@ using aidl::android::hardware::health::gts6lwifi::kChargeLimitPath;
 using aidl::android::hardware::health::gts6lwifi::kChargeVoltagePath;
 using aidl::android::hardware::health::gts6lwifi::kCyclesPath;
 using aidl::android::hardware::health::gts6lwifi::kStockCyclesPath;
+using aidl::android::hardware::health::gts6lwifi::kSuspendedIntervalSeconds;
 using aidl::android::hardware::health::gts6lwifi::ReadStockCycles;
 
 int main(int argc, char** argv) {
@@ -243,6 +284,7 @@ int main(int argc, char** argv) {
 
     auto config = std::make_unique<healthd_config>();
     ::android::hardware::health::InitHealthdConfig(config.get());
+    config->periodic_chores_interval_slow = kSuspendedIntervalSeconds;
     auto binder = ndk::SharedRefBase::make<Health>(std::move(config), std::move(features));
 
     if (charger) return ChargerModeMain(binder, std::make_shared<ChargerCallback>(binder));

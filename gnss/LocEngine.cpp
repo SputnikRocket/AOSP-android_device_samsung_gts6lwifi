@@ -42,7 +42,18 @@ bool IsBadFile(LocStatus status) {
     return status == LocStatus::kInvalidParameter || status == LocStatus::kXtraVersionCheckFailed;
 }
 
+// One that every version of the engine takes
+SessionConfig ToPlain(SessionConfig config) {
+    config.power = PowerMode::kNormal;
+    config.interval_ms = std::max<uint32_t>(config.interval_ms, kDefaultIntervalMs);
+    return config;
+}
+
 }  // namespace
+
+uint32_t ToIntervalMs(int32_t interval_ms) {
+    return interval_ms == 0 ? kDefaultIntervalMs : std::max(interval_ms, kMinIntervalMs);
+}
 
 LocEngine::LocEngine(Listener* listener)
     : listener_(listener),
@@ -72,6 +83,13 @@ void LocEngine::SetEnabled(bool enabled) {
         satellites_wanted_ = false;
         nmea_wanted_ = false;
         batching_.SetWanted(std::nullopt);
+        Update();
+    });
+}
+
+void LocEngine::SetNetworkAccess(bool allowed) {
+    client_.Post([this, allowed] {
+        network_access_ = allowed;
         Update();
     });
 }
@@ -167,6 +185,12 @@ void LocEngine::RemoveAllGeofences() {
     });
 }
 
+void LocEngine::ReadEnergy() {
+    client_.Post([this] {
+        if (client_.connected()) RequestEnergy();
+    });
+}
+
 void LocEngine::InjectTime(int64_t utc_ms, int64_t elapsed_ms, uint32_t uncertainty_ms) {
     client_.Post([=, this] {
         client_.Request(
@@ -205,6 +229,8 @@ void LocEngine::OnConnected() {
     Update();
     client_.Request(kLocSetNmeaTypes, EncodeSetNmeaTypes());
     client_.Request(kLocSetMeasurementSystems, EncodeSetMeasurementSystems());
+    EnableSecondBand();
+    RequestEnergy();
     // Even if it's empty: the engine may have kept one
     client_.Request(kLocSetBlocklist, EncodeSetBlocklist(blocklist_));
     batching_.OnConnected();
@@ -215,6 +241,7 @@ void LocEngine::OnDisconnected() {
     session_.reset();
     events_.reset();
     lock_.reset();
+    plain_sessions_only_ = false;
     assembler_ = {};
     batching_.OnDisconnected();
     geofences_.OnDisconnected();
@@ -237,9 +264,12 @@ void LocEngine::OnIndication(uint16_t message, const QmiFields& fields) {
             break;
         case kLocMeasurementReport:
             if (auto report = assembler_.Add(fields)) {
-                report->full_tracking = session_ && session_->full_tracking;
+                report->full_tracking = session_ && session_->power == PowerMode::kFullTracking;
                 listener_->OnMeasurements(*report);
             }
+            break;
+        case kLocSatelliteOrbit:
+            if (auto orbit = DecodeSatelliteOrbit(fields)) listener_->OnSatelliteOrbit(*orbit);
             break;
         case kLocTimeRequest:
             listener_->OnTimeRequest();
@@ -266,17 +296,24 @@ void LocEngine::OnIndication(uint16_t message, const QmiFields& fields) {
     }
 }
 
+LocLock LocEngine::WantedLock() const {
+    if (!enabled_) return LocLock::kAll;
+    return network_access_ ? LocLock::kNone : LocLock::kNetwork;
+}
+
 std::optional<SessionConfig> LocEngine::WantedSession() const {
     if (!enabled_) return std::nullopt;
     if (!measurement_config_) {
-        return positions_wanted_ ? std::optional(position_config_) : std::nullopt;
+        if (!positions_wanted_) return std::nullopt;
+        return plain_sessions_only_ ? ToPlain(position_config_) : position_config_;
     }
     SessionConfig config = {.interval_ms = measurement_config_->interval_ms,
-                            .full_tracking = measurement_config_->full_tracking};
+                            .power = measurement_config_->full_tracking ? PowerMode::kFullTracking
+                                                                        : PowerMode::kNormal};
     if (positions_wanted_) {
         config.interval_ms = std::min(config.interval_ms, position_config_.interval_ms);
     }
-    return config;
+    return plain_sessions_only_ ? ToPlain(config) : config;
 }
 
 uint64_t LocEngine::WantedEvents() const {
@@ -290,7 +327,7 @@ uint64_t LocEngine::WantedEvents() const {
     if (positions_wanted_ || satellites_wanted_) events |= kEventPosition;
     if (satellites_wanted_) events |= kEventSatellites;
     if (nmea_wanted_) events |= kEventNmea;
-    if (measurement_config_) events |= kEventMeasurements;
+    if (measurement_config_) events |= kEventMeasurements | kEventSatelliteOrbits;
     return events;
 }
 
@@ -310,7 +347,7 @@ void LocEngine::Update() {
         events_ = events;
     }
 
-    const LocLock lock = enabled_ ? LocLock::kNone : LocLock::kAll;
+    const LocLock lock = WantedLock();
     if (lock != lock_) {
         client_.Request(kLocSetEngineLock, EncodeSetEngineLock(lock));
         lock_ = lock;
@@ -322,22 +359,51 @@ void LocEngine::Update() {
             assembler_ = {};
         }
         // Starting the session that's running changes its configuration
-        client_.Request(kLocSetOperationMode, EncodeSetStandaloneMode());
-        client_.Request(kLocStart, EncodeStart(*session),
-                        [this](LocStatus status, const QmiFields&) {
-                            // The next change is another chance
-                            if (status != LocStatus::kSuccess) session_.reset();
-                        });
-        session_ = session;
+        StartSession(*session);
     }
 
     batching_.Update();
+}
+
+void LocEngine::StartSession(const SessionConfig& config) {
+    client_.Request(kLocSetOperationMode, EncodeSetStandaloneMode());
+    client_.Request(kLocStart, EncodeStart(config), [=, this](LocStatus status, const QmiFields&) {
+        // Unless another has been asked for since
+        if (status == LocStatus::kSuccess || session_ != config) return;
+        // The next change is another chance
+        session_.reset();
+        if (status != LocStatus::kRejected) return;
+        // If that's not even for a plain one, it's not about the mode
+        plain_sessions_only_ = config != ToPlain(config);
+        if (!plain_sessions_only_) return;
+        LOG(WARNING) << "Trying a session without a power mode or a short interval";
+        Update();
+    });
+    session_ = config;
+}
+
+// The modem keeps this setting, so it's only written if it has to be
+void LocEngine::EnableSecondBand() {
+    client_.Request(kLocGetSecondBand, {}, [this](LocStatus status, const QmiFields& fields) {
+        if (status != LocStatus::kSuccess || DecodeGetSecondBand(fields).value_or(true)) return;
+        LOG(INFO) << "Turning on the second band";
+        client_.Request(kLocSetSecondBand, EncodeEnableSecondBand());
+    });
+}
+
+void LocEngine::RequestEnergy() {
+    client_.Request(kLocGetEnergy, {}, [this](LocStatus status, const QmiFields& fields) {
+        // It's asked again when the modem is back
+        if (status == LocStatus::kDisconnected) return;
+        listener_->OnEnergy(status == LocStatus::kSuccess ? DecodeGetEnergy(fields) : std::nullopt);
+    });
 }
 
 void LocEngine::StartOrbitTransfer(std::vector<uint8_t> file) {
     if (orbit_limits_.max_file_size != 0 && file.size() > orbit_limits_.max_file_size) {
         LOG(ERROR) << "The modem takes " << orbit_limits_.max_file_size
                    << " bytes of orbit data at most, not " << file.size();
+        RequestOtherOrbits();
         return;
     }
     size_t part_size = kMaxOrbitPartSize;
@@ -390,11 +456,16 @@ void LocEngine::OnOrbitPartDone(LocStatus status) {
     orbits_.reset();
     if (!next_orbits_.empty()) {
         StartOrbitTransfer(std::exchange(next_orbits_, {}));
-    } else if (IsBadFile(status) && orbit_retries_ < kMaxOrbitRetries) {
-        // Another server may have one that the modem takes
-        orbit_retries_++;
-        listener_->OnOrbitsRequest();
+    } else if (IsBadFile(status)) {
+        RequestOtherOrbits();
     }
+}
+
+// Another server may have a file that the modem takes
+void LocEngine::RequestOtherOrbits() {
+    if (orbit_retries_ >= kMaxOrbitRetries) return;
+    orbit_retries_++;
+    listener_->OnOrbitsRequest();
 }
 
 }  // namespace gts6lwifi::gnss

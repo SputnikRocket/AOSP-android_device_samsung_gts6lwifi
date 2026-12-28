@@ -7,3 +7,7 @@ allow hal_power_default sysfs_gts6lwifi_touch_wakeup:file rw_file_perms;
 
 # The touchscreen's game mode, while a game is in front
 allow hal_power_default sysfs_gts6lwifi_touch_game_mode:file rw_file_perms;
+
+# The charge current, lower while the tablet is warm and its screen on
+allow hal_power_default sysfs_batteryinfo:dir search;
+allow hal_power_default sysfs_gts6lwifi_charge_current:file rw_file_perms;

@@ -1,9 +1,9 @@
 # Battery and charging
 
 AOSP's health HAL, with the battery's charge cycles counted, its health in
-percent, stock's ageing compensation and stock's charge limit (Android's long
-life charging policy, also in Settings), and the off-mode charger with AOSP's
-images.
+percent, how long the charge takes, stock's ageing compensation and stock's
+charge limit (Android's long life charging policy, also in Settings), and
+the off-mode charger with AOSP's images.
 
 See also: the kernel tree's bringup-notes/battery-and-charging.md, for the other tree's side, where it has one.
 
@@ -172,3 +172,32 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   The kernel now wakes the tablet for a low battery voltage, through a wakeup
   source of the fuel gauge itself, next to its power supply's. system_suspend
   reads its name.
+
+- 2026-12-28 `c9f64b6` **health: Wake up once an hour in suspend**
+  AOSP's health HAL wakes the tablet every ten minutes on battery, to see
+  whether it runs empty. Stock looks once an hour. The kernel now has the
+  fuel gauge wake the tablet at 15%, at each percent below, and for a low
+  voltage, so the HAL needn't look more often than stock.
+
+- 2026-12-28 `3c2e59e` **health: Tell of a charging dock and of too high a voltage**
+  The kernel's charger driver now has a supply of its own for a charging
+  dock on the pogo pins, of the type that Android takes for a wall charger.
+  Report it as a dock.
+  When the charger turns down a port or a dock for its voltage, report the
+  battery's health as over voltage, as stock does, for the user to know why
+  it doesn't charge.
+
+- 2026-12-28 `803c597` **health: Tell how long the charge takes**
+  Android otherwise only guesses it, from how long the last percents took,
+  and says nothing for the first ones. Stock works it out from a table of
+  how the charge current falls at the end, and the current that the
+  charger's type should give. Take the measured current instead, which also
+  tells of a weak charger, heat, or what the tablet draws meanwhile. With
+  the charge limit on, the time is to the limit, as stock's.
+
+- 2026-12-28 `121eb74` **power: Charge slower while the tablet is warm and its screen on**
+  Stock's heat policy charges with 1 A from 38 degrees at the skin while the
+  screen is on, and doesn't hold back with the screen off. Only the steps at
+  41 and 43 degrees were there, as the thermal HAL doesn't know of the
+  screen. The power HAL knows of both, so have it lower the charger's
+  current.

@@ -23,6 +23,7 @@
 #include <type_traits>
 
 #include "AdpfTypes.h"
+#include "CpuHeadroom.h"
 
 namespace aidl::google::hardware::power::impl::pixel {
 using ::android::perfmgr::HintManager;
@@ -159,10 +160,12 @@ SupportInfo SupportManager::makeSupportInfo() {
             .alwaysBatch = false,
     };
     out.headroom = {
-        .isCpuSupported = false,
+        .isCpuSupported = true,
         .isGpuSupported = false,
-        .cpuMinIntervalMillis = 0,
+        .cpuMinIntervalMillis = CpuHeadroomMonitor::kInterval.count(),
         .gpuMinIntervalMillis = 0,
+        .cpuMinCalculationWindowMillis = CpuHeadroomMonitor::kInterval.count(),
+        .cpuMaxCalculationWindowMillis = CpuHeadroomMonitor::kMaxWindow.count(),
     };
 
     return out;

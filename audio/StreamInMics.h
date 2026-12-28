@@ -16,23 +16,22 @@
 
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <vector>
 
+#include "EchoCanceller.h"
+#include "MicInput.h"
 #include "MicTuning.h"
+#include "SoundCard.h"
 #include "core-impl/Stream.h"
 
 struct pcm;
 
 namespace aidl::android::hardware::audio::core::gts6lwifi {
-
-// The codec's input gains for a stream, as stock's mixer paths set them
-struct MicGains {
-    int analog;   // dB, 0 to 31
-    int digital;  // 0.5 dB steps from -64 dB: 128 is 0 dB
-};
 
 // The two microphones, on the CS48L33 codec, as one stream: the main
 // microphone for mono, both (sub on the left, main on the right, as stock)
@@ -44,7 +43,8 @@ class StreamInMics final : public StreamIn, public StreamCommonImpl {
     StreamInMics(
             StreamContext&& context,
             const ::aidl::android::hardware::audio::common::SinkMetadata& sinkMetadata,
-            const std::vector<::aidl::android::media::audio::common::MicrophoneInfo>& microphones);
+            const std::vector<::aidl::android::media::audio::common::MicrophoneInfo>& microphones,
+            std::shared_ptr<MicInput> input, std::shared_ptr<EchoReference> echo);
     ~StreamInMics();
 
     // DriverInterface, on the stream's worker thread
@@ -60,21 +60,37 @@ class StreamInMics final : public StreamIn, public StreamCommonImpl {
     void shutdown() override;
 
   private:
+    // Android's echo canceller effect is on: the HAL does its work
+    ndk::ScopedAStatus addEffect(
+            const std::shared_ptr<::aidl::android::hardware::audio::effect::IEffect>& in_effect)
+            override;
+    ndk::ScopedAStatus removeEffect(
+            const std::shared_ptr<::aidl::android::hardware::audio::effect::IEffect>& in_effect)
+            override;
+
     void onClose(StreamDescriptor::State) override { defaultOnClose(); }
 
+    void openPcm();
     void closePcm();
     size_t tuningLatencyFrames() const;
+    void cancelEcho(int16_t* frames, size_t frameCount);
 
     const int mSampleRate;
     const size_t mChannels;  // 1 or 2
     const MicGains mGains;
     const bool mRecording;  // one that has the microphones' tuning
 
+    const std::shared_ptr<MicInput> mInput;
+    const std::shared_ptr<EchoReference> mEcho;
+    std::atomic<bool> mCancelsEcho = false;
+
     // Used on the worker thread only
     struct pcm* mPcm = nullptr;
-    bool mSilence = false;  // no microphones: record silence, in real time
+    bool mStarted = false;  // without a PCM: record silence, in real time
+    PcmRetry mRetry;
     std::vector<int16_t> mBuffer;
     std::optional<MicTuner> mTuner;  // none if the stream isn't tuned
+    std::optional<EchoCanceller> mCanceller;  // while the effect is on
 };
 
 }  // namespace aidl::android::hardware::audio::core::gts6lwifi
