@@ -1,0 +1,15 @@
+Let this tablet's audio HAL use the audio processing library
+
+Only Android's own effects, and products under vendor/, may. The HAL has the
+echo canceller for calls (device/samsung/gts6lwifi/audio/EchoCanceller.h).
+
+--- a/Android.bp
++++ b/Android.bp
+@@ -6441,6 +6441,7 @@ cc_library_static {
+     },
+     visibility: [
+         "//frameworks/av/media/libeffects/preprocessing",
++        "//device/samsung/gts6lwifi/audio",
+         "//hardware/interfaces/audio/aidl/default/preprocessing",
+         "//vendor:__subpackages__",
+     ],

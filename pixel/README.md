@@ -27,6 +27,10 @@ SELinux policy in [`../sepolicy`](../sepolicy) (`pixel-thermal/`,
   QPR2 no longer brings it along with others.
 - **Power HAL interface 7**, Android 17's: its `AUDIO_PERFORMANCE` session
   mode is declared and not supported, as in LineageOS's fork.
+- **CPU headroom** (`aidl/CpuHeadroom.*`), which the HAL left unsupported: from
+  `/proc/stat` and cpufreq's statistics, read five times a second while an app
+  asks for it. The GPU's stays unsupported: the kernel doesn't tell how busy
+  it is outside debugfs.
 
 The power HAL takes `google.hardware.power.extension.pixel` from
 `hardware/google/interfaces`, which Android 17 still has (imported by this

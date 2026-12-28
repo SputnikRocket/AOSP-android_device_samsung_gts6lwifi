@@ -94,7 +94,8 @@ StreamOutSpeakers::StreamOutSpeakers(StreamContext&& context, const SourceMetada
                                      const std::optional<AudioOffloadInfo>& offloadInfo,
                                      const SpeakerPcm& pcm,
                                      std::shared_ptr<const RotationState> rotation,
-                                     std::shared_ptr<SpeakerAmps> amps)
+                                     std::shared_ptr<SpeakerAmps> amps,
+                                     std::shared_ptr<EchoReference> echo)
     : StreamOut(std::move(context), offloadInfo),
       StreamCommonImpl(&mContextInstance, sourceMetadata),
       StreamOutHwVolumeHelper(&mContextInstance),
@@ -105,7 +106,8 @@ StreamOutSpeakers::StreamOutSpeakers(StreamContext&& context, const SourceMetada
       mSurroundControl(pcm.direct),
       mBed(channelMask(getContext().getChannelLayout()),
            static_cast<float>(std::max(mSampleRate, 1))),
-      mRouter(currentRouting()) {
+      mRouter(currentRouting()),
+      mEcho(std::move(echo)) {
     if (mPcmConfig.direct) {
         // Silent until AudioFlinger sets the volume, which it does first
         mChannelVolumes.assign(mBed.inputChannels(), 0);
@@ -122,7 +124,7 @@ StreamOutSpeakers::~StreamOutSpeakers() {
 bool StreamOutSpeakers::isSupported() const {
     const AudioFormatDescription& format = getContext().getFormat();
     if (mSampleRate <= 0 || !mBed.isValid()) return false;
-    if (!mPcmConfig.direct) return mBed.isStereo() && format == pcmFormat(PcmType::INT_16_BIT);
+    if (!mPcmConfig.direct && !mBed.isStereo()) return false;
     return format == pcmFormat(PcmType::INT_16_BIT) || format == pcmFormat(PcmType::FLOAT_32_BIT);
 }
 
@@ -207,9 +209,7 @@ void StreamOutSpeakers::applyHwVolume() {
     reserve(period);
     for (size_t i = 0; i < periods; i++) {
         std::fill_n(mBedFrames.begin(), period * mBed.channels(), 0.0f);
-        if (const ::android::status_t status = play(period); status != ::android::OK) {
-            return status;
-        }
+        if (play(period) != ::android::OK) return ::android::OK;
     }
     // The last of these periods can still be in the sound card's buffer
     usleep(static_cast<useconds_t>((pcm_get_buffer_size(mPcm) - period) * MICROS_PER_SECOND /
@@ -226,14 +226,15 @@ void StreamOutSpeakers::applyHwVolume() {
 }
 
 ::android::status_t StreamOutSpeakers::standby() {
-    closePcm();
+    shutdown();
     return ::android::OK;
 }
 
 ::android::status_t StreamOutSpeakers::start() {
-    if (mPcm != nullptr || mDiscard) {
+    if (mStarted) {
         return ::android::OK;  // resuming after a pause
     }
+    mStarted = true;
 
     const bool tuning = ::android::base::GetBoolProperty(kTuningProperty, true);
     if (tuning != mTuningEnabled) {
@@ -247,26 +248,32 @@ void StreamOutSpeakers::applyHwVolume() {
         mSurroundControl.apply(*mSurround);
         mSurround->reset();
     }
+    openPcm();
+    return ::android::OK;
+}
 
+// Without the PCM, Android's playback goes on, and the log says why there is
+// no sound
+void StreamOutSpeakers::openPcm() {
     struct pcm_config config = {};
     config.channels = kSpeakerCount;
     config.rate = mSampleRate;
-    config.format = PCM_FORMAT_S16_LE;
+    config.format = PCM_FORMAT_S24_LE;  // in 32-bit words, sign-extended
     config.period_size = mPcmConfig.periodFrames;
     config.period_count = mPcmConfig.periodCount;
     config.start_threshold = mPcmConfig.startFrames;
     config.stop_threshold = stopThreshold(mPcmConfig.periodFrames, mPcmConfig.periodCount);
 
-    mAmps->route(mPcmConfig.routeControl);
+    mAmps->acquire(mPcmConfig.routeControl);
     mPcm = pcm_open(kCard, mPcmConfig.device, PCM_OUT | PCM_MONOTONIC, &config);
     if (!pcm_is_ready(mPcm)) {
-        // Keep Android's playback going, and say why there is no sound
         LOG(ERROR) << __func__ << ": cannot open the speakers (card " << kCard << ", device "
                    << mPcmConfig.device << "): " << pcm_get_error(mPcm);
         pcm_close(mPcm);
         mPcm = nullptr;
-        mDiscard = true;
-        return ::android::OK;
+        mAmps->release();
+        mRetry.schedule();
+        return;
     }
     if (const unsigned int frames = config.period_size * config.period_count;
         pcm_get_buffer_size(mPcm) != frames) {
@@ -280,7 +287,6 @@ void StreamOutSpeakers::applyHwVolume() {
     } else {
         mAmps->calibrate();
     }
-    return ::android::OK;
 }
 
 void StreamOutSpeakers::applySurround(size_t frameCount) {
@@ -313,32 +319,55 @@ void StreamOutSpeakers::reserve(size_t frameCount) {
 ::android::status_t StreamOutSpeakers::play(size_t frameCount) {
     mBed.toCorners(mBedFrames.data(), mCornerFrames.data(), frameCount);
     applySurround(frameCount);
-    mRouter.route(mCornerFrames.data(), mSpeakerFrames.data(), frameCount, currentRouting());
+    const Routing routing = currentRouting();
+    mRouter.route(mCornerFrames.data(), mSpeakerFrames.data(), frameCount, routing);
     if (mTuningEnabled) {
         mTuner->process(mSpeakerFrames.data(), frameCount,
                         mVolumeStep.load(std::memory_order_relaxed));
     }
-    toInt16(mSpeakerFrames.data(), mBuffer.data(), frameCount * kSpeakerCount);
+    toInt24(mSpeakerFrames.data(), mBuffer.data(), frameCount * kSpeakerCount);
 
-    // tinyalsa recovers from underruns itself
+    // tinyalsa recovers from underruns itself: the sound card is gone
     if (pcm_writei(mPcm, mBuffer.data(), static_cast<unsigned int>(frameCount)) < 0) {
         LOG(WARNING) << __func__ << ": write failed: " << pcm_get_error(mPcm);
+        closePcm(true);
+        mRetry.schedule();
         return ::android::INVALID_OPERATION;
     }
+    if (mEcho.isNeeded()) tellEchoCanceller(routing, frameCount);
     return ::android::OK;
+}
+
+// The speakers' frames that were just written, as the two channels of the
+// screen's sides
+void StreamOutSpeakers::tellEchoCanceller(const Routing& routing, size_t frameCount) {
+    const std::optional<int64_t> played = playbackTimeNs(mPcm, frameCount, mSampleRate);
+    if (!played.has_value()) return;
+
+    mEchoFrames.assign(frameCount * EchoReference::kChannels, 0.0f);
+    for (size_t frame = 0; frame < frameCount; frame++) {
+        for (size_t speaker = 0; speaker < kSpeakerCount; speaker++) {
+            const Corner corner = routing[speaker];
+            const size_t channel = corner == kTopLeft || corner == kBottomLeft ? 0 : 1;
+            mEchoFrames[frame * EchoReference::kChannels + channel] +=
+                    0.5f * mSpeakerFrames[frame * kSpeakerCount + speaker];
+        }
+    }
+    mEcho.write(mEchoFrames.data(), frameCount, *played);
 }
 
 ::android::status_t StreamOutSpeakers::transfer(void* buffer, size_t frameCount,
                                                 size_t* actualFrameCount, int32_t* latencyMs) {
-    if (mDiscard) {
-        usleep(static_cast<useconds_t>(frameCount * MICROS_PER_SECOND / mSampleRate));
-        *actualFrameCount = frameCount;
-        *latencyMs = StreamDescriptor::LATENCY_UNKNOWN;
-        return ::android::OK;
-    }
-    if (mPcm == nullptr) {
+    if (!mStarted) {
         LOG(ERROR) << __func__ << ": the stream is not started";
         return ::android::NO_INIT;
+    }
+    *actualFrameCount = frameCount;
+    if (mPcm == nullptr && mRetry.isDue()) openPcm();
+    if (mPcm == nullptr) {
+        usleep(static_cast<useconds_t>(frameCount * MICROS_PER_SECOND / mSampleRate));
+        *latencyMs = StreamDescriptor::LATENCY_UNKNOWN;
+        return ::android::OK;
     }
 
     reserve(frameCount);
@@ -348,10 +377,10 @@ void StreamOutSpeakers::reserve(size_t frameCount) {
     } else {
         mBed.gather(static_cast<const int16_t*>(buffer), mBedFrames.data(), frameCount);
     }
-    if (const ::android::status_t status = play(frameCount); status != ::android::OK) {
-        return status;
+    if (play(frameCount) != ::android::OK) {
+        *latencyMs = StreamDescriptor::LATENCY_UNKNOWN;
+        return ::android::OK;
     }
-    *actualFrameCount = frameCount;
     *latencyMs = static_cast<int32_t>((pcm_get_buffer_size(mPcm) + processingLatencyFrames()) *
                                       MILLIS_PER_SECOND / mSampleRate);
     return ::android::OK;
@@ -375,11 +404,12 @@ void StreamOutSpeakers::reserve(size_t frameCount) {
     return ::android::OK;
 }
 
-void StreamOutSpeakers::closePcm() {
+void StreamOutSpeakers::closePcm(bool lost) {
     if (mPcm != nullptr) {
-        mAmps->report();
+        if (!lost) mAmps->report();
         pcm_close(mPcm);
         mPcm = nullptr;
+        mAmps->release();
     }
     if (mTuner != nullptr) {
         mTuner->reset();  // nothing of this playback in the next
@@ -387,11 +417,11 @@ void StreamOutSpeakers::closePcm() {
     if (mSurround != nullptr) {
         mSurround->reset();
     }
-    mDiscard = false;  // try again on the next start
 }
 
 void StreamOutSpeakers::shutdown() {
     closePcm();
+    mStarted = false;
 }
 
 }  // namespace aidl::android::hardware::audio::core::gts6lwifi

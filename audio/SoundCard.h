@@ -16,6 +16,15 @@
 
 #pragma once
 
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <ctime>
+#include <optional>
+
+#include <audio_utils/clock.h>
+#include <tinyalsa/pcm.h>
+
 namespace aidl::android::hardware::audio::core::gts6lwifi {
 
 // The sound card's periods, for the speakers and the microphones: 20 ms at
@@ -38,6 +47,40 @@ inline constexpr unsigned int kPeriodStepFrames = 480;
 constexpr unsigned int stopThreshold(unsigned int periodFrames, unsigned int periodCount) {
     return periodFrames * periodCount + 1;
 }
+
+// When the sound card plays the first of the frames that were just written, or
+// has recorded the last of those just read (CLOCK_MONOTONIC); none if it isn't
+// running yet
+inline std::optional<int64_t> playbackTimeNs(struct pcm* pcm, size_t frameCount, int sampleRate) {
+    unsigned int avail;
+    struct timespec timestamp;
+    if (pcm_get_htimestamp(pcm, &avail, &timestamp) != 0) return std::nullopt;
+    const int64_t queued = static_cast<int64_t>(pcm_get_buffer_size(pcm)) - avail;
+    return audio_utils_ns_from_timespec(&timestamp) +
+           (queued - static_cast<int64_t>(frameCount)) * NANOS_PER_SECOND / sampleRate;
+}
+
+inline std::optional<int64_t> captureTimeNs(struct pcm* pcm, int sampleRate) {
+    unsigned int avail;
+    struct timespec timestamp;
+    if (pcm_get_htimestamp(pcm, &avail, &timestamp) != 0) return std::nullopt;
+    return audio_utils_ns_from_timespec(&timestamp) -
+           static_cast<int64_t>(avail) * NANOS_PER_SECOND / sampleRate;
+}
+
+// When a stream without its PCM tries to open it again. The sound card goes
+// with the ADSP when that restarts, and comes back with it a few seconds later:
+// until then, the stream plays nothing, or records silence, in real time.
+class PcmRetry {
+  public:
+    // The PCM is gone, or didn't open
+    void schedule() { mAt = std::chrono::steady_clock::now() + kInterval; }
+    bool isDue() const { return std::chrono::steady_clock::now() >= mAt; }
+
+  private:
+    static constexpr std::chrono::seconds kInterval{1};
+    std::chrono::steady_clock::time_point mAt;
+};
 
 // The speakers' three playback streams, three of the ADSP's, which it mixes
 // into the speakers' TDM port: the primary output's, with 10 ms periods, for

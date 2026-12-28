@@ -66,7 +66,7 @@ ScopedAStatus GnssBatching::start(const Options& options) {
     const int64_t period_ms = options.periodNanos / 1000000;
     engine_->SetBatching(BatchingConfig{
             .interval_ms = static_cast<uint32_t>(
-                    std::clamp<int64_t>(period_ms, kMinIntervalMs, UINT32_MAX)),
+                    std::clamp<int64_t>(period_ms, kDefaultIntervalMs, UINT32_MAX)),
             .min_distance_m = static_cast<uint32_t>(
                     std::min<double>(std::ceil(options.minDistanceMeters), UINT32_MAX)),
             .wake_when_full = (options.flags & WAKEUP_ON_FIFO_FULL) != 0,

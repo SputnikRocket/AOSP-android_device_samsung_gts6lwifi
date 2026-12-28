@@ -312,6 +312,30 @@ TEST(MeasurementAssemblerTest, PutsTheSignalsTogether) {
     EXPECT_EQ(m[2].source, (SatelliteSignal{{SatelliteSystem::kGps, 12}, Signal::kGpsL5}));
 }
 
+TEST(MeasurementAssemblerTest, TakesGainsAndDelays) {
+    MeasurementAssembler assembler;
+    auto gps = MeasurementPart(1, 3, SatelliteSystem::kGps, {});
+    gps.Put(0x1f, 5025, 7).Put(0x12, uint8_t{3}, 0.25f, 0.125f).Put(0x21, uint8_t{1}, 0.5f, 9.0f);
+    auto l5 = MeasurementPart(2, 3, SatelliteSystem::kGps, {});
+    l5.Put(0x1e, uint64_t{0x8}).Put(0x1f, -150, 7).Put(0x12, uint8_t{0}, 1.0f, 1.0f);
+    auto galileo = MeasurementPart(3, 3, SatelliteSystem::kGalileo, {});
+    galileo.Put(0x1f, INT32_MAX, 7);
+    EXPECT_FALSE(assembler.Add(QmiFields(gps.data())));
+    EXPECT_FALSE(assembler.Add(QmiFields(l5.data())));
+    const auto report = assembler.Add(QmiFields(galileo.data()));
+    ASSERT_TRUE(report);
+    ASSERT_EQ(report->gains.size(), 2u);
+    EXPECT_EQ(report->gains[0].signal, Signal::kGpsL1Ca);
+    EXPECT_EQ(report->gains[0].db, 50.25f);
+    EXPECT_EQ(report->gains[1].signal, Signal::kGpsL5);
+    EXPECT_EQ(report->gains[1].db, -1.5f);
+    EXPECT_EQ(report->delays.gps_glonass.ms, 0.25f);
+    EXPECT_EQ(report->delays.gps_glonass.uncertainty_ms, 0.125f);
+    EXPECT_EQ(report->delays.gps_l1_l5.ms, 0.5f);
+    EXPECT_EQ(report->delays.gps_l1_l5.uncertainty_ms, std::nullopt);
+    EXPECT_EQ(report->delays.gps_galileo.ms, std::nullopt);
+}
+
 TEST(MeasurementAssemblerTest, PutsSubpartsTogether) {
     MeasurementAssembler assembler;
     const auto subpart = [](uint8_t part, uint8_t number, uint8_t count, uint16_t id) {
@@ -378,8 +402,17 @@ TEST(LocProtocolTest, EncodesSessions) {
     ASSERT_TRUE(QmiFields(periodic).Get(0x1a, &power_mode, &time_between_measurements));
     EXPECT_EQ(power_mode, 2u);
     EXPECT_EQ(time_between_measurements, 0u);
-    const Bytes full_tracking = fields_of({.full_tracking = true});
+    const Bytes full_tracking = fields_of({.power = PowerMode::kFullTracking});
     EXPECT_EQ(QmiFields(full_tracking).Get<uint32_t>(0x1a), 1u);
+    const Bytes low_power = fields_of({.interval_ms = 5000, .power = PowerMode::kLow});
+    ASSERT_TRUE(QmiFields(low_power).Get(0x1a, &power_mode, &time_between_measurements));
+    EXPECT_EQ(power_mode, 4u);
+    EXPECT_EQ(time_between_measurements, 5000u);
+    // Not for long intervals, as in stock
+    const Bytes rare = fields_of({.interval_ms = 600000, .power = PowerMode::kLow});
+    ASSERT_TRUE(QmiFields(rare).Get(0x1a, &power_mode, &time_between_measurements));
+    EXPECT_EQ(power_mode, 2u);
+    EXPECT_EQ(time_between_measurements, 0u);
     const Bytes single = fields_of({.single = true});
     EXPECT_EQ(QmiFields(single).Get<uint32_t>(0x10), 2u);
     EXPECT_EQ(QmiFields(single).Get<uint32_t>(0x11), 3u);
@@ -409,6 +442,52 @@ TEST(LocProtocolTest, EncodesTheBlocklist) {
     EXPECT_EQ(fields.Get<uint64_t>(0x19), 0u);
     EXPECT_EQ(fields.Get<uint64_t>(0x1a), 0u);
     EXPECT_EQ(fields.Get<uint64_t>(0x1b), ~uint64_t{0});
+}
+
+TEST(LocProtocolTest, TurnsOnTheSecondBand) {
+    const auto enabled = [](uint64_t systems) {
+        return DecodeGetSecondBand(QmiFields(QmiFieldsWriter().Put(0x10, systems).data()));
+    };
+    EXPECT_EQ(enabled(0x3f), true);
+    EXPECT_EQ(enabled(0x3e), false);
+    EXPECT_EQ(DecodeGetSecondBand(QmiFields(Bytes{})), std::nullopt);
+    EXPECT_EQ(QmiFields(EncodeEnableSecondBand()).Get<uint64_t>(0x10), 0x3fu);
+}
+
+TEST(LocProtocolTest, DecodesTheEnergyUsed) {
+    const auto energy = [](uint64_t value) {
+        const auto fields = QmiFieldsWriter().Put(0x01, uint64_t{0}).Put(0x02, value);
+        return DecodeGetEnergy(QmiFields(fields.data()));
+    };
+    EXPECT_EQ(energy(25), 2.5);
+    EXPECT_EQ(energy(UINT64_MAX), std::nullopt);
+    EXPECT_EQ(DecodeGetEnergy(QmiFields(Bytes{})), std::nullopt);
+}
+
+TEST(LocProtocolTest, DecodesOrbits) {
+    QmiFieldsWriter fields;
+    fields.Put(0x01, uint16_t{303})
+            .Put(0x02, 1000.5)
+            .Put(0x03, uint16_t{1})
+            .Put(0x04, uint16_t{1})
+            .Put(0x10, 1.0, 2.0, 3.0)
+            .Put(0x11, 11.0, 12.0, 13.0, 21.0, 22.0, 23.0, 31.0, 32.0, 33.0)
+            .Put(0x12, 0.5f, 0.25f, 0.0f, 0.0f)
+            .Put(0x14, uint16_t{77});
+    EXPECT_FALSE(DecodeSatelliteOrbit(QmiFields(fields.data())));
+    fields.Put(0x16, 2.5f).Put(0x17, 4.0f).Put(0x18, 0.5f);
+    const auto orbit = DecodeSatelliteOrbit(QmiFields(fields.data()));
+    ASSERT_TRUE(orbit);
+    EXPECT_EQ(orbit->satellite, (Satellite{SatelliteSystem::kGalileo, 3}));
+    EXPECT_EQ(orbit->reference_time_s, 1000.5);
+    EXPECT_EQ(orbit->position_m[1], (SatelliteOrbit::Polynomial{2, 21, 22, 23}));
+    EXPECT_EQ(orbit->clock_bias_ms, (SatelliteOrbit::Polynomial{0.5, 0.25, 0, 0}));
+    EXPECT_EQ(orbit->uncertainty_m, 2.5f);
+    EXPECT_EQ(orbit->ionosphere_m, 4);
+    EXPECT_EQ(orbit->ionosphere_mps, 0.5f);
+    EXPECT_EQ(orbit->troposphere_m, std::nullopt);
+    EXPECT_EQ(orbit->issue_of_data, 77);
+    EXPECT_EQ(orbit->source, SatelliteOrbit::Source::kPredicted);
 }
 
 TEST(LocProtocolTest, EncodesGeofences) {
@@ -521,6 +600,7 @@ TEST(LocProtocolTest, EncodesDeletions) {
     EXPECT_EQ(system, 1u);
     EXPECT_EQ(orbits, 1);
     EXPECT_EQ(QmiFields(ephemeris).Find(0x14)->RemainingText().size(), 1u + 37 * 3);
+    EXPECT_EQ(QmiFields(ephemeris).Find(0x15)->RemainingText().size(), 1u + 36 * 3);
     EXPECT_FALSE(QmiFields(ephemeris).Find(0x11));
 }
 

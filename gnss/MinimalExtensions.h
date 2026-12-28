@@ -23,15 +23,12 @@
 #include <aidl/android/hardware/gnss/BnAGnss.h>
 #include <aidl/android/hardware/gnss/BnAGnssRil.h>
 #include <aidl/android/hardware/gnss/BnGnssAntennaInfo.h>
-#include <aidl/android/hardware/gnss/BnGnssPowerIndication.h>
 #include <aidl/android/hardware/gnss/IGnss.h>
-#include <aidl/android/hardware/gnss/visibility_control/BnGnssVisibilityControl.h>
 
 /*
  * The extensions that every GNSS HAL has to have, but that have nothing to do
- * here: this tablet has no mobile network, so no assistance over it (SUPL),
- * no emergency calls and no one else than Android to give positions to; and
- * the HAL claims none of the optional capabilities that the others are for.
+ * here: this tablet has no mobile network, so no assistance over it (SUPL);
+ * and what its antenna is like isn't known.
  */
 namespace gts6lwifi::gnss {
 
@@ -79,28 +76,6 @@ class GnssAntennaInfo : public aidl_gnss::BnGnssAntennaInfo {
         return ndk::ScopedAStatus::ok();
     }
     ndk::ScopedAStatus close() override { return ndk::ScopedAStatus::ok(); }
-};
-
-class GnssPowerIndication : public aidl_gnss::BnGnssPowerIndication {
-  public:
-    ndk::ScopedAStatus setCallback(
-            const std::shared_ptr<aidl_gnss::IGnssPowerIndicationCallback>& callback) override {
-        // Nothing here measures the engine's power
-        return callback ? callback->setCapabilitiesCb(0) : ndk::ScopedAStatus::ok();
-    }
-    ndk::ScopedAStatus requestGnssPowerStats() override { return ndk::ScopedAStatus::ok(); }
-};
-
-class GnssVisibilityControl : public aidl_gnss::visibility_control::BnGnssVisibilityControl {
-  public:
-    ndk::ScopedAStatus enableNfwLocationAccess(const std::vector<std::string>&) override {
-        return ndk::ScopedAStatus::ok();
-    }
-    ndk::ScopedAStatus setCallback(
-            const std::shared_ptr<aidl_gnss::visibility_control::IGnssVisibilityControlCallback>&)
-            override {
-        return ndk::ScopedAStatus::ok();
-    }
 };
 
 }  // namespace gts6lwifi::gnss

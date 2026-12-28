@@ -45,6 +45,16 @@
     <string name="surround_multichannel_summary">Films in 5.1 and the like get surround sound too, with each channel on more speakers. When off, each channel keeps to its own corner.</string>
     <string name="surround_details">Surround sound places a video\'s or a song\'s sound around you, and evens out quiet and loud parts. It works with the tablet\'s speakers, and with Bluetooth headphones and speakers. On the tablet\'s speakers, games and system sounds stay as they are, without the short delay it needs.</string>
 
+    <string name="bluetooth_title">Bluetooth audio</string>
+    <string name="bluetooth_summary">Better SBC sound, two headphones at once, and the tablet as a speaker</string>
+    <string name="sbc_dual_channel_title">High quality SBC</string>
+    <string name="sbc_dual_channel_summary">Sends more data to headphones and speakers that play SBC. Connect them again to apply.</string>
+    <string name="dual_audio_title">Dual Audio</string>
+    <string name="dual_audio_summary">Plays to two headphones or speakers at once. Connect them again to apply.</string>
+    <string name="bluetooth_speaker_title">Use tablet as a Bluetooth speaker</string>
+    <string name="bluetooth_speaker_summary">Plays the sound of paired phones and computers. Restart the tablet to apply.</string>
+    <string name="bluetooth_details">High quality SBC only changes sound that is sent in the SBC codec, and only for devices that support its Dual Channel mode. Turn it off if the sound breaks up. Dual Audio sends all Bluetooth sound in the SBC codec, also to a single device. The tablet\'s volume keys only change the volume of the active device: change the other one\'s on the device itself. With the tablet as a speaker, a phone\'s or a computer\'s media plays on the tablet while they are connected; to stop that for one of them, turn off its media audio in the settings of the paired device.</string>
+
     <string name="desktop_mode_title">Enable desktop mode for primary display</string>
     <string name="desktop_mode_summary">Keeps the taskbar on the home screen, and opens apps in windows. Restart the tablet to apply.</string>
     <string name="desktop_mode_unavailable">Only available on userdebug and eng builds</string>
