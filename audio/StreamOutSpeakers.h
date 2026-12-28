@@ -124,7 +124,7 @@ class StreamOutSpeakers final : public StreamOut,
     std::vector<float> mBedFrames;
     std::vector<float> mCornerFrames;
     std::vector<float> mSpeakerFrames;
-    std::vector<int16_t> mBuffer;
+    std::vector<int32_t> mBuffer;
 };
 
 }  // namespace aidl::android::hardware::audio::core::gts6lwifi

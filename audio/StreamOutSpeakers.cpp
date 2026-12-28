@@ -122,7 +122,7 @@ StreamOutSpeakers::~StreamOutSpeakers() {
 bool StreamOutSpeakers::isSupported() const {
     const AudioFormatDescription& format = getContext().getFormat();
     if (mSampleRate <= 0 || !mBed.isValid()) return false;
-    if (!mPcmConfig.direct) return mBed.isStereo() && format == pcmFormat(PcmType::INT_16_BIT);
+    if (!mPcmConfig.direct && !mBed.isStereo()) return false;
     return format == pcmFormat(PcmType::INT_16_BIT) || format == pcmFormat(PcmType::FLOAT_32_BIT);
 }
 
@@ -256,7 +256,7 @@ void StreamOutSpeakers::openPcm() {
     struct pcm_config config = {};
     config.channels = kSpeakerCount;
     config.rate = mSampleRate;
-    config.format = PCM_FORMAT_S16_LE;
+    config.format = PCM_FORMAT_S24_LE;  // in 32-bit words, sign-extended
     config.period_size = mPcmConfig.periodFrames;
     config.period_count = mPcmConfig.periodCount;
     config.start_threshold = mPcmConfig.startFrames;
@@ -322,7 +322,7 @@ void StreamOutSpeakers::reserve(size_t frameCount) {
         mTuner->process(mSpeakerFrames.data(), frameCount,
                         mVolumeStep.load(std::memory_order_relaxed));
     }
-    toInt16(mSpeakerFrames.data(), mBuffer.data(), frameCount * kSpeakerCount);
+    toInt24(mSpeakerFrames.data(), mBuffer.data(), frameCount * kSpeakerCount);
 
     // tinyalsa recovers from underruns itself: the sound card is gone
     if (pcm_writei(mPcm, mBuffer.data(), static_cast<unsigned int>(frameCount)) < 0) {

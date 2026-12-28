@@ -39,7 +39,9 @@
              DisplayPort controller's jack while the display has audio. Music
              to the display can be decoded by the ADSP (compressed offload),
              which lets the processor sleep; music to the speakers is decoded
-             by Android, as their tuning runs on the processor. -->
+             by Android, as their tuning runs on the processor. Android mixes
+             in floating point for the speakers, whose processing goes on in
+             it, down to the sound card's 24 bits. -->
         <module name="primary" halVersion="3.0">
             <attachedDevices>
                 <item>Speaker</item>
@@ -49,12 +51,12 @@
             <mixPorts>
                 <mixPort name="primary output" role="source"
                          flags="AUDIO_OUTPUT_FLAG_PRIMARY AUDIO_OUTPUT_FLAG_FAST">
-                    <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+                    <profile name="" format="AUDIO_FORMAT_PCM_FLOAT"
                              samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
                 </mixPort>
                 <mixPort name="deep buffer output" role="source"
                          flags="AUDIO_OUTPUT_FLAG_DEEP_BUFFER">
-                    <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+                    <profile name="" format="AUDIO_FORMAT_PCM_FLOAT"
                              samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
                 </mixPort>
                 <mixPort name="multichannel output" role="source"
