@@ -263,10 +263,39 @@ struct ReceiverClock {
     float drift_uncertainty_mps = 0;
 };
 
+// How much later one signal is measured than another that left at the same time
+struct SignalDelay {
+    std::optional<float> ms;
+    std::optional<float> uncertainty_ms;
+};
+
+// Between the main signals of two systems, or between a system's two bands.
+// The first one's time minus the second's.
+struct SignalDelays {
+    SignalDelay gps_glonass;
+    SignalDelay gps_beidou;
+    SignalDelay gps_galileo;
+    SignalDelay gps_navic;
+    SignalDelay gps_l1_l5;
+    SignalDelay galileo_e1_e5a;
+    SignalDelay beidou_b1i_b1c;
+    SignalDelay beidou_b1i_b2a;
+};
+
+// How much the receiver amplifies the band of a signal: less, the more noise
+// there is
+struct ReceiverGain {
+    SatelliteSystem system = SatelliteSystem::kUnknown;
+    Signal signal = Signal::kGpsL1Ca;
+    float db = 0;
+};
+
 struct MeasurementReport {
     ReceiverClock clock;
     bool full_tracking = false;
     std::vector<SignalMeasurement> measurements;
+    SignalDelays delays;
+    std::vector<ReceiverGain> gains;
 };
 
 struct GeofenceConfig {

@@ -312,6 +312,30 @@ TEST(MeasurementAssemblerTest, PutsTheSignalsTogether) {
     EXPECT_EQ(m[2].source, (SatelliteSignal{{SatelliteSystem::kGps, 12}, Signal::kGpsL5}));
 }
 
+TEST(MeasurementAssemblerTest, TakesGainsAndDelays) {
+    MeasurementAssembler assembler;
+    auto gps = MeasurementPart(1, 3, SatelliteSystem::kGps, {});
+    gps.Put(0x1f, 5025, 7).Put(0x12, uint8_t{3}, 0.25f, 0.125f).Put(0x21, uint8_t{1}, 0.5f, 9.0f);
+    auto l5 = MeasurementPart(2, 3, SatelliteSystem::kGps, {});
+    l5.Put(0x1e, uint64_t{0x8}).Put(0x1f, -150, 7).Put(0x12, uint8_t{0}, 1.0f, 1.0f);
+    auto galileo = MeasurementPart(3, 3, SatelliteSystem::kGalileo, {});
+    galileo.Put(0x1f, INT32_MAX, 7);
+    EXPECT_FALSE(assembler.Add(QmiFields(gps.data())));
+    EXPECT_FALSE(assembler.Add(QmiFields(l5.data())));
+    const auto report = assembler.Add(QmiFields(galileo.data()));
+    ASSERT_TRUE(report);
+    ASSERT_EQ(report->gains.size(), 2u);
+    EXPECT_EQ(report->gains[0].signal, Signal::kGpsL1Ca);
+    EXPECT_EQ(report->gains[0].db, 50.25f);
+    EXPECT_EQ(report->gains[1].signal, Signal::kGpsL5);
+    EXPECT_EQ(report->gains[1].db, -1.5f);
+    EXPECT_EQ(report->delays.gps_glonass.ms, 0.25f);
+    EXPECT_EQ(report->delays.gps_glonass.uncertainty_ms, 0.125f);
+    EXPECT_EQ(report->delays.gps_l1_l5.ms, 0.5f);
+    EXPECT_EQ(report->delays.gps_l1_l5.uncertainty_ms, std::nullopt);
+    EXPECT_EQ(report->delays.gps_galileo.ms, std::nullopt);
+}
+
 TEST(MeasurementAssemblerTest, PutsSubpartsTogether) {
     MeasurementAssembler assembler;
     const auto subpart = [](uint8_t part, uint8_t number, uint8_t count, uint16_t id) {

@@ -205,6 +205,38 @@ TEST(MeasurementConverterTest, KeepsASatellitesSignalsApart) {
               M::STATE_CODE_LOCK | M::STATE_BIT_SYNC | M::STATE_2ND_CODE_LOCK);
 }
 
+TEST(MeasurementConverterTest, ConvertsGainsAndBiases) {
+    using M = GnssMeasurement;
+    MeasurementReport report;
+    report.delays.gps_galileo = {.ms = 2e-5f, .uncertainty_ms = 1e-6f};
+    report.delays.galileo_e1_e5a = {.ms = 1e-5f, .uncertainty_ms = 2e-6f};
+    report.delays.gps_l1_l5 = {.ms = -1e-5f};
+    report.measurements = {
+            {.source = {{SatelliteSystem::kGps, 7}, Signal::kGpsL1Ca}},
+            {.source = {{SatelliteSystem::kGps, 7}, Signal::kGpsL5}},
+            {.source = {{SatelliteSystem::kGalileo, 7}, Signal::kGalileoE1}},
+            {.source = {{SatelliteSystem::kGalileo, 7}, Signal::kGalileoE5a}},
+            {.source = {{SatelliteSystem::kGlonass, 7}, Signal::kGlonassG1}},
+    };
+    report.gains = {{SatelliteSystem::kGps, Signal::kGpsL5, 12.5f}};
+    const GnssData data = MeasurementConverter().Convert(report, kElapsedNs);
+    constexpr int kBoth = M::HAS_FULL_ISB | M::HAS_FULL_ISB_UNCERTAINTY;
+    const auto& m = data.measurements;
+    EXPECT_EQ(m[0].flags & kBoth, kBoth);
+    EXPECT_EQ(m[0].fullInterSignalBiasNs, 0);
+    EXPECT_EQ(m[1].flags & kBoth, int{M::HAS_FULL_ISB});
+    EXPECT_NEAR(m[1].fullInterSignalBiasNs, 10, 1e-4);
+    EXPECT_NEAR(m[2].fullInterSignalBiasNs, -20, 1e-4);
+    EXPECT_NEAR(m[2].fullInterSignalBiasUncertaintyNs, 1, 1e-4);
+    EXPECT_NEAR(m[3].fullInterSignalBiasNs, -30, 1e-4);
+    EXPECT_NEAR(m[3].fullInterSignalBiasUncertaintyNs, 3, 1e-4);
+    EXPECT_EQ(m[4].flags & kBoth, 0);
+    ASSERT_EQ(data.gnssAgcs.size(), 1u);
+    EXPECT_EQ(data.gnssAgcs[0].agcLevelDb, 12.5);
+    EXPECT_EQ(data.gnssAgcs[0].constellation, GnssConstellationType::GPS);
+    EXPECT_EQ(data.gnssAgcs[0].carrierFrequencyHz, 1176450000);
+}
+
 TEST(ConversionsTest, DatesPastLocations) {
     PositionReport report;
     EXPECT_EQ(ToPastLocation(report, kElapsedNs, 5000).elapsedRealtime.timestampNs, kElapsedNs);

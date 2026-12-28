@@ -52,6 +52,7 @@ constexpr double kGlonassG2ChannelHz = 437.5e3;
 constexpr float kAntennaLossDb = 5;
 
 constexpr double kLightSpeedMps = 299792458;
+constexpr double kNsPerMs = 1e6;
 
 float ToAntennaCn0(float baseband_dbhz) {
     return baseband_dbhz > 0 ? baseband_dbhz + kAntennaLossDb : 0;
@@ -85,6 +86,67 @@ int32_t ToMeasurementState(const SatelliteSignal& source, SignalMeasurement::Tim
             break;
     }
     return bits;
+}
+
+// From the reference signal, GPS's L1 C/A, to this one. In the same direction
+// as stock's: how far this signal's time is ahead of the reference's.
+SignalDelay ToInterSignalBias(Signal signal, const SignalDelays& delays) {
+    const auto negate = [](const SignalDelay& delay) {
+        return SignalDelay{delay.ms ? std::optional(-*delay.ms) : std::nullopt,
+                           delay.uncertainty_ms};
+    };
+    // By way of the system's main signal
+    const auto negate_sum = [](const SignalDelay& a, const SignalDelay& b) {
+        SignalDelay sum;
+        if (a.ms && b.ms) sum.ms = -(*a.ms + *b.ms);
+        if (a.uncertainty_ms && b.uncertainty_ms) {
+            sum.uncertainty_ms = *a.uncertainty_ms + *b.uncertainty_ms;
+        }
+        return sum;
+    };
+    switch (signal) {
+        case Signal::kGpsL1Ca:
+        // The same clock and band, and so
+        case Signal::kQzssL1Ca:
+        case Signal::kSbasL1:
+            return {0, 0};
+        case Signal::kGpsL5:
+        case Signal::kQzssL5:
+            return negate(delays.gps_l1_l5);
+        case Signal::kGlonassG1:
+            return negate(delays.gps_glonass);
+        case Signal::kGalileoE1:
+            return negate(delays.gps_galileo);
+        case Signal::kGalileoE5a:
+            return negate_sum(delays.gps_galileo, delays.galileo_e1_e5a);
+        case Signal::kBeidouB1i:
+            return negate(delays.gps_beidou);
+        case Signal::kBeidouB1c:
+            return negate_sum(delays.gps_beidou, delays.beidou_b1i_b1c);
+        case Signal::kBeidouB2aData:
+        case Signal::kBeidouB2aPilot:
+            return negate_sum(delays.gps_beidou, delays.beidou_b1i_b2a);
+        case Signal::kNavicL5:
+            return negate(delays.gps_navic);
+        case Signal::kGpsL1C:
+        case Signal::kGpsL2C:
+        case Signal::kGlonassG2:
+        case Signal::kGalileoE5b:
+        case Signal::kBeidouB2i:
+        case Signal::kQzssL1s:
+        case Signal::kQzssL2C:
+            break;
+    }
+    return {};
+}
+
+void ConvertInterSignalBias(const SignalDelay& bias, GnssMeasurement* to) {
+    if (!bias.ms) return;
+    to->fullInterSignalBiasNs = *bias.ms * kNsPerMs;
+    to->flags |= GnssMeasurement::HAS_FULL_ISB;
+    if (!bias.uncertainty_ms) return;
+    to->fullInterSignalBiasUncertaintyNs = *bias.uncertainty_ms * kNsPerMs;
+    to->flags |= GnssMeasurement::HAS_FULL_ISB_UNCERTAINTY;
 }
 
 GnssMeasurement ToMeasurement(const SignalMeasurement& m) {
@@ -286,12 +348,23 @@ GnssData MeasurementConverter::Convert(const MeasurementReport& report, int64_t 
     data.measurements.reserve(report.measurements.size());
     std::vector<Phase> phases;
     for (const SignalMeasurement& measurement : report.measurements) {
-        ConvertPhase(measurement, &data.measurements.emplace_back(ToMeasurement(measurement)));
+        GnssMeasurement& converted = data.measurements.emplace_back(ToMeasurement(measurement));
+        ConvertPhase(measurement, &converted);
+        ConvertInterSignalBias(ToInterSignalBias(measurement.source.signal, report.delays),
+                               &converted);
         if (measurement.carrier_phase_cycles) {
             phases.push_back({measurement.source, measurement.cycle_slips});
         }
     }
     phases_ = std::move(phases);
+
+    data.gnssAgcs.reserve(report.gains.size());
+    for (const ReceiverGain& gain : report.gains) {
+        data.gnssAgcs.push_back(
+                {.agcLevelDb = gain.db,
+                 .constellation = ToConstellation(gain.system),
+                 .carrierFrequencyHz = std::llround(ToSignalType(gain.signal).carrierFrequencyHz)});
+    }
     return data;
 }
 

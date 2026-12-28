@@ -366,6 +366,37 @@ void DecodeClock(const QmiFields& fields, ReceiverClock* clock) {
     if (auto counter_ms = fields.Get<uint32_t>(0x1a)) clock->counter_ms = *counter_ms;
 }
 
+void DecodeDelays(const QmiFields& fields, SignalDelays* delays) {
+    enum Valid : uint8_t { kValidDelay = 0x1, kValidUncertainty = 0x2 };
+    const auto read = [&fields](uint8_t type, SignalDelay* delay) {
+        uint8_t valid;
+        float ms, uncertainty_ms;
+        // Each message may have its own ones only
+        if (!fields.Get(type, &valid, &ms, &uncertainty_ms)) return;
+        if ((valid & kValidDelay) && std::isfinite(ms)) delay->ms = ms;
+        if ((valid & kValidUncertainty) && std::isfinite(uncertainty_ms)) {
+            delay->uncertainty_ms = uncertainty_ms;
+        }
+    };
+    read(0x12, &delays->gps_glonass);
+    read(0x13, &delays->gps_beidou);
+    read(0x14, &delays->gps_galileo);
+    read(0x21, &delays->gps_l1_l5);
+    read(0x23, &delays->beidou_b1i_b2a);
+    read(0x24, &delays->beidou_b1i_b1c);
+    read(0x25, &delays->galileo_e1_e5a);
+    read(0x2a, &delays->gps_navic);
+}
+
+std::optional<float> DecodeGain(const QmiFields& fields) {
+    constexpr int32_t kInvalid = INT32_MAX;
+    constexpr float kStepsPerDb = 100;
+    // A second figure follows, for the noise in the band
+    const std::optional<int32_t> gain = fields.Get<int32_t>(0x1f);
+    if (!gain || *gain == kInvalid) return std::nullopt;
+    return *gain / kStepsPerDb;
+}
+
 template <typename T>
 std::optional<T> Finite(std::optional<T> value) {
     return value && std::isfinite(*value) ? value : std::nullopt;
@@ -695,8 +726,13 @@ std::optional<MeasurementReport> MeasurementAssembler::Add(const QmiFields& fiel
     if (!report_) return std::nullopt;
 
     DecodeClock(fields, &report_->clock);
+    DecodeDelays(fields, &report_->delays);
     // Each message is about one signal
     if (auto signal = ToSignal(*system, fields.Get<uint64_t>(0x1e).value_or(0))) {
+        // The subparts repeat it
+        if (auto gain = DecodeGain(fields); gain && subpart <= 1) {
+            report_->gains.push_back({*system, *signal, *gain});
+        }
         // The second list is for what the first has no room for
         for (const uint8_t list : {0x1b, 0x2e}) {
             std::optional<QmiReader> reader = fields.Find(list);
