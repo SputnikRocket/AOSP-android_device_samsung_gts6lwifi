@@ -8,9 +8,9 @@ Android's streams, and the software ISP has one RGB stream.
 
 | Android's camera | Sensor | Frames | Largest pictures |
 | --- | --- | --- | --- |
-| 0, rear | S5K3M5 | 4192x3120, or 2088x1184 for wide pictures up to 1920x1080 | 4160x3120, 4192x2358 |
-| 1, front | S5K4HA | 3248x2448, or 3248x1836 for wide pictures | 3248x2436, 3232x1818 |
-| 2, rear ultra wide | S5K5E9 | 2560x1932 | 2560x1920, 2560x1440 |
+| 0, rear | S5K3M5 | 4200x3120, or for wide pictures 4200x2364, and 2096x1184 up to 1920x1080 | 4160x3120, 4192x2358 |
+| 1, front | S5K4HA | 3256x2448, or 3256x1836 for wide pictures | 3256x2442, 3232x1818 |
+| 2, rear ultra wide | S5K5E9 | 2568x1932, or 2568x1446 for wide pictures | 2568x1926, 2560x1440 |
 
 ## How a frame goes
 
@@ -68,9 +68,11 @@ light and daylight (`DngColors`). The noise model is an estimate from the pixels
 size: the sensors' isn't published, and the values in stock's sensor data are
 Qualcomm's defaults or give no noise at low gain.
 
-There is no flash: the tablet has none. Not yet: reprocessing streams, faces,
-video stabilisation, and video in 4K, for which the frames are ready but not made
-fast enough, probably.
+Video in 3840x2160 comes from the main rear camera. Whether the GPU makes 30 such
+frames per second is to be measured on the tablet.
+
+There is no flash: the tablet has none. Not yet: reprocessing streams, faces and
+video stabilisation.
 
 Automatic flicker avoidance takes 50 Hz mains, unless
 `persist.vendor.gts6lwifi.mains_hz` is 60.

@@ -68,6 +68,13 @@ Device specifics:
   has the shader find the image's bytes in a texture of another shape
   instead, and [`30-shader-all-bits.patch`](../../patches/external/libcamera-upstream/30-shader-all-bits.patch)
   has it use all 10 bits of the pixels, not 8.
+* **Speed.** [`82-debayer-egl-compute.patch`](../../patches/external/libcamera-upstream/82-debayer-egl-compute.patch)
+  makes the RGB frames with a compute shader, which takes the Adreno 640 about
+  148 instructions for each pixel, not 561 as the fragment shader. That is from
+  Mesa's compiler; the time on the tablet is to be measured. libcamera logs it
+  after 60 frames ("us/frame").
+  [`80-debayer-egl-crop.patch`](../../patches/external/libcamera-upstream/80-debayer-egl-crop.patch)
+  takes the middle of the sensor's image for frames with another aspect ratio.
 * **Exposure.** [`20-softisp-frame-duration.patch`](../../patches/external/libcamera-upstream/20-softisp-frame-duration.patch)
   makes `FrameDurationLimits` work: frames can take longer in the dark.
   [`25-agc-flicker.patch`](../../patches/external/libcamera-upstream/25-agc-flicker.patch)
