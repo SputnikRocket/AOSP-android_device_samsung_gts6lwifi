@@ -91,6 +91,7 @@ std::set<uint32_t> CodedFormats(v4l2_buf_type type) {
 uint32_t CodedFormat(const std::string& mediaType) {
     if (mediaType == "video/avc") return V4L2_PIX_FMT_H264;
     if (mediaType == "video/hevc") return V4L2_PIX_FMT_HEVC;
+    if (mediaType == "video/mpeg2") return V4L2_PIX_FMT_MPEG2;
     if (mediaType == "video/x-vnd.on2.vp8") return V4L2_PIX_FMT_VP8;
     if (mediaType == "video/x-vnd.on2.vp9") return V4L2_PIX_FMT_VP9;
     return 0;
