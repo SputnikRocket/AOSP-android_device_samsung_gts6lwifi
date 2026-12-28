@@ -296,8 +296,7 @@ PRODUCT_PACKAGES += \
 # Google's SM8150 values) and boosts the threads of hint sessions (ADPF), and
 # caps them for the skin's heat, as the thermal HAL tells it.
 # Thermal: the kernel's thermal zones, and the skin temperature estimated from
-# the board's thermistors (thermal/thermal_info_config.json). No power
-# statistics HAL: AOSP's only reports made-up rails.
+# the board's thermistors (thermal/thermal_info_config.json).
 PRODUCT_SOONG_NAMESPACES += \
     hardware/google/interfaces
 PRODUCT_PACKAGES += \
@@ -309,6 +308,10 @@ PRODUCT_PACKAGES_DEBUG += \
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/power/powerhint.json:$(TARGET_COPY_OUT_VENDOR)/etc/powerhint.json \
     $(LOCAL_PATH)/thermal/thermal_info_config.json:$(TARGET_COPY_OUT_VENDOR)/etc/thermal_info_config.json
+# Power statistics: how long the SoC, its processors and its larger devices
+# were in their power states, as the kernel measures it (powerstats/)
+PRODUCT_PACKAGES += \
+    android.hardware.power.stats-service.gts6lwifi
 # Hint sessions for SurfaceFlinger's and the UI renderer's threads
 PRODUCT_VENDOR_PROPERTIES += \
     debug.sf.enable_adpf_cpu_hint=true \

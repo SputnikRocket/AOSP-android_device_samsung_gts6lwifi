@@ -93,3 +93,19 @@ genfscon sysfs   /devices/platform/slpi-sleepstate/wakeup				u:object_r:sysfs_wa
 # devices, as the grip sensors are
 genfscon sysfs   /devices/platform/thermal-sensor-ap					u:object_r:sysfs_gts6lwifi_thermistor:s0
 genfscon sysfs   /devices/platform/thermal-sensor-charger				u:object_r:sysfs_gts6lwifi_thermistor:s0
+# How long the SoC and its remote processors slept, and how long devices were
+# active and suspended (runtime_active_time, runtime_suspended_time), which the
+# power statistics HAL reads
+genfscon sysfs   /devices/platform/soc@0/c3f0000.sram				u:object_r:sysfs_gts6lwifi_power_stats:s0
+genfscon sysfs   /devices/platform/soc@0/2c00000.gpu/power/runtime_active_time	u:object_r:sysfs_gts6lwifi_power_stats:s0
+genfscon sysfs   /devices/platform/soc@0/2c00000.gpu/power/runtime_suspended_time	u:object_r:sysfs_gts6lwifi_power_stats:s0
+genfscon sysfs   /devices/platform/soc@0/ae00000.display-subsystem/power/runtime_active_time	u:object_r:sysfs_gts6lwifi_power_stats:s0
+genfscon sysfs   /devices/platform/soc@0/ae00000.display-subsystem/power/runtime_suspended_time	u:object_r:sysfs_gts6lwifi_power_stats:s0
+genfscon sysfs   /devices/platform/soc@0/aa00000.video-codec/power/runtime_active_time	u:object_r:sysfs_gts6lwifi_power_stats:s0
+genfscon sysfs   /devices/platform/soc@0/aa00000.video-codec/power/runtime_suspended_time	u:object_r:sysfs_gts6lwifi_power_stats:s0
+genfscon sysfs   /devices/platform/soc@0/acb3000.isp/power/runtime_active_time	u:object_r:sysfs_gts6lwifi_power_stats:s0
+genfscon sysfs   /devices/platform/soc@0/acb3000.isp/power/runtime_suspended_time	u:object_r:sysfs_gts6lwifi_power_stats:s0
+genfscon sysfs   /devices/platform/soc@0/1d84000.ufshc/power/runtime_active_time	u:object_r:sysfs_gts6lwifi_power_stats:s0
+genfscon sysfs   /devices/platform/soc@0/1d84000.ufshc/power/runtime_suspended_time	u:object_r:sysfs_gts6lwifi_power_stats:s0
+genfscon sysfs   /devices/platform/soc@0/a6f8800.usb/power/runtime_active_time	u:object_r:sysfs_gts6lwifi_power_stats:s0
+genfscon sysfs   /devices/platform/soc@0/a6f8800.usb/power/runtime_suspended_time	u:object_r:sysfs_gts6lwifi_power_stats:s0
