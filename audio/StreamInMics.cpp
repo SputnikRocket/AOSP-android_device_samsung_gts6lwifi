@@ -39,10 +39,10 @@
 #include <android-base/properties.h>
 #include <audio_utils/clock.h>
 #include <system/audio_effects/effect_uuid.h>
-#include <tinyalsa/mixer.h>
 #include <tinyalsa/pcm.h>
 #include <unistd.h>
 
+#include "CardMixer.h"
 #include "SoundCard.h"
 
 using aidl::android::hardware::audio::common::SinkMetadata;
@@ -117,56 +117,12 @@ bool isRecording(const SinkMetadata& metadata) {
            });
 }
 
-bool setValue(struct mixer* mixer, const char* name, int value) {
-    struct mixer_ctl* ctl = mixer_get_ctl_by_name(mixer, name);
-    if (ctl == nullptr) {
-        LOG(ERROR) << "no mixer control \"" << name << "\"";
-        return false;
-    }
-    bool ok = true;
-    for (unsigned int i = 0; i < mixer_ctl_get_num_values(ctl); i++) {
-        ok = mixer_ctl_set_value(ctl, i, value) == 0 && ok;
-    }
-    if (!ok) {
-        LOG(ERROR) << "cannot set \"" << name << "\" to " << value;
-    }
-    return ok;
-}
-
-bool setEnum(struct mixer* mixer, const char* name, const char* value) {
-    struct mixer_ctl* ctl = mixer_get_ctl_by_name(mixer, name);
-    if (ctl == nullptr) {
-        LOG(ERROR) << "no mixer control \"" << name << "\"";
-        return false;
-    }
-    if (mixer_ctl_set_enum_by_string(ctl, value) != 0) {
-        LOG(ERROR) << "cannot set \"" << name << "\" to " << value;
-        return false;
-    }
-    return true;
-}
-
 // The ADSP's route from the microphones' interface to the stream, and the
 // codec's from the microphones to the interface
-bool routeMics(const MicGains& gains) {
-    struct mixer* mixer = mixer_open(kCard);
-    if (mixer == nullptr) {
-        LOG(ERROR) << __func__ << ": cannot open the mixer of card " << kCard;
-        return false;
-    }
-    bool ok = setValue(mixer, "MultiMedia2 Mixer QUIN_MI2S_TX", 1);
-    ok = setEnum(mixer, "ASP1TX1 Input 1", "IN1R") && ok;
-    ok = setEnum(mixer, "ASP1TX2 Input 1", "IN1L") && ok;
-    ok = setValue(mixer, "IN1L HPF Switch", 1) && ok;
-    ok = setValue(mixer, "IN1R HPF Switch", 1) && ok;
-    ok = setEnum(mixer, "IN HPF Cutoff Frequency", "40Hz") && ok;
-    ok = setEnum(mixer, "Input Ramp Up", "8ms/6dB") && ok;
-    ok = setValue(mixer, "IN1L Volume", gains.analog) && ok;
-    ok = setValue(mixer, "IN1R Volume", gains.analog) && ok;
-    ok = setValue(mixer, "IN1L Digital Volume", gains.digital) && ok;
-    ok = setValue(mixer, "IN1R Digital Volume", gains.digital) && ok;
-    mixer_close(mixer);
-    return ok;
+void routeMics(CardMixer& mixer) {
+    mixer.setValue("MultiMedia2 Mixer QUIN_MI2S_TX", 1);
+    mixer.setEnum("ASP1TX1 Input 1", "IN1R");
+    mixer.setEnum("ASP1TX2 Input 1", "IN1L");
 }
 
 bool isEchoCanceller(const std::shared_ptr<IEffect>& effect) {
@@ -179,13 +135,14 @@ bool isEchoCanceller(const std::shared_ptr<IEffect>& effect) {
 
 StreamInMics::StreamInMics(StreamContext&& context, const SinkMetadata& sinkMetadata,
                            const std::vector<MicrophoneInfo>& microphones,
-                           std::shared_ptr<EchoReference> echo)
+                           std::shared_ptr<MicInput> input, std::shared_ptr<EchoReference> echo)
     : StreamIn(std::move(context), microphones),
       StreamCommonImpl(&mContextInstance, sinkMetadata),
       mSampleRate(getContext().getSampleRate()),
       mChannels(channelCount(getContext())),
       mGains(gainsFor(sinkMetadata, mChannels)),
       mRecording(isRecording(sinkMetadata)),
+      mInput(std::move(input)),
       mEcho(std::move(echo)) {}
 
 StreamInMics::~StreamInMics() {
@@ -245,13 +202,18 @@ void StreamInMics::openPcm() {
     config.period_size = kPeriodFrames;
     config.period_count = kPeriodCount;
 
-    routeMics(mGains);
+    {
+        CardMixer mixer;
+        routeMics(mixer);
+        mInput->startRecording(mixer, mGains);
+    }
     mPcm = pcm_open(kCard, kDevice, PCM_IN | PCM_MONOTONIC, &config);
     if (!pcm_is_ready(mPcm)) {
         LOG(ERROR) << __func__ << ": cannot open the microphones (card " << kCard << ", device "
                    << kDevice << "): " << pcm_get_error(mPcm);
         pcm_close(mPcm);
         mPcm = nullptr;
+        mInput->stopRecording();
         mRetry.schedule();
         return;
     }
@@ -351,6 +313,7 @@ void StreamInMics::closePcm() {
     if (mPcm != nullptr) {
         pcm_close(mPcm);
         mPcm = nullptr;
+        mInput->stopRecording();
     }
 }
 

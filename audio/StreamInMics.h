@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "EchoCanceller.h"
+#include "MicInput.h"
 #include "MicTuning.h"
 #include "SoundCard.h"
 #include "core-impl/Stream.h"
@@ -31,12 +32,6 @@
 struct pcm;
 
 namespace aidl::android::hardware::audio::core::gts6lwifi {
-
-// The codec's input gains for a stream, as stock's mixer paths set them
-struct MicGains {
-    int analog;   // dB, 0 to 31
-    int digital;  // 0.5 dB steps from -64 dB: 128 is 0 dB
-};
 
 // The two microphones, on the CS48L33 codec, as one stream: the main
 // microphone for mono, both (sub on the left, main on the right, as stock)
@@ -49,7 +44,7 @@ class StreamInMics final : public StreamIn, public StreamCommonImpl {
             StreamContext&& context,
             const ::aidl::android::hardware::audio::common::SinkMetadata& sinkMetadata,
             const std::vector<::aidl::android::media::audio::common::MicrophoneInfo>& microphones,
-            std::shared_ptr<EchoReference> echo);
+            std::shared_ptr<MicInput> input, std::shared_ptr<EchoReference> echo);
     ~StreamInMics();
 
     // DriverInterface, on the stream's worker thread
@@ -85,6 +80,7 @@ class StreamInMics final : public StreamIn, public StreamCommonImpl {
     const MicGains mGains;
     const bool mRecording;  // one that has the microphones' tuning
 
+    const std::shared_ptr<MicInput> mInput;
     const std::shared_ptr<EchoReference> mEcho;
     std::atomic<bool> mCancelsEcho = false;
 
