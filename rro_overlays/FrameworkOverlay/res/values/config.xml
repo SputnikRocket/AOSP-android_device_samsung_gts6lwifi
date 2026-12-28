@@ -80,6 +80,11 @@
     <string name="config_dozeTapSensorType" translatable="false">org.gts6lwifi.sensor.tap</string>
     <bool name="config_dozeTapGestureEnabled">false</bool>
 
+    <!-- The other way round, a double tap on an empty part of the home or
+         lock screen turns the screen off (Settings, System, Gestures), as
+         stock offers -->
+    <bool name="config_supportDoubleTapSleep">true</bool>
+
     <!-- Desktop windowing on a display over USB-C (DisplayPort alt mode):
          with desktop mode supported, the display manager stops forcing the
          external display to mirror this one, and Settings, Connected
