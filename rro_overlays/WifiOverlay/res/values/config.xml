@@ -47,6 +47,13 @@
          frames -->
     <bool translatable="false" name="config_wifi_softap_sae_supported">true</bool>
 
+    <!-- An open network with encryption (OWE), hostapd's too -->
+    <bool translatable="false" name="config_wifiSoftapOweSupported">true</bool>
+
+    <!-- hostapd picks the access point's channel, from how busy ath10k's
+         survey finds each one, where Android would take a random one -->
+    <bool translatable="false" name="config_wifi_softap_acs_supported">true</bool>
+
     <!-- With no telephony to take a country from, take it from the access
          points around (their 802.11d country element): an access point on
          5 GHz needs one -->
