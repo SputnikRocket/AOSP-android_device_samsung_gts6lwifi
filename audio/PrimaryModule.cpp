@@ -25,14 +25,16 @@
 #include <aidl/android/media/audio/common/AudioOutputFlags.h>
 #include <android-base/logging.h>
 
+#include "CardMixer.h"
+#include "DisplayFormats.h"
 #include "SoundCard.h"
 #include "StreamInHotword.h"
 #include "StreamInMics.h"
-#include "StreamOutDisplayPort.h"
 #include "StreamOutDisplayPortOffload.h"
 
 using aidl::android::hardware::audio::common::SinkMetadata;
 using aidl::android::hardware::audio::common::SourceMetadata;
+using aidl::android::media::audio::common::AudioChannelLayout;
 using aidl::android::media::audio::common::AudioFormatDescription;
 using aidl::android::media::audio::common::AudioFormatType;
 using aidl::android::media::audio::common::AudioInputFlags;
@@ -41,7 +43,9 @@ using aidl::android::media::audio::common::AudioOffloadInfo;
 using aidl::android::media::audio::common::AudioOutputFlags;
 using aidl::android::media::audio::common::AudioPort;
 using aidl::android::media::audio::common::AudioPortConfig;
+using aidl::android::media::audio::common::AudioProfile;
 using aidl::android::media::audio::common::MicrophoneInfo;
+using aidl::android::media::audio::common::PcmType;
 
 namespace aidl::android::hardware::audio::core::gts6lwifi {
 
@@ -57,12 +61,20 @@ bool hasInputFlag(const AudioIoFlags& flags, AudioInputFlags flag) {
            (flags.get<AudioIoFlags::Tag::input>() & (1 << static_cast<int32_t>(flag))) != 0;
 }
 
+// The display's output for an app's own sound: a direct one, like the speakers'
+// for more channels, from which the audio policy configuration tells it by the
+// second flag
+bool isDisplayDirect(const AudioIoFlags& flags) {
+    return hasOutputFlag(flags, AudioOutputFlags::DIRECT) &&
+           hasOutputFlag(flags, AudioOutputFlags::DIRECT_PCM);
+}
+
 // The speakers' PCM for an output's flags; null for the display's
 const SpeakerPcm* speakerPcmFor(const AudioIoFlags& flags) {
     if (hasOutputFlag(flags, AudioOutputFlags::PRIMARY)) return &kSpeakerPcmFast;
     if (hasOutputFlag(flags, AudioOutputFlags::DEEP_BUFFER)) return &kSpeakerPcmDeep;
     if (hasOutputFlag(flags, AudioOutputFlags::DIRECT) &&
-        !hasOutputFlag(flags, AudioOutputFlags::COMPRESS_OFFLOAD)) {
+        !hasOutputFlag(flags, AudioOutputFlags::COMPRESS_OFFLOAD) && !isDisplayDirect(flags)) {
         return &kSpeakerPcmMultichannel;
     }
     return nullptr;
@@ -75,6 +87,27 @@ int32_t speakerLatencyMs(const SpeakerPcm& pcm, int32_t rate) {
     return static_cast<int32_t>(frames * 1000 / static_cast<unsigned int>(std::max(rate, 1)));
 }
 
+AudioProfile makeProfile(PcmType pcm, const DisplayFormat& format) {
+    AudioProfile profile;
+    profile.format.type = AudioFormatType::PCM;
+    profile.format.pcm = pcm;
+    const auto addLayout = [&profile](int32_t mask) {
+        profile.channelMasks.push_back(
+                AudioChannelLayout::make<AudioChannelLayout::Tag::layoutMask>(mask));
+    };
+    if (format.channels == 2) {
+        addLayout(AudioChannelLayout::LAYOUT_STEREO);
+    } else if (format.channels == 6) {
+        // Apps have both, with the same six channels
+        addLayout(AudioChannelLayout::LAYOUT_5POINT1);
+        addLayout(AudioChannelLayout::LAYOUT_5POINT1_SIDE);
+    } else {
+        addLayout(AudioChannelLayout::LAYOUT_7POINT1);
+    }
+    profile.sampleRates.assign(format.rates.begin(), format.rates.end());
+    return profile;
+}
+
 }  // namespace
 
 PrimaryModule::PrimaryModule(std::unique_ptr<Configuration>&& config,
@@ -85,6 +118,7 @@ PrimaryModule::PrimaryModule(std::unique_ptr<Configuration>&& config,
       mAmps(std::make_shared<SpeakerAmps>()),
       mMicInput(std::move(micInput)),
       mHotwordDsp(std::move(hotwordDsp)),
+      mDisplayPort(std::make_shared<DisplayPortOwner>()),
       mEcho(std::make_shared<EchoReference>()) {}
 
 // Android reports the rotation when ro.audio.monitorRotation is set
@@ -95,11 +129,21 @@ ndk::ScopedAStatus PrimaryModule::updateScreenRotation(ScreenRotation rotation) 
 }
 
 // Android connects an external display's speakers, the module's only external
-// device. Their port has its one format from the audio policy configuration,
-// so there is nothing to fill in, but AOSP's default refuses the connection.
+// device. The formats that they take are the port's, and with that also those of
+// the display's direct output, which has none in the audio policy configuration.
 ndk::ScopedAStatus PrimaryModule::populateConnectedDevicePort(AudioPort* audioPort,
                                                               int32_t /*nextPortId*/) {
-    LOG(DEBUG) << __func__ << ": " << audioPort->toString();
+    audioPort->profiles.clear();
+    for (const DisplayFormat& format : parseDisplayFormats(CardMixer().getBytes("ELD"))) {
+        if (format.bits == 16) {
+            audioPort->profiles.push_back(makeProfile(PcmType::INT_16_BIT, format));
+        } else {
+            audioPort->profiles.push_back(makeProfile(PcmType::INT_24_BIT, format));
+            // A float has 24 bits of precision
+            audioPort->profiles.push_back(makeProfile(PcmType::FLOAT_32_BIT, format));
+        }
+    }
+    LOG(INFO) << __func__ << ": " << audioPort->toString();
     return ndk::ScopedAStatus::ok();
 }
 
@@ -134,10 +178,12 @@ ndk::ScopedAStatus PrimaryModule::createOutputStream(
         return createStreamInstance<StreamOutDisplayPortOffload>(result, std::move(context),
                                                                  sourceMetadata, offloadInfo);
     }
-    const SpeakerPcm* pcm = speakerPcmFor(context.getFlags());
+    const AudioIoFlags flags = context.getFlags();
+    const SpeakerPcm* pcm = speakerPcmFor(flags);
     if (pcm == nullptr) {
-        return createStreamInstance<StreamOutDisplayPort>(result, std::move(context),
-                                                          sourceMetadata, offloadInfo, mEcho);
+        return createStreamInstance<StreamOutDisplayPort>(
+                result, std::move(context), sourceMetadata, offloadInfo, isDisplayDirect(flags),
+                mDisplayPort, mEcho);
     }
     return createStreamInstance<StreamOutSpeakers>(result, std::move(context), sourceMetadata,
                                                    offloadInfo, *pcm, mRotation, mAmps, mEcho);
@@ -149,7 +195,7 @@ int32_t PrimaryModule::getNominalLatencyMs(const AudioPortConfig& portConfig) {
     const SpeakerPcm* pcm =
             portConfig.flags.has_value() ? speakerPcmFor(*portConfig.flags) : nullptr;
     return pcm != nullptr ? speakerLatencyMs(*pcm, rate)
-                          : static_cast<int32_t>(kPeriodFrames * kPeriodCount * 1000 /
+                          : static_cast<int32_t>(displayPeriodFrames(rate) * kPeriodCount * 1000 /
                                                  static_cast<unsigned int>(std::max(rate, 1)));
 }
 
@@ -176,7 +222,8 @@ ndk::ScopedAStatus PrimaryModule::calculateBufferSizeFrames(const AudioFormatDes
         return ndk::ScopedAStatus::ok();
     }
     const SpeakerPcm* pcm = speakerPcmFor(flags);
-    *bufferSizeFrames = static_cast<int32_t>(pcm != nullptr ? pcm->periodFrames : kPeriodFrames);
+    *bufferSizeFrames = static_cast<int32_t>(pcm != nullptr ? pcm->periodFrames
+                                                            : displayPeriodFrames(sampleRateHz));
     return ndk::ScopedAStatus::ok();
 }
 

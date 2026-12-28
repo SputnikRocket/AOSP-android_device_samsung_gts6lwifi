@@ -2,6 +2,7 @@ persist.sys.gts6lwifi.sunlight_boost	u:object_r:gts6lwifi_settings_prop:s0 exact
 persist.sys.gts6lwifi.surround		u:object_r:gts6lwifi_settings_prop:s0 exact bool
 persist.sys.gts6lwifi.surround_mode	u:object_r:gts6lwifi_settings_prop:s0 exact enum auto movie music voice
 persist.sys.gts6lwifi.surround_multichannel	u:object_r:gts6lwifi_settings_prop:s0 exact bool
+persist.sys.gts6lwifi.usb_dsp		u:object_r:gts6lwifi_settings_prop:s0 exact bool
 persist.sys.gts6lwifi.bluetooth_speaker	u:object_r:gts6lwifi_settings_prop:s0 exact bool
 
 # The Bluetooth stack's, by patches (patches/packages/modules/Bluetooth)

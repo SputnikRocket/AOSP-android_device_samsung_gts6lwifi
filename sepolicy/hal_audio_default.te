@@ -7,7 +7,7 @@ allow hal_audio_default gts6lwifi_efs_file:file r_file_perms;
 # (vendor.audio.speaker_tuning and vendor.audio.mic_tuning)
 get_prop(hal_audio_default, vendor_gts6lwifi_audio_prop)
 
-# The surround sound, as the user set it (settings/)
+# The surround sound and USB headphones, as the user set them (settings/)
 get_prop(hal_audio_default, gts6lwifi_settings_prop)
 
 # The microphones' stream asks an effect, in the effects' service, which one it

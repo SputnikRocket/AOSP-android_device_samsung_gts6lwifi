@@ -70,6 +70,21 @@
         </activity>
 
         <activity
+            android:name=".UsbSoundSettingsActivity"
+            android:exported="true"
+            android:label="@string/usb_dsp_title">
+            <intent-filter>
+                <action android:name="com.android.settings.action.IA_SETTINGS" />
+            </intent-filter>
+            <meta-data
+                android:name="com.android.settings.category"
+                android:value="com.android.settings.category.ia.sound" />
+            <meta-data
+                android:name="com.android.settings.summary"
+                android:resource="@string/usb_dsp_summary" />
+        </activity>
+
+        <activity
             android:name=".BluetoothSettingsActivity"
             android:exported="true"
             android:label="@string/bluetooth_title">

@@ -328,7 +328,7 @@ PRODUCT_PACKAGES += \
 # set. The Bluetooth, USB and remote submix modules, and the effects (in
 # AOSP's audio APEX, whose core service this device's replaces), are AOSP's:
 # headphones play without the speakers' tuning; Bluetooth ones with the surround
-# sound, if the user turned it on.
+# sound, and USB ones by the ADSP, if the user turned that on.
 PRODUCT_PACKAGES += \
     com.android.hardware.audio \
     com.android.hardware.audio.gts6lwifi \
