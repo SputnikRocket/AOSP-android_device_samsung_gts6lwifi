@@ -468,3 +468,16 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   the voice as loud as it was. Needs `patches/apply.sh` before the build. To be
   tested: a video call on the speakers, at a high volume, where the other side
   doesn't hear itself.
+
+- 2026-12-28 `ddedea3` **audio: Share the microphones' settings**
+  Between recordings and the hotword's DSP, for the next ones.
+
+- 2026-12-28 `9541533` **audio: Take the hotword firmware from stock**
+  `extract-files.sh` has to be run again.
+
+- 2026-12-28 `f2ea284` **audio: Add a sound trigger HAL, for hotwords**
+  Needs the kernel's commits of the same day. Its DSP code was tried on a PC,
+  against a stand-in for the sound card. To be tested: recordings sound as
+  before; `dumpsys soundtrigger_middleware` lists the HAL; and, with an app that
+  brings a model of Google's kind, a hotword with the screen off. Without such an
+  app, nothing listens.
