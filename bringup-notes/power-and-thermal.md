@@ -312,3 +312,12 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   41 and 43 degrees were there, as the thermal HAL doesn't know of the
   screen. The power HAL knows of both, so have it lower the charger's
   current.
+
+- 2026-12-28 `b38a7d5` **pixel: power: Let a hint's actions depend on another hint**
+  libperfmgr's own MaskHint only holds back hints that start later, so a game
+  started on a warm tablet would have kept the other apps' limits. The
+  library's tests pass on a PC, with two new ones; not run on the tablet yet.
+
+- 2026-12-28 `ff8c3c2` **power, thermal: Add stock's heat limits for games**
+  The configuration was replayed on a PC through the library, warming up and
+  cooling down in and out of a game; not run on the tablet yet.
