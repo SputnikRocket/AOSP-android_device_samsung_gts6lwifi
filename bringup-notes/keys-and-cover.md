@@ -7,8 +7,14 @@ The keyboard cover (EF-DT860) needs none either: its keys and touchpad are
 standard input devices of the kernel's driver, which come and go with it.
 What Android needs for them is the driver's module, the image of the FPGA the
 cover is behind, and that they are marked as external, for a key to wake the
-tablet. Android doesn't map the codes of the keys for the on-screen keyboard,
-DeX, and the touchpad's on and off. Not yet tested on the tablet.
+tablet. Not yet tested on the tablet.
+
+Its keys with no code in Android have one from the key layout
+(`input/Vendor_04e8_Product_a035.kl`) or the kernel's driver:
+- DeX switches the app in front between full screen and a desktop window.
+- The on-screen keyboard key shows or hides it next to the cover's keys. It
+  is a custom key gesture (F14) of the tablet's settings app.
+- The touchpad key turns the touchpad off and on, in the driver.
 
 See also: the kernel tree's bringup-notes/keys-and-cover.md, for the other tree's side, where it has one.
 
@@ -79,3 +85,11 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   The loop that copies the kernel's modules left out samsung-ef-dt860 and
   matrix-keymap, which BoardConfig.mk lists: a build that followed it had no
   keyboard cover.
+
+- 2026-12-28 `52dac41` **input: Use the keyboard cover's DeX and on-screen keyboard keys**
+  Android's generic key layout has neither. DeX, Samsung's desktop mode,
+  becomes the full screen key, with which Android has the app in front go to
+  a desktop window and back. The on-screen keyboard key opens an activity of
+  the tablet's settings app that shows or hides the on-screen keyboard next
+  to the cover's, through Android's custom key gestures: it has no key for
+  that.
