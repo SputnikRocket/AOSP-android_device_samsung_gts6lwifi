@@ -48,8 +48,11 @@
 
 # qsee-supplicant, the secure world's trusted applications, and their files
 /vendor/bin/qsee-supplicant						u:object_r:tee_exec:s0
+/vendor/bin/qsee-app-loader						u:object_r:tee_exec:s0
 /dev/tee(priv)?[0-9]+							u:object_r:tee_device:s0
 /data/vendor/qsee(/.*)?							u:object_r:tee_data_file:s0
+# KeyMint and Gatekeeper on one of them (keymint/)
+/vendor/bin/hw/android\.hardware\.security\.keymint-service\.gts6lwifi	u:object_r:hal_keymint_default_exec:s0
 
 # The kernel's switch for radios, for the Bluetooth HAL
 /dev/rfkill							u:object_r:gts6lwifi_rfkill_device:s0

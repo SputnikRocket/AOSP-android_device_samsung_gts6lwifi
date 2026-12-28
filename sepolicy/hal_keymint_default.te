@@ -1,2 +1,9 @@
-# The software KeyMint attests the serial number (ro.serialno)
-get_prop(hal_keymint_default, serialno_prop)
+# The KeyMint HAL on Samsung's trusted application (keymint/) is Gatekeeper's,
+# too: the application serves both
+hal_server_domain(hal_keymint_default, hal_gatekeeper)
+
+# The keys that attest others, which are the factory's, on stock's efs, mounted
+# read-only
+allow hal_keymint_default mnt_vendor_file:dir search;
+allow hal_keymint_default gts6lwifi_vendor_efs_file:dir search;
+allow hal_keymint_default gts6lwifi_vendor_efs_file:file r_file_perms;

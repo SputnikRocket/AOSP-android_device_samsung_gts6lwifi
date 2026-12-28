@@ -2,7 +2,7 @@
 on post-fs-data
     mkdir /data/vendor/qsee 0700 system system
 
-# Not started at boot until something uses an application. The kernel only
+# Started at boot only by what uses an application (keymint/). The kernel only
 # opens /dev/teepriv*, which serves them, to CAP_SYS_ADMIN.
 service qsee_supplicant /vendor/bin/qsee-supplicant --state-dir /data/vendor/qsee
     class late_start

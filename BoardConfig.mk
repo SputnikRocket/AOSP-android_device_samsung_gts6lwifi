@@ -62,7 +62,7 @@ BOARD_PREBUILT_DTBOIMAGE := $(TARGET_KERNEL_DIR)/dtbo.img
 #    that Venus gets /dev/video0 and 1: v4l2_codec2 only looks for its
 #    devices among /dev/video0 to 9
 #  - the secure world's trusted applications (qseecomtee, with tee), which
-#    init doesn't load, as nothing uses them yet: qsee-supplicant/README.md
+#    init only loads with a HAL that uses them: keymint/README.md
 GTS6LWIFI_KERNEL_MODULES := \
     qcom_pil_info.ko \
     qcom_common.ko \

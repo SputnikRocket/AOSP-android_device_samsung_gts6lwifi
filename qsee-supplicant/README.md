@@ -11,7 +11,8 @@ and tests (`tests/`), under its licenses (`LICENSE`, BSD-2-Clause, and for
 * `src/app_loader.c`: the application may be in a directory of the firmware
   path, as Samsung's are.
 
-Two programs, in userdebug and eng builds only, as no HAL uses them yet:
+Two programs, in userdebug and eng builds, and in others with a HAL that uses
+them ([keymint/](../keymint/README.md)):
 
 * `/vendor/bin/qsee-supplicant` serves the file requests (listeners 10 and
   0x7000), from `/data/vendor/qsee` only, whatever path an application names.

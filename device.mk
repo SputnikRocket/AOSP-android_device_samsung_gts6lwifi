@@ -255,15 +255,29 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.software.midi.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.midi.xml
 
 #
-# HALs. None uses the TEE (qseecom) yet, so KeyMint and Gatekeeper are the
-# software implementations, as on db845c.
+# HALs. KeyMint and Gatekeeper are the software implementations, as on db845c.
+# With GTS6LWIFI_SECURE_KEYS=true they are Samsung's trusted application in the
+# secure world (keymint/README.md). That one is not the default until it has
+# proven itself on the tablet. Neither reads the other's keys, so /data has to
+# be erased when changing this.
 #
+GTS6LWIFI_SECURE_KEYS ?= false
+ifeq ($(GTS6LWIFI_SECURE_KEYS),true)
+PRODUCT_PACKAGES += \
+    android.hardware.security.keymint-service.gts6lwifi
+
+# The application can't make keys that only work early at boot, which
+# keystore2 would take by default: it uses one up at each boot instead
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.keystore.boot_level_key.strategy=TRUSTED_ENVIRONMENT:MAX_USES_PER_BOOT
+else
 PRODUCT_PACKAGES += \
     com.android.hardware.keymint.rust_nonsecure \
     com.android.hardware.gatekeeper.nonsecure
 
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.keystore.app_attest_key.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.keystore.app_attest_key.xml
+endif
 
 # Health: AOSP's HAL, which reads the power supplies: the battery's fuel
 # gauge (the SM5705's), and the USB port (the SM5705 MUIC's). This tablet's
@@ -450,8 +464,8 @@ PRODUCT_PACKAGES_DEBUG += \
 
 #
 # The secure world's trusted applications: the daemon that serves them their
-# files, and a loader to test them with (qsee-supplicant/README.md). Nothing
-# in Android uses them yet, so only for debugging.
+# files, and their loader (qsee-supplicant/README.md). For debugging only,
+# unless something in Android uses one of them: that brings them along.
 #
 PRODUCT_PACKAGES_DEBUG += \
     gts6lwifi_qsee-supplicant \
