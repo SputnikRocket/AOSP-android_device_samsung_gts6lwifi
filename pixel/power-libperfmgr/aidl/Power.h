@@ -23,6 +23,7 @@
 #include <thread>
 
 #include "AdpfTypes.h"
+#include "CpuHeadroom.h"
 #include "disp-power/DisplayLowPower.h"
 #include "disp-power/InteractionHandler.h"
 
@@ -69,6 +70,7 @@ class Power : public ::aidl::android::hardware::power::BnPower {
     std::atomic<bool> mSustainedPerfModeOn;
     int32_t mServiceVersion;
     SupportInfo mSupportInfo;
+    CpuHeadroomMonitor mCpuHeadroom;
 };
 
 }  // namespace pixel

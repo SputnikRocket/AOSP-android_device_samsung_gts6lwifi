@@ -1,7 +1,7 @@
 # Power and thermal
 
 Google's Pixel power HAL (libperfmgr) and thermal HAL, adapted and configured
-for this tablet's CPU clusters, GPU and thermistors: stock's touch, launch and
+for this tablet's CPU clusters, GPU and thermistors: stock's touch, launch, rotation and
 game loading boosts, sustained performance mode, the touchscreen's game mode,
 and the charger slowed for heat. The skin temperature is light from 38 degrees,
 moderate from 41 and severe from 43, as stock's steps, and critical from 45, two
@@ -19,6 +19,15 @@ app starts. So does ours. Not as stock:
 * Stock limits the charging to 1 A from 38 degrees, but only with the screen
   on, which the thermal HAL doesn't know. Ours limits it in two steps, at 41
   and 43 degrees, screen on or off.
+
+[`powerstats/`](../powerstats) is the power statistics HAL. Left out of the
+rest of stock's settings, with the reason:
+
+* memlat (memory speed by cache misses), core_ctl, WALT and hispeed_freq:
+  parts of Qualcomm's kernel. The bandwidth monitors and schedutil stand in.
+* msm_irqbalance, which spreads interrupts over the small cores: whether they
+  crowd one core here has to be measured first.
+* GPU headroom: the kernel tells how busy the GPU is only in debugfs.
 
 See also: the kernel tree's bringup-notes/power-and-thermal.md, for the other tree's side, where it has one.
 
@@ -264,3 +273,17 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-27 `2126fde` **power: Add the fixed performance mode**
   The power HAL's test failed for want of it on the tablet (build 161). Not
   run again yet.
+
+- 2026-12-28 `e45c29f` **powerstats: Add a power statistics HAL**
+  `dumpsys powerstats` lists the times. The SoC's and the DSPs' need the
+  kernel's `soc: qcom: stats: Add the sleep statistics to sysfs`; the rest is
+  there without it. Its reading is unit tested; not run on the tablet yet.
+
+- 2026-12-28 `854199e` **pixel: power: Tell how much of the CPUs' speed is left**
+  Its calculation is unit tested; not run on the tablet yet.
+
+- 2026-12-28 `fcaea15` **power: Raise the CPUs' speed while the screen turns, as stock**
+
+- 2026-12-28 `c11fc80` **power: Slow the CPUs down while the screen is off**
+  Not as stock. Its gain isn't measured yet. If music stutters or the tablet
+  is slow to wake with the screen off, look here first.
