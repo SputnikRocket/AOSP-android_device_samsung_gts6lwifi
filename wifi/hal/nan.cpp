@@ -505,6 +505,8 @@ class Dispatcher {
         out.ndpe_attr_supported = !!(caps->flags & CAPABILITY_NDPE);
         out.max_subscribe_address = caps->max_subscribe_address;
         // The driver has no data paths: no interfaces nor sessions for them
+        ALOGI("Wi-Fi Aware: the firmware could have %u data interfaces, %u sessions",
+              caps->max_ndi_interfaces, caps->max_ndp_sessions);
         handlers_.NotifyResponse(header.transaction_id, &msg);
     }
 
