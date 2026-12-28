@@ -27,8 +27,10 @@ cc_library_shared {
     vendor: true,
     compile_multilib: "first",
     srcs: [
+        "link_layer_stats.cpp",
         "nl80211.cpp",
         "packet_filter.cpp",
+        "station_info.cpp",
         "wifi_hal.cpp",
     ],
     header_libs: ["wifi_legacy_headers"],
