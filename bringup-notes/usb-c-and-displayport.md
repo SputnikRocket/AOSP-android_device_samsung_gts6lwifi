@@ -31,6 +31,10 @@ function that is gone, and Android dropped it long ago.
 As the tablet leaves webcam mode, the kernel waits for the app to close the
 video device: if it hangs, so does the change, until the app is stopped.
 
+While nothing is plugged in, the USB controller sleeps. This needs the kernel
+with the controller at /devices/platform/soc@0/a600000.usb: with an older one, it
+stays awake, and USB sticks aren't mounted. Not tested on the tablet.
+
 VTS: dpAltModeValues may fail with a display on two lanes, or on pins C to E, as
 the test compares the pin assignment with the link training's values.
 
@@ -139,3 +143,6 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-28 `f476627` **usb: Set the gadget up before the USB gadget HAL starts**
   init starts the HALs before it runs this script's boot trigger.
+
+- 2026-12-28 `ea71ec9` **usb: Let the USB controller sleep while nothing is plugged in**
+  To save power while the tablet is awake. The controller's path is another now.
