@@ -134,3 +134,8 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   The codec of the Galaxy Buds (SSC), with a free encoder: a patch to the
   Bluetooth stack. Tried on a PC, where its sound is within 0.2 dB of stock's
   encoder's at 44.1 and 48 kHz. To be tested with earbuds.
+
+- 2026-12-28 `96efffe` **bluetooth: Add aptX Adaptive**
+  The codec's first release, with an encoder of our own: a patch to the
+  Bluetooth stack. Tried on a PC, where its frames were compared to the bit with
+  those of stock's encoder. To be tested with headphones.
