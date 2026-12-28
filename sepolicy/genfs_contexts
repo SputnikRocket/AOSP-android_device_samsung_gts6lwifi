@@ -85,7 +85,7 @@ genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0025/
 genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c94000.i2c/i2c-5/5-0033/usb_data_enabled	u:object_r:sysfs_gts6lwifi_usb_data:s0
 genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0025/usb_data_enabled	u:object_r:sysfs_gts6lwifi_usb_data:s0
 # The USB device controller, whose speed the USB gadget HAL reads
-genfscon sysfs   /devices/platform/soc@0/a6f8800.usb/a600000.usb/udc	u:object_r:sysfs_usb:s0
+genfscon sysfs   /devices/platform/soc@0/a600000.usb/udc	u:object_r:sysfs_usb:s0
 # How much the tablet may draw from the port, which the USB HAL sets
 genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0025/power_supply/sm5705-usb/input_current_limit	u:object_r:sysfs_gts6lwifi_usb_power:s0
 # The kernel's firmware search path, which tqftpserv reads
@@ -128,5 +128,5 @@ genfscon sysfs   /devices/platform/soc@0/acb3000.isp/power/runtime_active_time	u
 genfscon sysfs   /devices/platform/soc@0/acb3000.isp/power/runtime_suspended_time	u:object_r:sysfs_gts6lwifi_power_stats:s0
 genfscon sysfs   /devices/platform/soc@0/1d84000.ufshc/power/runtime_active_time	u:object_r:sysfs_gts6lwifi_power_stats:s0
 genfscon sysfs   /devices/platform/soc@0/1d84000.ufshc/power/runtime_suspended_time	u:object_r:sysfs_gts6lwifi_power_stats:s0
-genfscon sysfs   /devices/platform/soc@0/a6f8800.usb/power/runtime_active_time	u:object_r:sysfs_gts6lwifi_power_stats:s0
-genfscon sysfs   /devices/platform/soc@0/a6f8800.usb/power/runtime_suspended_time	u:object_r:sysfs_gts6lwifi_power_stats:s0
+genfscon sysfs   /devices/platform/soc@0/a600000.usb/power/runtime_active_time	u:object_r:sysfs_gts6lwifi_power_stats:s0
+genfscon sysfs   /devices/platform/soc@0/a600000.usb/power/runtime_suspended_time	u:object_r:sysfs_gts6lwifi_power_stats:s0
