@@ -38,13 +38,17 @@
 #include <android-base/logging.h>
 #include <android-base/properties.h>
 #include <audio_utils/clock.h>
-#include <tinyalsa/mixer.h>
+#include <system/audio_effects/effect_uuid.h>
 #include <tinyalsa/pcm.h>
 #include <unistd.h>
 
+#include "CardMixer.h"
 #include "SoundCard.h"
 
 using aidl::android::hardware::audio::common::SinkMetadata;
+using aidl::android::hardware::audio::effect::Descriptor;
+using aidl::android::hardware::audio::effect::getEffectTypeUuidAcousticEchoCanceler;
+using aidl::android::hardware::audio::effect::IEffect;
 using aidl::android::media::audio::common::AudioChannelLayout;
 using aidl::android::media::audio::common::AudioFormatDescription;
 using aidl::android::media::audio::common::AudioFormatType;
@@ -113,68 +117,33 @@ bool isRecording(const SinkMetadata& metadata) {
            });
 }
 
-bool setValue(struct mixer* mixer, const char* name, int value) {
-    struct mixer_ctl* ctl = mixer_get_ctl_by_name(mixer, name);
-    if (ctl == nullptr) {
-        LOG(ERROR) << "no mixer control \"" << name << "\"";
-        return false;
-    }
-    bool ok = true;
-    for (unsigned int i = 0; i < mixer_ctl_get_num_values(ctl); i++) {
-        ok = mixer_ctl_set_value(ctl, i, value) == 0 && ok;
-    }
-    if (!ok) {
-        LOG(ERROR) << "cannot set \"" << name << "\" to " << value;
-    }
-    return ok;
-}
-
-bool setEnum(struct mixer* mixer, const char* name, const char* value) {
-    struct mixer_ctl* ctl = mixer_get_ctl_by_name(mixer, name);
-    if (ctl == nullptr) {
-        LOG(ERROR) << "no mixer control \"" << name << "\"";
-        return false;
-    }
-    if (mixer_ctl_set_enum_by_string(ctl, value) != 0) {
-        LOG(ERROR) << "cannot set \"" << name << "\" to " << value;
-        return false;
-    }
-    return true;
-}
-
 // The ADSP's route from the microphones' interface to the stream, and the
 // codec's from the microphones to the interface
-bool routeMics(const MicGains& gains) {
-    struct mixer* mixer = mixer_open(kCard);
-    if (mixer == nullptr) {
-        LOG(ERROR) << __func__ << ": cannot open the mixer of card " << kCard;
-        return false;
-    }
-    bool ok = setValue(mixer, "MultiMedia2 Mixer QUIN_MI2S_TX", 1);
-    ok = setEnum(mixer, "ASP1TX1 Input 1", "IN1R") && ok;
-    ok = setEnum(mixer, "ASP1TX2 Input 1", "IN1L") && ok;
-    ok = setValue(mixer, "IN1L HPF Switch", 1) && ok;
-    ok = setValue(mixer, "IN1R HPF Switch", 1) && ok;
-    ok = setEnum(mixer, "IN HPF Cutoff Frequency", "40Hz") && ok;
-    ok = setEnum(mixer, "Input Ramp Up", "8ms/6dB") && ok;
-    ok = setValue(mixer, "IN1L Volume", gains.analog) && ok;
-    ok = setValue(mixer, "IN1R Volume", gains.analog) && ok;
-    ok = setValue(mixer, "IN1L Digital Volume", gains.digital) && ok;
-    ok = setValue(mixer, "IN1R Digital Volume", gains.digital) && ok;
-    mixer_close(mixer);
-    return ok;
+void routeMics(CardMixer& mixer) {
+    mixer.setValue("MultiMedia2 Mixer QUIN_MI2S_TX", 1);
+    mixer.setEnum("ASP1TX1 Input 1", "IN1R");
+    mixer.setEnum("ASP1TX2 Input 1", "IN1L");
+}
+
+bool isEchoCanceller(const std::shared_ptr<IEffect>& effect) {
+    Descriptor descriptor;
+    return effect != nullptr && effect->getDescriptor(&descriptor).isOk() &&
+           descriptor.common.id.type == getEffectTypeUuidAcousticEchoCanceler();
 }
 
 }  // namespace
 
 StreamInMics::StreamInMics(StreamContext&& context, const SinkMetadata& sinkMetadata,
-                           const std::vector<MicrophoneInfo>& microphones)
+                           const std::vector<MicrophoneInfo>& microphones,
+                           std::shared_ptr<MicInput> input, std::shared_ptr<EchoReference> echo)
     : StreamIn(std::move(context), microphones),
       StreamCommonImpl(&mContextInstance, sinkMetadata),
       mSampleRate(getContext().getSampleRate()),
       mChannels(channelCount(getContext())),
       mGains(gainsFor(sinkMetadata, mChannels)),
-      mRecording(isRecording(sinkMetadata)) {}
+      mRecording(isRecording(sinkMetadata)),
+      mInput(std::move(input)),
+      mEcho(std::move(echo)) {}
 
 StreamInMics::~StreamInMics() {
     cleanupWorker();
@@ -205,20 +174,27 @@ StreamInMics::~StreamInMics() {
 }
 
 ::android::status_t StreamInMics::standby() {
-    closePcm();
+    shutdown();
     return ::android::OK;
 }
 
 ::android::status_t StreamInMics::start() {
-    if (mPcm != nullptr || mSilence) {
+    if (mStarted) {
         return ::android::OK;  // resuming after a pause
     }
+    mStarted = true;
 
     mTuner.reset();
     if (mRecording && ::android::base::GetBoolProperty(kTuningProperty, true)) {
         mTuner.emplace(mSampleRate, mChannels);
     }
+    openPcm();
+    return ::android::OK;
+}
 
+// Without the PCM, Android's recording goes on, and the log says why it is
+// silent
+void StreamInMics::openPcm() {
     struct pcm_config config = {};
     config.channels = kPcmChannels;
     config.rate = mSampleRate;
@@ -226,45 +202,51 @@ StreamInMics::~StreamInMics() {
     config.period_size = kPeriodFrames;
     config.period_count = kPeriodCount;
 
-    routeMics(mGains);
+    {
+        CardMixer mixer;
+        routeMics(mixer);
+        mInput->startRecording(mixer, mGains);
+    }
     mPcm = pcm_open(kCard, kDevice, PCM_IN | PCM_MONOTONIC, &config);
     if (!pcm_is_ready(mPcm)) {
-        // Keep Android's recording going, and say why it is silent
         LOG(ERROR) << __func__ << ": cannot open the microphones (card " << kCard << ", device "
                    << kDevice << "): " << pcm_get_error(mPcm);
         pcm_close(mPcm);
         mPcm = nullptr;
-        mSilence = true;
-        return ::android::OK;
+        mInput->stopRecording();
+        mRetry.schedule();
+        return;
     }
     if (pcm_prepare(mPcm) != 0) {
         LOG(WARNING) << __func__ << ": cannot prepare the microphones: " << pcm_get_error(mPcm);
     }
-    return ::android::OK;
 }
 
 ::android::status_t StreamInMics::transfer(void* buffer, size_t frameCount,
                                            size_t* actualFrameCount, int32_t* latencyMs) {
-    auto* out = static_cast<int16_t*>(buffer);
-    if (mSilence) {
-        std::fill(out, out + frameCount * mChannels, 0);
-        usleep(static_cast<useconds_t>(frameCount * MICROS_PER_SECOND / mSampleRate));
-        *actualFrameCount = frameCount;
-        *latencyMs = StreamDescriptor::LATENCY_UNKNOWN;
-        return ::android::OK;
-    }
-    if (mPcm == nullptr) {
+    if (!mStarted) {
         LOG(ERROR) << __func__ << ": the stream is not started";
         return ::android::NO_INIT;
     }
+    auto* out = static_cast<int16_t*>(buffer);
+    *actualFrameCount = frameCount;
+    if (mPcm == nullptr && mRetry.isDue()) openPcm();
 
     if (mBuffer.size() < frameCount * kPcmChannels) {
         mBuffer.resize(frameCount * kPcmChannels);
     }
-    // tinyalsa recovers from overruns itself
-    if (pcm_readi(mPcm, mBuffer.data(), static_cast<unsigned int>(frameCount)) < 0) {
+    // tinyalsa recovers from overruns itself: the sound card is gone
+    if (mPcm != nullptr &&
+        pcm_readi(mPcm, mBuffer.data(), static_cast<unsigned int>(frameCount)) < 0) {
         LOG(WARNING) << __func__ << ": read failed: " << pcm_get_error(mPcm);
-        return ::android::INVALID_OPERATION;
+        closePcm();
+        mRetry.schedule();
+    }
+    if (mPcm == nullptr) {
+        std::fill_n(out, frameCount * mChannels, 0);
+        usleep(static_cast<useconds_t>(frameCount * MICROS_PER_SECOND / mSampleRate));
+        *latencyMs = StreamDescriptor::LATENCY_UNKNOWN;
+        return ::android::OK;
     }
     if (mTuner.has_value()) {
         mTuner->process(mBuffer.data(), out, frameCount);
@@ -275,10 +257,19 @@ StreamInMics::~StreamInMics() {
             out[i] = mBuffer[i * kPcmChannels + kMainMic];
         }
     }
-    *actualFrameCount = frameCount;
+    cancelEcho(out, frameCount);
     *latencyMs = static_cast<int32_t>((pcm_get_buffer_size(mPcm) + tuningLatencyFrames()) *
                                       MILLIS_PER_SECOND / mSampleRate);
     return ::android::OK;
+}
+
+void StreamInMics::cancelEcho(int16_t* frames, size_t frameCount) {
+    if (!mCancelsEcho || mSampleRate != EchoReference::kSampleRate) {
+        mCanceller.reset();
+        return;
+    }
+    if (!mCanceller.has_value()) mCanceller.emplace(mEcho, mChannels);
+    mCanceller->process(frames, frameCount, captureTimeNs(mPcm, mSampleRate));
 }
 
 // The position counts the frames read: add those captured, not read yet, and
@@ -301,16 +292,34 @@ size_t StreamInMics::tuningLatencyFrames() const {
     return mTuner.has_value() ? mTuner->latencyFrames() : 0;
 }
 
+// AudioFlinger tells the stream of the effects on it that are on, and goes on
+// with its own processing in any case
+ndk::ScopedAStatus StreamInMics::addEffect(const std::shared_ptr<IEffect>& in_effect) {
+    if (!isEchoCanceller(in_effect)) return StreamCommonImpl::addEffect(in_effect);
+    LOG(DEBUG) << __func__ << ": cancels the echo";
+    mCancelsEcho = true;
+    return ndk::ScopedAStatus::ok();
+}
+
+ndk::ScopedAStatus StreamInMics::removeEffect(const std::shared_ptr<IEffect>& in_effect) {
+    if (!isEchoCanceller(in_effect)) return StreamCommonImpl::removeEffect(in_effect);
+    LOG(DEBUG) << __func__ << ": leaves the echo";
+    mCancelsEcho = false;
+    return ndk::ScopedAStatus::ok();
+}
+
 void StreamInMics::closePcm() {
+    mCanceller.reset();  // nothing needs the outputs' sound any more
     if (mPcm != nullptr) {
         pcm_close(mPcm);
         mPcm = nullptr;
+        mInput->stopRecording();
     }
-    mSilence = false;  // try again on the next start
 }
 
 void StreamInMics::shutdown() {
     closePcm();
+    mStarted = false;
 }
 
 }  // namespace aidl::android::hardware::audio::core::gts6lwifi

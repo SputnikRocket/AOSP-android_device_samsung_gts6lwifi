@@ -16,8 +16,11 @@
 
 #pragma once
 
+#include <sys/types.h>
+
 #include <array>
 #include <atomic>
+#include <ctime>
 #include <mutex>
 #include <thread>
 
@@ -45,7 +48,8 @@ namespace aidl::android::hardware::audio::core::gts6lwifi {
 // The HAL also gives the amplifiers stock's other settings when it starts:
 // a 0.5 ms ramp on volume changes, the noise gates, and the brownout
 // protection, which turns their volume down while their supply is low, where
-// the kernel has its controls.
+// the kernel has its controls. All of this is done again for a new sound card,
+// which there is after the ADSP restarted.
 class SpeakerAmps {
   public:
     SpeakerAmps();
@@ -55,8 +59,9 @@ class SpeakerAmps {
     SpeakerAmps& operator=(const SpeakerAmps&) = delete;
 
     // Before a stream opens the speakers' PCM: the route to the speakers,
-    // through the DSPs once they run the protection
-    void route(const char* routeControl);
+    // through the DSPs once they run the protection. The stream has the sound
+    // card's controls until it calls release().
+    void acquire(const char* routeControl);
 
     // Once the stream's PCM is prepared, which runs the DSPs: their
     // calibration, as stock writes it each time they start. Logs how the
@@ -68,14 +73,34 @@ class SpeakerAmps {
     // clears the firmware's log of it for the next stream, as stock does
     void report();
 
+    // Once the stream has closed the PCM, or couldn't open it. Nothing may
+    // keep the controls open without a stream: the kernel can't take the sound
+    // card down before, as it does when the ADSP restarts, and the ADSP waits
+    // for it.
+    void release();
+
     static constexpr size_t kAmpCount = 4;
 
   private:
-    void loadProtection();
-    void logStatus(const char* when);  // with mLock held
+    // Tells a sound card from the one before the ADSP restarted: when its
+    // control device was made, and the device's inode
+    struct CardId {
+        ino_t inode = 0;
+        time_t seconds = 0;
+        bool operator==(const CardId&) const = default;
+    };
+    static CardId currentCard();
 
-    std::mutex mLock;  // for the mixer and mThroughDsp
-    struct mixer* mMixer = nullptr;
+    void loadProtection();
+    // With mLock held:
+    void openMixer();
+    void closeMixer();
+    void logStatus(const char* when);
+
+    std::mutex mLock;                // for the rest, but what the loader has
+    struct mixer* mMixer = nullptr;  // open while streams have it
+    CardId mCard;                    // the card that has the settings
+    int mStreams = 0;
     bool mThroughDsp = false;  // the amplifiers play through their DSPs
     bool mClearsLog = true;    // report() clears the protection's log
     bool mLogsStart = true;    // calibrate() logs the protection's status
