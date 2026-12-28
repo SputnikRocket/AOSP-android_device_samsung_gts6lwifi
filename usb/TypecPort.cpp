@@ -22,6 +22,9 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <cstdlib>
+#include <filesystem>
+#include <system_error>
 
 #include <android-base/file.h>
 #include <android-base/logging.h>
@@ -36,6 +39,20 @@ using ::android::base::WriteStringToFile;
 namespace {
 
 constexpr char kDataEnabled[] = "/usb_data_enabled";
+constexpr char kCurrentLimit[] = "/input_current_limit";
+
+// No limit, for the sm5705-usb supply
+constexpr char kMaxCurrentUa[] = "3000000";
+
+// What a source gives by default: USB's 500 mA, or by Battery Charging 1.2
+// more, on a charging port, which is also what a sink may take
+constexpr int kUsbMa = 500;
+constexpr int kBatteryChargingMa = 1500;
+// The most the tablet takes at 5 V
+constexpr int kSinkMa = 3000;
+
+// In an ID header VDO: the partner has alternate modes
+constexpr uint32_t kModalOperation = 1u << 26;
 
 std::optional<std::string> read(const std::string& path) {
     std::string content;
@@ -59,6 +76,14 @@ std::optional<bool> readBool(const std::string& path) {
     if (content == "1") return true;
     if (content == "0") return false;
     return std::nullopt;
+}
+
+uint32_t readHex(const std::string& path) {
+    return strtoul(read(path).value_or("").c_str(), nullptr, 16);
+}
+
+int readInt(const std::string& path) {
+    return atoi(read(path).value_or("").c_str());
 }
 
 bool write(const std::string& path, const std::string& value) {
@@ -86,10 +111,89 @@ TypecPort::TypecPort(const std::string& sysfs)
       controller_path_(path_ + "/device"),
       controller_supply_path_(sysfs + "/class/power_supply/s2mm005-typec"),
       muic_path_(sysfs + "/class/power_supply/sm5705-usb/device"),
-      supply_path_(sysfs + "/class/power_supply/sm5705-usb") {}
+      supply_path_(sysfs + "/class/power_supply/sm5705-usb"),
+      devices_path_(sysfs + "/bus/usb/devices") {}
 
 bool TypecPort::connected() const {
     return access(partner_path_.c_str(), F_OK) == 0;
+}
+
+std::vector<PowerProfile> TypecPort::partnerSourceProfiles(PartnerType type) const {
+    auto profiles = readPowerProfiles(partner_path_ + "/usb_power_delivery/source-capabilities");
+    if (!profiles.empty()) return profiles;
+
+    // The current that its Rp promises, unless there is a contract without
+    // the capabilities: an older kernel
+    const auto mode = read(path_ + "/power_operation_mode");
+    if (!mode || *mode == "usb_power_delivery") return {};
+    const bool charger = type == PartnerType::CDP || type == PartnerType::DCP;
+    return rpProfiles(charger ? kBatteryChargingMa : kUsbMa,
+                      *mode == "3.0A" ? 3000 : *mode == "1.5A" ? 1500 : 0);
+}
+
+std::optional<Identity> TypecPort::partnerIdentity() const {
+    const std::string path = partner_path_ + "/identity";
+    Identity identity;
+
+    // 0 until the partner answered
+    identity.idHeader = readHex(path + "/id_header");
+    if (identity.idHeader == 0) return std::nullopt;
+    identity.certStat = readHex(path + "/cert_stat");
+    identity.product = readHex(path + "/product");
+    for (const char* name : {"/product_type_vdo1", "/product_type_vdo2", "/product_type_vdo3"}) {
+        const uint32_t vdo = readHex(path + name);
+        if (vdo == 0) break;
+        identity.productTypeVdos.push_back(vdo);
+    }
+    identity.pdRevision = read(partner_path_ + "/usb_power_delivery_revision").value_or("");
+    return identity;
+}
+
+DisplayPort TypecPort::displayPort(const std::optional<Identity>& identity) const {
+    const std::string path = controller_path_ + "/displayport";
+    DisplayPort displayPort;
+
+    displayPort.vdo = readHex(path + "/vdo");
+    displayPort.hotPlug = readBool(path + "/hpd").value_or(false);
+
+    // The one in use is in brackets
+    const std::string pins = read(path + "/pin_assignment").value_or("");
+    if (const size_t current = pins.find('['); current != std::string::npos) {
+        displayPort.pins = pins[current + 1];
+    }
+
+    if (displayPort.pins) {
+        displayPort.status = DisplayPortStatus::ENABLED;
+    } else if (displayPort.vdo != 0) {
+        displayPort.status = pins.empty() ? DisplayPortStatus::NOT_CAPABLE
+                                          : DisplayPortStatus::CAPABLE;
+    } else if (identity && !(identity->idHeader & kModalOperation)) {
+        displayPort.status = DisplayPortStatus::NOT_CAPABLE;
+    }
+    return displayPort;
+}
+
+// The tablet has no other USB host: all of them are on the port
+std::vector<UsbDevice> TypecPort::devices() const {
+    std::vector<UsbDevice> devices;
+    std::error_code error;
+    std::filesystem::directory_iterator entry(devices_path_, error);
+
+    while (!error && entry != std::filesystem::directory_iterator()) {
+        // "1-1.2", but neither a root hub, "usb1", nor an interface, "1-1:1.0"
+        const std::string name = entry->path().filename();
+        if (name.find('-') != std::string::npos && name.find(':') == std::string::npos) {
+            const std::string path = entry->path();
+            const UsbDevice device = {path, readInt(path + "/busnum"), readInt(path + "/devnum")};
+            // Without them, it is just gone
+            if (device.bus && device.device) devices.push_back(device);
+        }
+        entry.increment(error);
+    }
+
+    std::sort(devices.begin(), devices.end(),
+              [](const auto& a, const auto& b) { return a.path < b.path; });
+    return devices;
 }
 
 PortState TypecPort::state() const {
@@ -105,6 +209,13 @@ PortState TypecPort::state() const {
     const auto superSpeed = readBool(controller_path_ + kDataEnabled);
     const auto usb2 = readBool(muic_path_ + kDataEnabled);
     if (superSpeed && usb2) state.dataEnabled = *superSpeed || *usb2;
+
+    if (const auto limit = read(supply_path_ + kCurrentLimit)) state.powerLimited = limit == "0";
+
+    state.sinkProfiles = rpProfiles(kBatteryChargingMa, kSinkMa);
+    for (const auto& profile : readPowerProfiles(path_ + "/usb_power_delivery/sink-capabilities")) {
+        state.sinkProfiles.push_back(profile);
+    }
 
     state.connected = connected();
     if (!state.connected) return state;
@@ -126,7 +237,14 @@ PortState TypecPort::state() const {
         if (type == "SDP") state.partnerType = PartnerType::SDP;
         if (type == "CDP") state.partnerType = PartnerType::CDP;
         if (type == "DCP") state.partnerType = PartnerType::DCP;
+        // An accessory gives nothing
+        if (!state.audioAccessory) {
+            state.partnerSourceProfiles = partnerSourceProfiles(state.partnerType);
+        }
     }
+    state.partnerIdentity = partnerIdentity();
+    state.displayPort = displayPort(state.partnerIdentity);
+    if (state.host) state.devices = devices();
     return state;
 }
 
@@ -160,6 +278,10 @@ bool TypecPort::setDataEnabled(bool enabled) const {
     return superSpeed && usb2;
 }
 
+bool TypecPort::setPowerLimited(bool limited) const {
+    return write(supply_path_ + kCurrentLimit, limited ? "0" : kMaxCurrentUa);
+}
+
 bool TypecPort::isPortEvent(std::string_view uevent) {
     bool powerSupply = false;
     bool ours = false;
@@ -168,7 +290,11 @@ bool TypecPort::isPortEvent(std::string_view uevent) {
         const std::string_view line = uevent.substr(0, uevent.find('\0'));
         uevent.remove_prefix(std::min(line.size() + 1, uevent.size()));
 
-        if (line == "SUBSYSTEM=typec") return true;
+        // The port and its partner, DisplayPort's state, and the USB devices
+        if (line == "SUBSYSTEM=typec" || line == "DRIVER=s2mm005" ||
+            line == "DEVTYPE=usb_device") {
+            return true;
+        }
         if (line == "SUBSYSTEM=power_supply") powerSupply = true;
         if (line == "POWER_SUPPLY_NAME=s2mm005-typec" || line == "POWER_SUPPLY_NAME=sm5705-usb") {
             ours = true;

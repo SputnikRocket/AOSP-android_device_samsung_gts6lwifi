@@ -41,6 +41,8 @@ subsystem usbmisc
 # The USB-C port's data, which the USB HAL turns on and off
 /sys/bus/i2c/devices/1-0025    usb_data_enabled    0644   system   system
 /sys/bus/i2c/devices/5-0033    usb_data_enabled    0644   system   system
+# How much the tablet may draw from the port, which the USB HAL sets
+/sys/class/power_supply/sm5705-usb    input_current_limit    0644   system   system
 
 /sys/class/backlight/*    brightness    0664   system   system
 /sys/class/backlight/*    bl_power      0664   system   system

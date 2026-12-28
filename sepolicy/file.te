@@ -65,6 +65,9 @@ type sysfs_gts6lwifi_touch_game_mode, sysfs_type, fs_type;
 # Whether the USB-C port may carry USB data, which the USB HAL sets
 type sysfs_gts6lwifi_usb_data, sysfs_type, fs_type;
 
+# How much the tablet may draw from the USB-C port, which the USB HAL sets
+type sysfs_gts6lwifi_usb_power, sysfs_type, fs_type;
+
 # The kernel's swappiness and console log level, which init sets
 # (init.gts6lwifi.rc)
 type proc_gts6lwifi_swappiness, proc_type, fs_type;
