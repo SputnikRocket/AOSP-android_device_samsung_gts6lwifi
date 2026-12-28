@@ -50,6 +50,7 @@ enum class Kind {
     kVec3Calibrated,    // x, y, z less its calibration's bias
     kVec3Uncalibrated,  // x, y, z, and its calibration's bias
     kScalar,            // one value
+    kColorTemperature,  // the light's, in kelvins, after another value
     kProximity,         // near or far
     kRotation,          // a quaternion, and the heading's accuracy
     kOrientation,       // the quarter turns from the natural orientation
@@ -78,6 +79,8 @@ struct Stream {
     bool is_calibration = false;
     // One of stock's algorithms: the rate it runs at, else 0
     float algorithm_rate = 0;
+    // The persistent motion detector: what it is asked to detect, else -1
+    int detection = -1;
     std::unique_ptr<SscClient> client;
     bool active = false;
     // One of its enabled sensors is a wake-up one
