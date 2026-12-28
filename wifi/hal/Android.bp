@@ -30,6 +30,7 @@ cc_library_shared {
         "link_layer_stats.cpp",
         "nl80211.cpp",
         "packet_filter.cpp",
+        "rssi_monitor.cpp",
         "station_info.cpp",
         "wifi_hal.cpp",
     ],

@@ -35,7 +35,8 @@
  *  - the driver and firmware versions, for bug reports;
  *  - wake on WLAN, so that the tablet stays connected while it sleeps;
  *  - another interface for the access point beside the station's;
- *  - statistics of the link and the radio (link_layer_stats.cpp).
+ *  - statistics of the link and the radio (link_layer_stats.cpp);
+ *  - telling when the signal leaves a range (rssi_monitor.cpp).
  *
  * One thing has no standard command, but one of Qualcomm's that our ath10k
  * takes as well: the packet filter in the firmware (packet_filter.cpp).
@@ -87,6 +88,7 @@
 #include "link_layer_stats.h"
 #include "nl80211.h"
 #include "packet_filter.h"
+#include "rssi_monitor.h"
 
 struct wifi_info {
     std::mutex lock;
@@ -607,8 +609,8 @@ void halCleanup(wifi_handle handle, wifi_cleaned_up_handler handler) {
     if (handler) handler(handle);
 }
 
-// Nothing comes from the driver asynchronously: follow the interface's
-// addresses for wake on WLAN until stopped
+// Follows the interface's addresses for wake on WLAN, and the signal for its
+// monitoring, until stopped
 void halEventLoop(wifi_handle handle) {
     int stop_fd;
 
@@ -625,6 +627,7 @@ void halEventLoop(wifi_handle handle) {
     pollfd pfds[] = {
             {.fd = stop_fd, .events = POLLIN, .revents = 0},
             {.fd = wake.fd(), .events = POLLIN, .revents = 0},
+            {.fd = RssiMonitor::get().fd(), .events = POLLIN, .revents = 0},
     };
     while (true) {
         if (poll(pfds, std::size(pfds), -1) < 0) {
@@ -634,6 +637,7 @@ void halEventLoop(wifi_handle handle) {
         }
         if (pfds[0].revents) return;
         if (pfds[1].revents) wake.onEvents();
+        if (pfds[2].revents) RssiMonitor::get().onEvents();
     }
 }
 
@@ -691,8 +695,9 @@ wifi_error halGetSupportedFeatureSet(wifi_interface_handle iface, feature_set* s
     }
 
     // Passpoint (WIFI_FEATURE_HOTSPOT): wpa_supplicant does its GAS/ANQP. The
-    // statistics are mac80211's.
-    *set = WIFI_FEATURE_INFRA | WIFI_FEATURE_HOTSPOT | WIFI_FEATURE_LINK_LAYER_STATS;
+    // statistics and the signal's monitoring are mac80211's.
+    *set = WIFI_FEATURE_INFRA | WIFI_FEATURE_HOTSPOT | WIFI_FEATURE_LINK_LAYER_STATS |
+           WIFI_FEATURE_RSSI_MONITOR;
     if (caps.band_5ghz) *set |= WIFI_FEATURE_INFRA_5G;
     if (caps.ap) *set |= WIFI_FEATURE_SOFT_AP;
     if (caps.p2p_client && caps.p2p_go) *set |= WIFI_FEATURE_P2P;
@@ -868,6 +873,8 @@ wifi_error init_wifi_vendor_hal_func_table(wifi_hal_fn* fn) {
     fn->wifi_set_link_stats = halSetLinkStats;
     fn->wifi_get_link_stats = halGetLinkStats;
     fn->wifi_clear_link_stats = halClearLinkStats;
+    fn->wifi_start_rssi_monitoring = halStartRssiMonitoring;
+    fn->wifi_stop_rssi_monitoring = halStopRssiMonitoring;
     fn->wifi_get_packet_filter_capabilities = halGetPacketFilterCapabilities;
     fn->wifi_set_packet_filter = halSetPacketFilter;
     fn->wifi_read_packet_filter = halReadPacketFilter;
