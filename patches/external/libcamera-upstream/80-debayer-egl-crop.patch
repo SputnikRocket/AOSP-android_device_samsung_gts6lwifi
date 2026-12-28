@@ -1,0 +1,48 @@
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 22:36:31 +0000
+Subject: [PATCH] software_isp: debayer_egl: Crop around the middle
+
+An output with another aspect ratio than the sensor's showed the top left part
+of its image. The IPA module and the statistics take the middle, as does the
+CPU debayer: with metering or focus regions, or lens shading correction, that
+makes a difference.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/libcamera/software_isp/debayer_egl.cpp | 11 +++++------
+ 1 file changed, 5 insertions(+), 6 deletions(-)
+
+diff --git a/src/libcamera/software_isp/debayer_egl.cpp b/src/libcamera/software_isp/debayer_egl.cpp
+index 5eb3abc..b5677ce 100644
+--- a/src/libcamera/software_isp/debayer_egl.cpp
++++ b/src/libcamera/software_isp/debayer_egl.cpp
+@@ -430,16 +430,15 @@ void DebayerEGL::setShaderVariableValues(eGLImage &eglImageIn, const DebayerPara
+ 	/*
+ 	 * Scale the output size from the native size the algorithm produces for
+ 	 * the input size. Keep the aspect ratio and prefer cropping over black
+-	 * bars.
++	 * bars. Crop around the middle, which the IPA module expects as well.
+ 	 */
+ 	GLfloat scale = std::max((GLfloat)outputSize_.width / nativeOutputSize_.width,
+ 				 (GLfloat)outputSize_.height / nativeOutputSize_.height);
+-	GLfloat trans = -(1.0f - scale);
+ 	GLfloat projMatrix[] = {
+-		scale, 0, 0, 0,
+-		0, scale, 0, 0,
++		scale * width_ / outputSize_.width, 0, 0, 0,
++		0, scale * height_ / outputSize_.height, 0, 0,
+ 		0, 0, 1, 0,
+-		trans, trans, 0, 1
++		0, 0, 0, 1
+ 	};
+ 	/* Static const coordinates */
+ 	static const GLfloat vcoordinates[4][2] = {
+@@ -641,7 +640,7 @@ int DebayerEGL::debayerGPU(FrameBuffer *input, FrameBuffer *output, const Debaye
+ 	egl_.attachTextureToFBO(*eglImageOut);
+ 	setShaderVariableValues(*eglImageIn, params);
+ 
+-	glViewport(0, 0, width_, height_);
++	glViewport(0, 0, outputSize_.width, outputSize_.height);
+ 	glClear(GL_COLOR_BUFFER_BIT);
+ 	glDrawArrays(GL_TRIANGLE_FAN, 0, DEBAYER_OPENGL_COORDS);
+ 

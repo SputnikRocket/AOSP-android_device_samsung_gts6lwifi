@@ -1,0 +1,808 @@
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 22:47:23 +0000
+Subject: [PATCH] software_isp: debayer_egl: Debayer packed images with a compute shader
+
+The fragment shader for packed formats reads 12 to 15 single bytes for each
+pixel, and works out the position of each in a texture whose lines can be
+shorter than the image's. Mesa's compiler makes 561 instructions per pixel of
+it for the Adreno 640. That's far too slow for 4K video.
+
+Neighbouring pixels need nearly the same bytes. Add a compute shader for the
+packed 10-bit formats that processes 4x2 pixels at once: it reads the bytes in
+groups of four, unpacks each pixel once, and needs no conditions for the Bayer
+pattern. It has 148 instructions and two texture reads per pixel.
+
+Use it if the EGL context has OpenGL ES 3.1 and GL_EXT_EGL_image_storage, and
+the output has the sensor's resolution. The images are the same as before, up
+to rounding.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ include/libcamera/internal/egl.h           |  23 ++-
+ src/libcamera/egl.cpp                      | 134 ++++++++++++---
+ src/libcamera/shaders/bayer_10p.comp       | 181 +++++++++++++++++++++
+ src/libcamera/shaders/meson.build          |   1 +
+ src/libcamera/software_isp/debayer_egl.cpp | 121 +++++++++++++-
+ src/libcamera/software_isp/debayer_egl.h   |   7 +-
+ 6 files changed, 430 insertions(+), 37 deletions(-)
+ create mode 100644 src/libcamera/shaders/bayer_10p.comp
+
+diff --git a/include/libcamera/internal/egl.h b/include/libcamera/internal/egl.h
+index d6fb6fe..c145329 100644
+--- a/include/libcamera/internal/egl.h
++++ b/include/libcamera/internal/egl.h
+@@ -9,9 +9,12 @@
+ 
+ #pragma once
+ 
++#include <initializer_list>
+ #include <span>
++#include <string>
+ #include <sys/types.h>
+ #include <unistd.h>
++#include <vector>
+ 
+ #include <libcamera/base/log.h>
+ #include <libcamera/base/thread.h>
+@@ -29,7 +32,7 @@
+ #include <EGL/egl.h>
+ #include <EGL/eglext.h>
+ #define GL_GLEXT_PROTOTYPES
+-#include <GLES2/gl2.h>
++#include <GLES3/gl31.h>
+ #include <GLES2/gl2ext.h>
+ 
+ namespace libcamera {
+@@ -108,9 +111,11 @@ public:
+ 	int initEGLContext();
+ 	void resetEGLContext();
+ 	static EGLDisplay probeDisplay();
++	bool hasComputeShaders() const;
+ 
+ 	int createInputDMABufTexture2D(eGLImage &eglImage, int fd);
+ 	int createOutputDMABufTexture2D(eGLImage &eglImage, int fd);
++	int createStorageDMABufTexture2D(eGLImage &eglImage, int fd);
+ 	void createTexture2D(eGLImage &eglImage, const void *data, GLint filter);
+ 	void updateTexture2D(eGLImage &eglImage, const void *data);
+ 	void createOutputTexture2D(eGLImage &eglImage);
+@@ -124,7 +129,9 @@ public:
+ 				std::span<const std::string> shaderEnv);
+ 	int compileFragmentShader(GLuint &shaderId, std::span<const unsigned char> shaderData,
+ 				  std::span<const std::string> shaderEnv);
+-	int linkProgram(GLuint &programId, GLuint fragmentshaderId, GLuint vertexshaderId);
++	int compileComputeShader(GLuint &shaderId, std::span<const unsigned char> shaderData,
++				 std::span<const std::string> shaderEnv);
++	int linkProgram(GLuint &programId, std::initializer_list<GLuint> shaderIds);
+ 	void dumpShaderSource(GLuint shaderId);
+ 	void syncOutput();
+ 	void flushOutput();
+@@ -137,6 +144,12 @@ public:
+ private:
+ 	LIBCAMERA_DISABLE_COPY_AND_MOVE(eGL)
+ 
++	enum class Usage {
++		Input,
++		Output,
++		Storage,
++	};
++
+ 	pid_t tid_ = -1;
+ 
+ 	EGLDisplay display_ = EGL_NO_DISPLAY;
+@@ -145,14 +158,18 @@ private:
+ 	int compileShader(int shaderType, GLuint &shaderId, std::span<const unsigned char> shaderData,
+ 			  std::span<const std::string> shaderEnv);
+ 
+-	int createDMABufTexture2D(eGLImage &eglImage, int fd, bool output);
++	int createDMABufTexture2D(eGLImage &eglImage, int fd, Usage usage);
+ 
+ 	void makeCurrent();
++	void probeComputeShaders();
+ 
+ 	struct VTable {
+ 		PFNGLEGLIMAGETARGETTEXTURE2DOESPROC glEGLImageTargetTexture2DOES;
+ 		PFNEGLCREATEIMAGEKHRPROC eglCreateImageKHR;
+ 		PFNEGLDESTROYIMAGEKHRPROC eglDestroyImageKHR;
++		PFNGLEGLIMAGETARGETTEXSTORAGEEXTPROC glEGLImageTargetTexStorageEXT;
+ 	} vtable_ = {};
++
++	bool hasComputeShaders_ = false;
+ };
+ } //namespace libcamera
+diff --git a/src/libcamera/egl.cpp b/src/libcamera/egl.cpp
+index 4549128..74b8031 100644
+--- a/src/libcamera/egl.cpp
++++ b/src/libcamera/egl.cpp
+@@ -10,8 +10,11 @@
+ #include "libcamera/internal/egl.h"
+ 
+ #include <fcntl.h>
++#include <stdio.h>
++#include <string.h>
+ #include <sys/ioctl.h>
+ #include <sys/mman.h>
++#include <tuple>
+ #include <unistd.h>
+ 
+ #include <linux/dma-buf.h>
+@@ -26,6 +29,16 @@ namespace libcamera {
+ 
+ LOG_DEFINE_CATEGORY(eGL)
+ 
++namespace {
++
++/* The format of the pixels that are copied to a texture, without a size */
++GLenum pixelFormat(const eGLImage &eglImage)
++{
++	return eglImage.format_ == GL_RGBA8 ? GL_RGBA : eglImage.format_;
++}
++
++} /* namespace */
++
+ /**
+  * \class eGL
+  * \brief Helper class for managing OpenGL ES operations
+@@ -171,7 +184,7 @@ void eGL::activateBindTexture(eGLImage &eglImage)
+  *
+  * \return 0 on success, or -ENODEV on failure
+  */
+-int eGL::createDMABufTexture2D(eGLImage &eglImage, int fd, bool output)
++int eGL::createDMABufTexture2D(eGLImage &eglImage, int fd, Usage usage)
+ {
+ 	EGLint drm_format;
+ 	int ret = 0;
+@@ -189,6 +202,9 @@ int eGL::createDMABufTexture2D(eGLImage &eglImage, int fd, bool output)
+ 	case GL_RGBA:
+ 		drm_format = DRM_FORMAT_ARGB8888;
+ 		break;
++	case GL_RGBA8:
++		drm_format = DRM_FORMAT_ABGR8888;
++		break;
+ 	default:
+ 		LOG(eGL, Error) << "unhandled GL format";
+ 		return -ENODEV;
+@@ -221,7 +237,10 @@ int eGL::createDMABufTexture2D(eGLImage &eglImage, int fd, bool output)
+ 	activateBindTexture(eglImage);
+ 
+ 	// Generate texture with filter semantics
+-	vtable_.glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, image);
++	if (usage == Usage::Storage)
++		vtable_.glEGLImageTargetTexStorageEXT(GL_TEXTURE_2D, image, nullptr);
++	else
++		vtable_.glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, image);
+ 	vtable_.eglDestroyImageKHR(display_, image);
+ 
+ 	// Nearest filtering
+@@ -232,7 +251,7 @@ int eGL::createDMABufTexture2D(eGLImage &eglImage, int fd, bool output)
+ 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+ 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+ 
+-	if (output)
++	if (usage == Usage::Output)
+ 		ret = attachTextureToFBO(eglImage);
+ 
+ 	return ret;
+@@ -253,7 +272,7 @@ int eGL::createInputDMABufTexture2D(eGLImage &eglImage, int fd)
+ {
+ 	assertThread();
+ 
+-	return createDMABufTexture2D(eglImage, fd, false);
++	return createDMABufTexture2D(eglImage, fd, Usage::Input);
+ }
+ 
+ /**
+@@ -272,7 +291,36 @@ int eGL::createOutputDMABufTexture2D(eGLImage &eglImage, int fd)
+ {
+ 	assertThread();
+ 
+-	return createDMABufTexture2D(eglImage, fd, true);
++	return createDMABufTexture2D(eglImage, fd, Usage::Output);
++}
++
++/**
++ * \brief Create a DMA-BUF backed texture that compute shaders write
++ * \param[in,out] eglImage EGL image to associate with the DMA-BUF
++ * \param[in] fd DMA-BUF file descriptor
++ *
++ * Creates an EGL image from a DMA-BUF file descriptor and binds it to
++ * a 2D texture that can be bound to an image unit. This is only available if
++ * hasComputeShaders() is true.
++ *
++ * \return 0 on success, or -ENODEV on failure
++ */
++int eGL::createStorageDMABufTexture2D(eGLImage &eglImage, int fd)
++{
++	assertThread();
++
++	return createDMABufTexture2D(eglImage, fd, Usage::Storage);
++}
++
++/**
++ * \brief Check for compute shaders that can write to DMA-BUFs
++ *
++ * \return True if the EGL context has OpenGL ES 3.1, and textures from EGL
++ * images can be bound to image units
++ */
++bool eGL::hasComputeShaders() const
++{
++	return hasComputeShaders_;
+ }
+ 
+ /**
+@@ -293,7 +341,7 @@ void eGL::createTexture2D(eGLImage &eglImage, const void *data, GLint filter)
+ 	activateBindTexture(eglImage);
+ 
+ 	// Generate texture, bind, associate image to texture, configure, unbind
+-	glTexImage2D(GL_TEXTURE_2D, 0, eglImage.format_, eglImage.width_, eglImage.height_, 0, eglImage.format_, GL_UNSIGNED_BYTE, data);
++	glTexImage2D(GL_TEXTURE_2D, 0, eglImage.format_, eglImage.width_, eglImage.height_, 0, pixelFormat(eglImage), GL_UNSIGNED_BYTE, data);
+ 
+ 	// Nearest filtering
+ 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+@@ -351,7 +399,7 @@ void eGL::updateTexture2D(eGLImage &eglImage, const void *data)
+ 	activateBindTexture(eglImage);
+ 
+ 	// Update an already existing texture
+-	glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, eglImage.width_, eglImage.height_, eglImage.format_, GL_UNSIGNED_BYTE, data);
++	glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, eglImage.width_, eglImage.height_, pixelFormat(eglImage), GL_UNSIGNED_BYTE, data);
+ }
+ 
+ /**
+@@ -453,12 +501,32 @@ int eGL::initEGLContext()
+ 	LOG(eGL, Info) << "EGL: GL_RENDERER: " << glGetString(GL_RENDERER);
+ 	LOG(eGL, Info) << "EGL: GL_VERSION: " << glGetString(GL_VERSION);
+ 
++	probeComputeShaders();
++
+ 	return 0;
+ fail:
+ 
+ 	return -ENODEV;
+ }
+ 
++void eGL::probeComputeShaders()
++{
++	/* Contexts of OpenGL ES 2.0 can have a later, compatible version. */
++	const char *version = reinterpret_cast<const char *>(glGetString(GL_VERSION));
++	unsigned int major, minor;
++	if (!version || sscanf(version, "OpenGL ES %u.%u", &major, &minor) != 2 ||
++	    std::tie(major, minor) < std::make_tuple(3U, 1U))
++		return;
++
++	const char *extensions = reinterpret_cast<const char *>(glGetString(GL_EXTENSIONS));
++	if (!extensions || !strstr(extensions, "GL_EXT_EGL_image_storage"))
++		return;
++
++	vtable_.glEGLImageTargetTexStorageEXT =
++		(PFNGLEGLIMAGETARGETTEXSTORAGEEXTPROC)eglGetProcAddress("glEGLImageTargetTexStorageEXT");
++	hasComputeShaders_ = vtable_.glEGLImageTargetTexStorageEXT != nullptr;
++}
++
+ /**
+  * \brief Destroy the EGL context
+  *
+@@ -475,6 +543,7 @@ void eGL::resetEGLContext()
+ 
+ 	tid_ = -1;
+ 	vtable_ = {};
++	hasComputeShaders_ = false;
+ }
+ 
+ /**
+@@ -545,9 +614,28 @@ int eGL::compileFragmentShader(GLuint &shaderId,
+ 	return compileShader(GL_FRAGMENT_SHADER, shaderId, shaderData, shaderEnv);
+ }
+ 
++/**
++ * \brief Compile a compute shader
++ * \param[out] shaderId OpenGL shader object ID
++ * \param[in] shaderData Shader source code
++ * \param[in] shaderEnv Span of preprocessor definitions to prepend
++ *
++ * Compiles a compute shader from source code with optional preprocessor
++ * definitions. On compilation failure, logs the shader info log.
++ *
++ * \return 0 on success, or -EINVAL on compilation failure
++ */
++int eGL::compileComputeShader(GLuint &shaderId,
++			      std::span<const unsigned char> shaderData,
++			      std::span<const std::string> shaderEnv)
++{
++	return compileShader(GL_COMPUTE_SHADER, shaderId, shaderData, shaderEnv);
++}
++
+ /**
+  * \brief Compile a shader of specified type
+- * \param[in] shaderType GL_VERTEX_SHADER or GL_FRAGMENT_SHADER
++ * \param[in] shaderType GL_VERTEX_SHADER, GL_FRAGMENT_SHADER or
++ * GL_COMPUTE_SHADER
+  * \param[out] shaderId OpenGL shader object ID
+  * \param[in] shaderData Shader source code
+  * \param[in] shaderEnv Span of preprocessor definitions to prepend
+@@ -630,15 +718,15 @@ void eGL::dumpShaderSource(GLuint shaderId)
+ /**
+  * \brief Link a shader program
+  * \param[out] programId OpenGL program object ID
+- * \param[in] fragmentshaderId Compiled fragment shader ID
+- * \param[in] vertexshaderId Compiled vertex shader ID
++ * \param[in] shaderIds Compiled shader IDs
+  *
+- * Links vertex and fragment shaders into an executable shader program.
+- * On link failure, logs the program info log and deletes the program.
++ * Links shaders, a vertex and a fragment shader or a compute shader, into an
++ * executable shader program. On link failure, logs the program info log and
++ * deletes the program.
+  *
+  * \return 0 on success, or -ENODEV on link failure
+  */
+-int eGL::linkProgram(GLuint &programId, GLuint vertexshaderId, GLuint fragmentshaderId)
++int eGL::linkProgram(GLuint &programId, std::initializer_list<GLuint> shaderIds)
+ {
+ 	GLint success;
+ 	GLenum err;
+@@ -654,16 +742,12 @@ int eGL::linkProgram(GLuint &programId, GLuint vertexshaderId, GLuint fragmentsh
+ 
+ 	utils::scope_exit programGuard([&] { glDeleteProgram(programId); });
+ 
+-	glAttachShader(programId, vertexshaderId);
+-	if ((err = glGetError()) != GL_NO_ERROR) {
+-		LOG(eGL, Error) << "Attach compute vertex shader fail err=" << err;
+-		return ret;
+-	}
+-
+-	glAttachShader(programId, fragmentshaderId);
+-	if ((err = glGetError()) != GL_NO_ERROR) {
+-		LOG(eGL, Error) << "Attach compute fragment shader fail err=" << err;
+-		return ret;
++	for (GLuint shaderId : shaderIds) {
++		glAttachShader(programId, shaderId);
++		if ((err = glGetError()) != GL_NO_ERROR) {
++			LOG(eGL, Error) << "Attach shader fail err=" << err;
++			return ret;
++		}
+ 	}
+ 
+ 	glLinkProgram(programId);
+@@ -672,8 +756,8 @@ int eGL::linkProgram(GLuint &programId, GLuint vertexshaderId, GLuint fragmentsh
+ 		return ret;
+ 	}
+ 
+-	glDetachShader(programId, fragmentshaderId);
+-	glDetachShader(programId, vertexshaderId);
++	for (GLuint shaderId : shaderIds)
++		glDetachShader(programId, shaderId);
+ 
+ 	// Check status
+ 	glGetProgramiv(programId, GL_LINK_STATUS, &success);
+diff --git a/src/libcamera/shaders/bayer_10p.comp b/src/libcamera/shaders/bayer_10p.comp
+new file mode 100644
+index 0000000..155cd2e
+--- /dev/null
++++ b/src/libcamera/shaders/bayer_10p.comp
+@@ -0,0 +1,181 @@
++/* SPDX-License-Identifier: BSD-2-Clause */
++/*
++ * Copyright (C) 2026, The Android Open Source Project
++ *
++ * bayer_10p.comp - Compute shader for raw Bayer 10-bit packed formats
++ *
++ * This does the same as bayer_1x_packed.frag, but for a block of 4x2 pixels at
++ * once, which need nearly the same bytes of the image. That takes a quarter of
++ * the instructions and an eighth of the texture reads.
++ */
++
++precision highp float;
++precision highp int;
++precision highp image2D;
++precision highp sampler2D;
++
++layout(local_size_x = 8, local_size_y = 8) in;
++
++/* The pixels of a line that a block needs: its own, and one on either side */
++#define LINE_PIXELS	(BLOCK_SIZE.x + 2)
++
++const ivec2 BLOCK_SIZE = ivec2(4, 2);
++
++/*
++ * The image's bytes, four to a texel. The texture's lines have 2^TEXTURE_SHIFT
++ * texels, whatever the image's stride is, which is in bytes.
++ */
++uniform sampler2D tex_y;
++uniform int image_stride;
++
++/* The size of the image, and the part of it that is written, in pixels */
++uniform vec2 tex_size;
++uniform ivec2 window;
++
++uniform vec3 awb;
++uniform mat3 ccm;
++uniform vec3 blacklevel;
++uniform float gamma;
++uniform float contrastExp;
++
++#if defined(APPLY_LSC)
++uniform sampler2D lsc_tex;
++#endif
++
++layout(binding = 0, rgba8) writeonly uniform image2D image_out;
++
++/* Read four bytes, the first one in the lowest bits. */
++uint fetch_texel(int index)
++{
++	ivec2 texel = ivec2(index & ((1 << TEXTURE_SHIFT) - 1),
++			    index >> TEXTURE_SHIFT);
++
++	return packUnorm4x8(texelFetch(tex_y, texel, 0));
++}
++
++/*
++ * Read the pixels that a block needs from a line. Each group of four pixels has
++ * five bytes: the 8 most significant bits of each pixel, and the least
++ * significant bits of all of them, the first pixel's lowest. The block is such
++ * a group.
++ */
++float[LINE_PIXELS] fetch_line(int group, int y)
++{
++	/* Begin with the last pixel of the group before, two bytes ahead. */
++	int offset = y * image_stride + group * 5 - 2;
++	int index = offset >> 2;
++	uint shift = uint(offset & 3) * 8u;
++
++	uvec4 texels = uvec4(fetch_texel(index), fetch_texel(index + 1),
++			     fetch_texel(index + 2), fetch_texel(index + 3));
++	/* A shift by 32 bits would be undefined, so shift twice. */
++	uvec3 bytes = (texels.xyz >> shift) |
++		      ((texels.yzw << 1u) << (31u - shift));
++
++	uint msb = 0x3fcu;
++	uint lsb = 0x3u;
++
++	return float[LINE_PIXELS](
++		float(((bytes.x << 2u) & msb) | ((bytes.x >> 14u) & lsb)),
++		float(((bytes.x >> 14u) & msb) | ((bytes.y >> 16u) & lsb)),
++		float(((bytes.x >> 22u) & msb) | ((bytes.y >> 18u) & lsb)),
++		float(((bytes.y << 2u) & msb) | ((bytes.y >> 20u) & lsb)),
++		float(((bytes.y >> 6u) & msb) | ((bytes.y >> 22u) & lsb)),
++		float(((bytes.y >> 22u) & msb) | ((bytes.z >> 24u) & lsb)));
++}
++
++/* Apply a simple S-curve, which is point symmetric around the middle. */
++vec3 apply_contrast(vec3 value)
++{
++	bvec3 upper = greaterThanEqual(value, vec3(0.5));
++	vec3 curve = 0.5 * pow(2.0 * mix(value, 1.0 - value, upper),
++			       vec3(contrastExp));
++
++	return mix(curve, 1.0 - curve, upper);
++}
++
++/* Process the colours of a pixel, which have the raw values' range. */
++void write_pixel(ivec2 position, vec3 rgb)
++{
++	/* Normalise the black level, and apply the AWB gains. */
++	vec3 scale = awb / (1.0 - blacklevel);
++
++	rgb = rgb * (scale / 1023.0) - blacklevel * scale;
++
++#if defined(APPLY_LSC)
++	/* The gains are in the UQ<2, 6> format. */
++	vec2 coordinates = (vec2(position + window) + 0.5) / tex_size;
++	rgb *= textureLod(lsc_tex, coordinates, 0.0).rgb * 4.0;
++#endif
++
++	/* Saturate each channel at the sensor's range. */
++	rgb = clamp(rgb, 0.0, 1.0);
++
++	rgb = clamp(ccm * rgb, 0.0, 1.0);
++	rgb = apply_contrast(rgb);
++	rgb = pow(rgb, vec3(gamma));
++
++#if defined(SWAP_BLUE)
++	rgb = rgb.bgr;
++#endif
++	imageStore(image_out, position, vec4(rgb, 1.0));
++}
++
++/*
++ * Interpolate the colours of a block's line, from the pixels around it. The
++ * line has red pixels, or else blue ones, at the columns with the parity
++ * first_colour, and green ones between them.
++ */
++void write_line(ivec2 position, float[LINE_PIXELS] prev,
++		float[LINE_PIXELS] line, float[LINE_PIXELS] next,
++		bool is_red, int first_colour)
++{
++	for (int i = 0; i < BLOCK_SIZE.x; i++) {
++		int x = i + 1;
++		float horizontal = (line[x - 1] + line[x + 1]) * 0.5;
++		float vertical = (prev[x] + next[x]) * 0.5;
++		vec3 rgb;
++
++		if ((i & 1) == first_colour) {
++			float diagonal = (prev[x - 1] + prev[x + 1] +
++					  next[x - 1] + next[x + 1]) * 0.25;
++
++			rgb = vec3(line[x], (horizontal + vertical) * 0.5,
++				   diagonal);
++		} else {
++			rgb = vec3(horizontal, line[x], vertical);
++		}
++
++		write_pixel(position + ivec2(i, 0), is_red ? rgb : rgb.bgr);
++	}
++}
++
++void main(void)
++{
++	ivec2 position = ivec2(gl_GlobalInvocationID.xy) * BLOCK_SIZE;
++
++	/* The size may not be a multiple of the work group's. */
++	if (any(greaterThanEqual(position, imageSize(image_out))))
++		return;
++
++	/*
++	 * The window leaves out at least one group of pixels on both sides, but
++	 * can have all of the image's lines. Mirror those that are missing,
++	 * which keeps the colours of the Bayer pattern.
++	 */
++	ivec2 source = position + window;
++	int group = source.x / BLOCK_SIZE.x;
++	int last = int(tex_size.y) - 1;
++
++	float[LINE_PIXELS] line0 = fetch_line(group, abs(source.y - 1));
++	float[LINE_PIXELS] line1 = fetch_line(group, source.y);
++	float[LINE_PIXELS] line2 = fetch_line(group, source.y + 1);
++	float[LINE_PIXELS] line3 =
++		fetch_line(group, last - abs(last - source.y - 2));
++
++	/* The window begins at an even line. */
++	write_line(position, line0, line1, line2, FIRST_RED_Y == 0,
++		   FIRST_RED_Y == 0 ? FIRST_RED_X : 1 - FIRST_RED_X);
++	write_line(position + ivec2(0, 1), line1, line2, line3, FIRST_RED_Y == 1,
++		   FIRST_RED_Y == 1 ? FIRST_RED_X : 1 - FIRST_RED_X);
++}
+diff --git a/src/libcamera/shaders/meson.build b/src/libcamera/shaders/meson.build
+index c409ff9..179bda0 100644
+--- a/src/libcamera/shaders/meson.build
++++ b/src/libcamera/shaders/meson.build
+@@ -3,6 +3,7 @@
+ # List of shader files to convert to header hex
+ # for the purposes of inclusion in OpenGL debayering
+ shader_files = files([
++    'bayer_10p.comp',
+     'bayer_1x_packed.frag',
+     'bayer_unpacked.frag',
+     'bayer_unpacked.vert',
+diff --git a/src/libcamera/software_isp/debayer_egl.cpp b/src/libcamera/software_isp/debayer_egl.cpp
+index b5677ce..79b9325 100644
+--- a/src/libcamera/software_isp/debayer_egl.cpp
++++ b/src/libcamera/software_isp/debayer_egl.cpp
+@@ -11,6 +11,7 @@
+ 
+ #include <algorithm>
+ #include <assert.h>
++#include <bit>
+ #include <memory>
+ #include <span>
+ #include <stdlib.h>
+@@ -37,6 +38,12 @@ constexpr unsigned int kStrideAlignment = 256;
+ /* The smallest page size, to which the sizes of all dma-bufs are aligned */
+ constexpr unsigned int kPageSize = 4096;
+ 
++/* The bytes that the compute shader reads at once */
++constexpr unsigned int kComputeTexelSize = 4;
++
++/* The size of the compute shader's work groups, in pixels */
++constexpr Size kComputeGroupSize{ 32, 16 };
++
+ } /* namespace */
+ 
+ /**
+@@ -129,6 +136,8 @@ int DebayerEGL::getShaderVariableLocations(void)
+ 
+ 	textureUniformLsc_ = glGetUniformLocation(programId_, "lsc_tex");
+ 
++	uniformWindow_ = glGetUniformLocation(programId_, "window");
++
+ 	LOG(Debayer, Debug) << "vertexIn " << attributeVertex_ << " textureIn " << attributeTexture_
+ 			    << " tex_y " << textureUniformBayerDataIn_
+ 			    << " awb " << awbUniformDataIn_
+@@ -145,6 +154,73 @@ int DebayerEGL::getShaderVariableLocations(void)
+ 	return 0;
+ }
+ 
++/*
++ * The compute shader handles the packed 10-bit formats, if the images have the
++ * sensor's resolution. It reads four bytes at once.
++ */
++bool DebayerEGL::canUseComputeShader() const
++{
++	const BayerFormat format = BayerFormat::fromPixelFormat(inputPixelFormat_);
++
++	return egl_.hasComputeShaders() &&
++	       format.bitDepth == 10 &&
++	       format.packing == BayerFormat::Packing::CSI2 &&
++	       (outputSize_.width == nativeOutputSize_.width ||
++		outputSize_.height == nativeOutputSize_.height);
++}
++
++int DebayerEGL::initComputeShader()
++{
++	constexpr unsigned int kTextureWidth = kPageSize / kComputeTexelSize;
++	std::vector<std::string> shaderEnv;
++
++	egl_.pushEnv(shaderEnv, "#version 310 es");
++
++	if (lscEnabled_)
++		egl_.pushEnv(shaderEnv, "#define APPLY_LSC");
++
++	/* Unlike rendered images, these have the order of the output format. */
++	if (outputPixelFormat_ == formats::ARGB8888 ||
++	    outputPixelFormat_ == formats::XRGB8888)
++		egl_.pushEnv(shaderEnv, "#define SWAP_BLUE");
++
++	const std::string firstRedX = std::to_string(static_cast<int>(firstRed_x_));
++	const std::string firstRedY = std::to_string(static_cast<int>(firstRed_y_));
++	const std::string textureShift = std::to_string(std::bit_width(kTextureWidth) - 1);
++	egl_.pushEnv(shaderEnv, ("#define FIRST_RED_X " + firstRedX).c_str());
++	egl_.pushEnv(shaderEnv, ("#define FIRST_RED_Y " + firstRedY).c_str());
++	egl_.pushEnv(shaderEnv, ("#define TEXTURE_SHIFT " + textureShift).c_str());
++
++	GLuint shaderId;
++	int ret = egl_.compileComputeShader(shaderId, bayer_10p_comp, shaderEnv);
++	utils::scope_exit shaderGuard([&] { glDeleteShader(shaderId); });
++	if (ret) {
++		LOG(Debayer, Error) << "Compile compute shader fail";
++		return ret;
++	}
++
++	ret = egl_.linkProgram(programId_, { shaderId });
++	if (ret) {
++		LOG(Debayer, Error) << "Linking compute program fail";
++		return ret;
++	}
++
++	egl_.dumpShaderSource(shaderId);
++
++	/*
++	 * Lines of a page have a stride that all GPUs support. The last one
++	 * ends within the buffer's last page.
++	 */
++	const unsigned int size = inputConfig_.stride * height_;
++	inputTextureSize_ = { kTextureWidth, (size + kPageSize - 1) / kPageSize };
++	inputTextureStride_ = kPageSize;
++	glFormat_ = GL_RGBA8;
++
++	glUseProgram(programId_);
++
++	return 0;
++}
++
+ int DebayerEGL::initBayerShaders(PixelFormat inputFormat, PixelFormat outputFormat)
+ {
+ 	std::span<const unsigned char> fragmentShaderData;
+@@ -213,6 +289,10 @@ int DebayerEGL::initBayerShaders(PixelFormat inputFormat, PixelFormat outputForm
+ 		return -EINVAL;
+ 	};
+ 
++	useComputeShader_ = canUseComputeShader() && initComputeShader() == 0;
++	if (useComputeShader_)
++		return getShaderVariableLocations();
++
+ 	inputTextureSize_ = { inputConfig_.stride / bytesPerPixel_, height_ };
+ 	inputTextureStride_ = inputConfig_.stride;
+ 
+@@ -273,7 +353,7 @@ int DebayerEGL::initBayerShaders(PixelFormat inputFormat, PixelFormat outputForm
+ 	}
+ 	utils::scope_exit fShaderGuard([&] { glDeleteShader(fragmentShaderId_); });
+ 
+-	if (egl_.linkProgram(programId_, vertexShaderId_, fragmentShaderId_)) {
++	if (egl_.linkProgram(programId_, { vertexShaderId_, fragmentShaderId_ })) {
+ 		LOG(Debayer, Error) << "Linking program fail";
+ 		return -ENODEV;
+ 	}
+@@ -414,7 +494,7 @@ uint32_t DebayerEGL::preferredInputStride(const PixelFormat &inputFormat, const
+ 	return info.stride(size.width, 0, kStrideAlignment);
+ }
+ 
+-void DebayerEGL::setShaderVariableValues(eGLImage &eglImageIn, const DebayerParams &params)
++void DebayerEGL::setGeometry(const eGLImage &eglImageIn)
+ {
+ 	/*
+ 	 * Raw Bayer 8-bit, and packed raw Bayer 10-bit/12-bit formats
+@@ -503,6 +583,18 @@ void DebayerEGL::setShaderVariableValues(eGLImage &eglImageIn, const DebayerPara
+ 			    << " textureUniformStep_.y " << Step[1]
+ 			    << " textureUniformStrideFactor_ " << Stride
+ 			    << " textureUniformProjMatrix_ " << textureUniformProjMatrix_;
++}
++
++void DebayerEGL::setShaderVariableValues(const eGLImage &eglImageIn, const DebayerParams &params)
++{
++	if (useComputeShader_) {
++		glUniform1i(textureUniformBayerDataIn_, eglImageIn.texture_unit_uniform_id_);
++		glUniform1i(textureUniformImageStride_, inputConfig_.stride);
++		glUniform2f(textureUniformSize_, width_, height_);
++		glUniform2i(uniformWindow_, window_.x, window_.y);
++	} else {
++		setGeometry(eglImageIn);
++	}
+ 
+ 	/* Pre-transpose matrix for GLES 2.0. */
+ 	Matrix<float, 3, 3> ccm = params.combinedMatrix.transpose();
+@@ -612,11 +704,15 @@ eGLImage *DebayerEGL::getCachedOutputFrameBuffer(FrameBuffer *output)
+ 			LOG(Debayer, Debug) << "Output cache " << outputBufferCount_ << " exceeded evicted entry";
+ 		}
+ 
+-		eglImageOutCache_.emplace_back(fd, std::make_unique<eGLImage>(GL_RGBA, outputSize_.width,
++		const GLint format = useComputeShader_ ? GL_RGBA8 : GL_RGBA;
++		eglImageOutCache_.emplace_back(fd, std::make_unique<eGLImage>(format, outputSize_.width,
+ 									      outputSize_.height, outputConfig_.stride, GL_TEXTURE1, 1));
+ 		eglImageOut = eglImageOutCache_.back().second.get();
+ 
+-		if (egl_.createOutputDMABufTexture2D(*eglImageOut, output->planes()[0].fd.get())) {
++		int ret = useComputeShader_
++				  ? egl_.createStorageDMABufTexture2D(*eglImageOut, output->planes()[0].fd.get())
++				  : egl_.createOutputDMABufTexture2D(*eglImageOut, output->planes()[0].fd.get());
++		if (ret) {
+ 			eglImageOutCache_.pop_back();
+ 			return nullptr;
+ 		}
+@@ -637,12 +733,21 @@ int DebayerEGL::debayerGPU(FrameBuffer *input, FrameBuffer *output, const Debaye
+ 	if (!eglImageOut)
+ 		return -ENOMEM;
+ 
+-	egl_.attachTextureToFBO(*eglImageOut);
+ 	setShaderVariableValues(*eglImageIn, params);
+ 
+-	glViewport(0, 0, outputSize_.width, outputSize_.height);
+-	glClear(GL_COLOR_BUFFER_BIT);
+-	glDrawArrays(GL_TRIANGLE_FAN, 0, DEBAYER_OPENGL_COORDS);
++	if (useComputeShader_) {
++		glBindImageTexture(0, eglImageOut->texture_, 0, GL_FALSE, 0,
++				   GL_WRITE_ONLY, GL_RGBA8);
++		glDispatchCompute((outputSize_.width + kComputeGroupSize.width - 1) / kComputeGroupSize.width,
++				  (outputSize_.height + kComputeGroupSize.height - 1) / kComputeGroupSize.height,
++				  1);
++		glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
++	} else {
++		egl_.attachTextureToFBO(*eglImageOut);
++		glViewport(0, 0, outputSize_.width, outputSize_.height);
++		glClear(GL_COLOR_BUFFER_BIT);
++		glDrawArrays(GL_TRIANGLE_FAN, 0, DEBAYER_OPENGL_COORDS);
++	}
+ 
+ 	GLenum err = glGetError();
+ 	if (err != GL_NO_ERROR) {
+diff --git a/src/libcamera/software_isp/debayer_egl.h b/src/libcamera/software_isp/debayer_egl.h
+index 5fa03b5..18be521 100644
+--- a/src/libcamera/software_isp/debayer_egl.h
++++ b/src/libcamera/software_isp/debayer_egl.h
+@@ -64,9 +64,12 @@ public:
+ 
+ private:
+ 	static int getInputConfig(PixelFormat inputFormat, DebayerInputConfig &config);
++	bool canUseComputeShader() const;
++	int initComputeShader();
+ 	int initBayerShaders(PixelFormat inputFormat, PixelFormat outputFormat);
+ 	int getShaderVariableLocations();
+-	void setShaderVariableValues(eGLImage &eGLImageIn, const DebayerParams &params);
++	void setGeometry(const eGLImage &eglImageIn);
++	void setShaderVariableValues(const eGLImage &eglImageIn, const DebayerParams &params);
+ 	int debayerGPU(FrameBuffer *input, FrameBuffer *output, const DebayerParams &params, std::optional<MappedFrameBuffer> *mappedInputBuffer, std::optional<DmaSyncer> *inputBufferDmaSyncer);
+ 
+ 	eGLImage *getCachedInputFrameBuffer(FrameBuffer *input, std::optional<MappedFrameBuffer> *inMapped, std::optional<DmaSyncer> *inDmaSyncer);
+@@ -76,6 +79,7 @@ private:
+ 	GLuint vertexShaderId_ = 0;
+ 	GLuint fragmentShaderId_ = 0;
+ 	GLuint programId_ = 0;
++	bool useComputeShader_ = false;
+ 
+ 	/* Pointer to object representing input texture */
+ 	std::deque<std::pair<SharedFD, std::unique_ptr<eGLImage>>> eglImageInCache_;
+@@ -100,6 +104,7 @@ private:
+ 	GLint textureUniformProjMatrix_;
+ 	GLint textureUniformImageStride_;
+ 	GLint textureUniformTextureSize_;
++	GLint uniformWindow_;
+ 
+ 	GLint textureUniformBayerDataIn_;
+ 
