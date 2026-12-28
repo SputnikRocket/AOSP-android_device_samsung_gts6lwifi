@@ -188,6 +188,38 @@
                     "LimitInfo": [0, 0, 1, 2, 2, 2, 2]
                 }
             ]
+        },
+        {
+            "Name": "skin-game",
+            "Type": "UNKNOWN",
+            "Hidden": true,
+            "VirtualSensor": true,
+            "Formula": "MAXIMUM",
+            "SendPowerHint": true,
+            "Combination": ["skin"],
+            "Coefficient": ["1.0"],
+            "HotThreshold": ["NAN", 38.0, 40.0, "NAN", "NAN", "NAN", "NAN"],
+            "HotHysteresis": [0.0, 1.0, 2.0, 0.0, 0.0, 0.0, 0.0],
+            "VrThreshold": "NAN",
+            "Multiplier": 0.001,
+            "PollingDelay": 10000,
+            "PassiveDelay": 5000
+        },
+        {
+            "Name": "game-charging",
+            "Type": "UNKNOWN",
+            "Hidden": true,
+            "VirtualSensor": true,
+            "Formula": "COUNT_THRESHOLD",
+            "SendPowerHint": true,
+            "Combination": ["skin", "sm5705-fuel-gauge"],
+            "Coefficient": ["33000", "36000"],
+            "CountThresholdHysteresis": [33000, 2000],
+            "HotThreshold": ["NAN", 2.0, "NAN", "NAN", "NAN", "NAN", "NAN"],
+            "VrThreshold": "NAN",
+            "Multiplier": 1,
+            "PollingDelay": 10000,
+            "PassiveDelay": 10000
         }
     ],
     "CoolingDevices": [
