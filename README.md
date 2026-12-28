@@ -373,7 +373,14 @@ aptX HD, aptX, aptX Low Latency, AAC, Opus, SBC. Patches add aptX Low Latency,
 aptX Adaptive and SSC, the "Scalable" codec of Samsung's Galaxy Buds, all to be
 tested. aptX Adaptive is its first release, up to 48 kHz and 437 kbit/s: no
 96 kHz, and no aptX Lossless. Settings, System, Developer options, Bluetooth
-audio codec picks another. Calls, and apps that record from a headset, use LC3
+audio codec picks another.
+
+Settings, Connected devices, Connection preferences, Bluetooth audio has High
+quality SBC, for headphones and speakers with nothing better than SBC: up to 552
+kbit/s instead of 328, in SBC's Dual Channel mode (a patch). Off at first, and
+to be tested.
+
+Calls, and apps that record from a headset, use LC3
 (32 kHz), mSBC (16 kHz) or CVSD (8 kHz): the stack gets their sound over HCI,
 not by way of the ADSP as on stock. This is to be tested, as it takes the
 controller's firmware to do so. LE Audio (LC3 for music, Auracast) isn't there:
@@ -641,7 +648,7 @@ system image can take the place of `system`:
 
 Two parts are on `system_ext`. One is the tablet's settings app
 ([`settings`](settings)), for Settings' Sunlight boost, Surround sound,
-Protect battery and desktop mode switches, which sets system properties and
+Protect battery, Bluetooth audio and desktop mode switches, which sets system properties and
 calls the health HAL,
 in an SELinux domain of its own. Its pages are made of SettingsLib's parts, in
 Material 3 Expressive as Settings' own. Under a GSI it is absent, and all of them stay off.

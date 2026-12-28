@@ -5,7 +5,8 @@ device's address set at boot. The stack encodes music on the CPU: SBC, AAC,
 Opus, aptX, aptX HD, aptX Low Latency, aptX Adaptive and Samsung's SSC
 (patches), LDAC and LHDC 5. Calls take their sound over HCI, in CVSD, mSBC or
 LC3 (to be tested). No LE Audio: by the log of build 163, the controller has no
-isochronous channels.
+isochronous channels. Off at first, in the tablet's settings: SBC at a higher
+bit rate (to be tested).
 
 See also: the kernel tree's bringup-notes/bluetooth.md, for the other tree's side, where it has one.
 

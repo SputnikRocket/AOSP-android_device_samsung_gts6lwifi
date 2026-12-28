@@ -40,6 +40,7 @@ endef
 $(call gts6lwifi-check-patch,packages/modules/Connectivity/bpf/progs/netd.c,stats. 7_3. INF. 26Q4)
 $(call gts6lwifi-check-patch,packages/modules/Bluetooth/system/btif/src/btif_av.cc,IsLowLatencyCodecSet)
 $(call gts6lwifi-check-patch,packages/modules/Bluetooth/system/include/hardware/bt_av.h,SOURCE_APTX_LL)
+$(call gts6lwifi-check-patch,packages/modules/Bluetooth/system/stack/a2dp/a2dp_sbc.cc,kSbcDualChannelProperty)
 $(call gts6lwifi-check-patch,packages/modules/Bluetooth/system/include/hardware/bt_av.h,SOURCE_SSC)
 $(call gts6lwifi-check-patch,packages/modules/Bluetooth/system/include/hardware/bt_av.h,SOURCE_APTX_ADAPTIVE)
 $(call gts6lwifi-check-patch,external/drm_hwcomposer/compositor/CompositionPlanner.h,LayersUseDifferentColorGamuts)
