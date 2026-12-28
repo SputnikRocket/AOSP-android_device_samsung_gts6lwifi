@@ -1,0 +1,275 @@
+v4l2_codec2: Take the decoder's compressed pictures
+
+Venus decodes to a compressed layout (UBWC), and writes each picture a second
+time for clients that want it linear. The GPU and the display controller read
+the compressed one as well, with less traffic to the memory.
+
+Which layout a surface's buffers have is the allocator's choice, by what the
+surface's other side does with them, and only a buffer tells it. So get the
+first one before setting the output format. If the client later changes to a
+surface with the other layout, decoding stops with an error.
+
+Only do so if vendor.v4l2_codec2.compressed_output is set.
+
+Also free the output buffers before setting the format, not after: the driver
+refuses another one than it announced as long as there are any, as it is when
+the client wants 8 bits per sample of a stream with 10.
+
+---
+diff --git a/components/VideoFrame.cpp b/components/VideoFrame.cpp
+index b7481ad..f147694 100644
+--- a/components/VideoFrame.cpp
++++ b/components/VideoFrame.cpp
+@@ -8,7 +8,10 @@
+ #include <v4l2_codec2/components/VideoFrame.h>
+ 
+ #include <C2AllocatorGralloc.h>
++#include <drm/drm_fourcc.h>
+ #include <log/log.h>
++#include <ui/GraphicBuffer.h>
++#include <ui/GraphicBufferMapper.h>
+ 
+ namespace android {
+ 
+@@ -34,6 +37,28 @@ const std::vector<int>& VideoFrame::getFDs() const {
+     return mFds;
+ }
+ 
++bool VideoFrame::isCompressed() const {
++    uint32_t width, height, format, stride;
++    uint64_t usage;
++    if (!ExtractMetadataFromCodec2GrallocHandle(mGraphicBlock->handle(), &width, &height, &format,
++                                                &usage, &stride)) {
++        return false;
++    }
++    native_handle_t* const handle = UnwrapNativeCodec2GrallocHandle(mGraphicBlock->handle());
++    if (!handle) return false;
++    const sp<GraphicBuffer> buffer = sp<GraphicBuffer>::make(
++            handle, GraphicBuffer::CLONE_HANDLE, width, height, format, 1, usage, stride);
++    native_handle_delete(handle);
++
++    uint64_t modifier = DRM_FORMAT_MOD_LINEAR;
++    if (buffer->initCheck() != OK ||
++        GraphicBufferMapper::get().getPixelFormatModifier(buffer->handle, &modifier) != OK) {
++        ALOGW("Failed to get the layout of a buffer, assuming that it is linear");
++        return false;
++    }
++    return modifier == DRM_FORMAT_MOD_QCOM_COMPRESSED;
++}
++
+ void VideoFrame::setVisibleRect(const Rect& visibleRect) {
+     mVisibleRect = visibleRect;
+ }
+diff --git a/components/include/v4l2_codec2/components/VideoFrame.h b/components/include/v4l2_codec2/components/VideoFrame.h
+index b5d7b99..ae08af5 100644
+--- a/components/include/v4l2_codec2/components/VideoFrame.h
++++ b/components/include/v4l2_codec2/components/VideoFrame.h
+@@ -24,6 +24,9 @@ public:
+     // Return the file descriptors of the corresponding buffer.
+     const std::vector<int>& getFDs() const;
+ 
++    // Return whether the buffer has Qualcomm's compressed layout (UBWC).
++    bool isCompressed() const;
++
+     // Getter and setter of the visible rectangle.
+     void setVisibleRect(const Rect& visibleRect);
+     const Rect& getVisibleRect() const;
+diff --git a/v4l2/V4L2Decoder.cpp b/v4l2/V4L2Decoder.cpp
+index b7c81ee..ccfa93e 100644
+--- a/v4l2/V4L2Decoder.cpp
++++ b/v4l2/V4L2Decoder.cpp
+@@ -16,6 +16,7 @@
+ #include <base/bind.h>
+ #include <base/files/scoped_file.h>
+ #include <base/memory/ptr_util.h>
++#include <cutils/properties.h>
+ #include <log/log.h>
+ #include <utils/Trace.h>
+ 
+@@ -187,6 +188,13 @@ bool V4L2Decoder::start(const VideoCodec& codec, const size_t inputBufferSize,
+         ALOGE("Failed to setup input format.");
+         return false;
+     }
++    // Buffers of a secure playback can't be looked at.
++    const std::vector<uint32_t> outputFormats =
++            mDevice->enumerateSupportedPixelformats(V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE);
++    mAllowCompressedOutput =
++            !mIsSecure && property_get_bool("vendor.v4l2_codec2.compressed_output", false) &&
++            std::find(outputFormats.begin(), outputFormats.end(), V4L2_PIX_FMT_QC08C) !=
++                    outputFormats.end();
+     if (!setupInitialOutput()) {
+         ALOGE("Unable to setup initial output");
+         return false;
+@@ -314,6 +322,9 @@ bool V4L2Decoder::startOutputQueue(size_t minOutputBuffersCount, enum v4l2_memor
+     }
+     *numOutputBuffers = std::max(*numOutputBuffers, minOutputBuffersCount);
+ 
++    // The device doesn't take another format while there are buffers of the last.
++    stopOutputQueue();
++
+     const ui::Size codedSize(format->fmt.pix_mp.width, format->fmt.pix_mp.height);
+     if (!setupOutputFormat(format->fmt.pix_mp.pixelformat, codedSize)) {
+         return false;
+@@ -333,19 +344,6 @@ bool V4L2Decoder::startOutputQueue(size_t minOutputBuffersCount, enum v4l2_memor
+         return false;
+     }
+ 
+-    if (mOutputQueue->isStreaming()) {
+-        mOutputQueue->streamoff();
+-    }
+-    if (mOutputQueue->allocatedBuffersCount() > 0) {
+-        mOutputQueue->deallocateBuffers();
+-    }
+-
+-    mFrameAtDevice.clear();
+-    mBlockIdToV4L2Id.clear();
+-    while (!mReuseFrameQueue.empty()) {
+-        mReuseFrameQueue.pop();
+-    }
+-
+     const size_t adjustedNumOutputBuffers =
+             mOutputQueue->allocateBuffers(*numOutputBuffers, memory);
+     if (adjustedNumOutputBuffers == 0) {
+@@ -362,6 +360,21 @@ bool V4L2Decoder::startOutputQueue(size_t minOutputBuffersCount, enum v4l2_memor
+     return true;
+ }
+ 
++void V4L2Decoder::stopOutputQueue() {
++    if (mOutputQueue->isStreaming()) {
++        mOutputQueue->streamoff();
++    }
++    if (mOutputQueue->allocatedBuffersCount() > 0) {
++        mOutputQueue->deallocateBuffers();
++    }
++
++    mFrameAtDevice.clear();
++    mBlockIdToV4L2Id.clear();
++    while (!mReuseFrameQueue.empty()) {
++        mReuseFrameQueue.pop();
++    }
++}
++
+ void V4L2Decoder::decode(std::unique_ptr<ConstBitstreamBuffer> buffer, DecodeCB decodeCb) {
+     ATRACE_CALL();
+     ALOGV("%s(id=%d)", __func__, buffer->id);
+@@ -758,6 +771,14 @@ bool V4L2Decoder::changeResolution() {
+         mInitialEosBuffer = nullptr;
+     }
+ 
++    mCompressedOutput = false;
++    if (mAllowCompressedOutput) {
++        const std::optional<struct v4l2_format> format = getFormatInfo();
++        if (!format) return false;
++        // Frames with 10 bits per sample are never compressed.
++        if (format->fmt.pix_mp.pixelformat != V4L2_PIX_FMT_P010) return fetchFirstVideoFrame();
++    }
++
+     if (!startOutputQueue(mMinNumOutputBuffers, V4L2_MEMORY_DMABUF)) {
+         ALOGE("Failed to start output queue during DRC.");
+         return false;
+@@ -785,7 +806,61 @@ bool V4L2Decoder::changeResolution() {
+     return true;
+ }
+ 
++bool V4L2Decoder::fetchFirstVideoFrame() {
++    ALOGV("%s()", __func__);
++    ALOG_ASSERT(mTaskRunner->RunsTasksInCurrentSequence());
++
++    // The device only takes another format without buffers.
++    stopOutputQueue();
++    mVideoFramePool.reset();
++
++    const std::optional<struct v4l2_format> format = getFormatInfo();
++    const std::optional<size_t> numOutputBuffers = getNumOutputBuffers();
++    if (!format || !numOutputBuffers) return false;
++    mCodedSize.set(format->fmt.pix_mp.width, format->fmt.pix_mp.height);
++
++    mVideoFramePool = mGetPoolCb.Run(mCodedSize, HalPixelFormat::YCBCR_420_888,
++                                     std::max(*numOutputBuffers, mMinNumOutputBuffers));
++    if (!mVideoFramePool) {
++        ALOGE("Failed to get block pool with size: %s", toString(mCodedSize).c_str());
++        return false;
++    }
++    return mVideoFramePool->getVideoFrame(
++            ::base::BindOnce(&V4L2Decoder::onFirstVideoFrameReady, mWeakThis));
++}
++
++void V4L2Decoder::onFirstVideoFrameReady(
++        std::optional<VideoFramePool::FrameWithBlockId> frameWithBlockId) {
++    ALOGV("%s()", __func__);
++    ALOG_ASSERT(mTaskRunner->RunsTasksInCurrentSequence());
++
++    if (mState == State::Error) return;
++    if (!frameWithBlockId) {
++        ALOGE("Got nullptr VideoFrame.");
++        onError();
++        return;
++    }
++
++    mCompressedOutput = frameWithBlockId->first->isCompressed();
++    const ui::Size poolSize = mCodedSize;
++    if (!startOutputQueue(mMinNumOutputBuffers, V4L2_MEMORY_DMABUF) || mCodedSize != poolSize) {
++        ALOGE("Failed to start output queue for %s frames.",
++              mCompressedOutput ? "compressed" : "linear");
++        onError();
++        return;
++    }
++
++    // A drain request waits for the output queue.
++    pumpDecodeRequest();
++    onVideoFrameReady(std::move(frameWithBlockId));
++}
++
+ bool V4L2Decoder::setupOutputFormat(uint32_t streamPixelFormat, const ui::Size& size) {
++    if (mCompressedOutput) {
++        mOutputPixelFormat = HalPixelFormat::YCBCR_420_888;
++        return mOutputQueue->setFormat(V4L2_PIX_FMT_QC08C, size, 0) != std::nullopt;
++    }
++
+     if (mAllow10BitOutput && streamPixelFormat == V4L2_PIX_FMT_P010 &&
+         mOutputQueue->setFormat(streamPixelFormat, size, 0) != std::nullopt) {
+         mOutputPixelFormat = HalPixelFormat::YCBCR_P010;
+@@ -884,6 +959,12 @@ void V4L2Decoder::onVideoFrameReady(
+     } else if (mBlockIdToV4L2Id.size() < mOutputQueue->allocatedBuffersCount()) {
+         // If this is the first time we see this block, give it the next
+         // available V4L2 buffer.
++        if (mAllowCompressedOutput && frame->isCompressed() != mCompressedOutput) {
++            // The client changed to a surface with other needs. The device can't follow.
++            ALOGE("Got a %s frame among others", mCompressedOutput ? "linear" : "compressed");
++            onError();
++            return;
++        }
+         const size_t v4l2BufferId = mBlockIdToV4L2Id.size();
+         mBlockIdToV4L2Id.emplace(blockId, v4l2BufferId);
+         outputBuffer = mOutputQueue->getFreeBuffer(v4l2BufferId);
+diff --git a/v4l2/include/v4l2_codec2/v4l2/V4L2Decoder.h b/v4l2/include/v4l2_codec2/v4l2/V4L2Decoder.h
+index 33c49be..c9464ec 100644
+--- a/v4l2/include/v4l2_codec2/v4l2/V4L2Decoder.h
++++ b/v4l2/include/v4l2_codec2/v4l2/V4L2Decoder.h
+@@ -89,10 +89,16 @@ private:
+     void serviceDeviceTask(bool event);
+     bool dequeueResolutionChangeEvent();
+     bool changeResolution();
++    // Get the first frame for the new resolution, before the output format is set: only a frame
++    // tells whether the client's buffers are compressed.
++    bool fetchFirstVideoFrame();
++    void onFirstVideoFrameReady(std::optional<VideoFramePool::FrameWithBlockId> frameWithBlockId);
+     // Set the output format for a stream that the driver chose |streamPixelFormat| for.
+     bool setupOutputFormat(uint32_t streamPixelFormat, const ui::Size& size);
+ 
+     void tryFetchVideoFrame();
++    // Stop the output queue, and free its buffers.
++    void stopOutputQueue();
+     void onVideoFrameReady(std::optional<VideoFramePool::FrameWithBlockId> frameWithBlockId);
+ 
+     std::optional<size_t> getNumOutputBuffers();
+@@ -125,6 +131,9 @@ private:
+     bool mIsSecure;
+     // Whether the client takes frames with 10 bits per sample. If not, the device converts them.
+     bool mAllow10BitOutput = false;
++    // Whether the client's buffers may be compressed, and whether those in use are.
++    bool mAllowCompressedOutput = false;
++    bool mCompressedOutput = false;
+     VideoCodec mCodec;
+ 
+     // Tracks the last DMA buffer ID which was used for a given V4L2 input

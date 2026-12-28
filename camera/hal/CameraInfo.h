@@ -21,6 +21,7 @@
 #include <aidl/android/hardware/camera/device/RequestTemplate.h>
 #include <aidl/android/hardware/camera/device/StreamConfiguration.h>
 #include <libcamera/camera.h>
+#include <libcamera/pixel_format.h>
 
 #include <cstdint>
 #include <memory>
@@ -73,6 +74,12 @@ class CameraInfo {
     // with the lens focused at one
     std::pair<float, float> focusRange(float diopters) const;
 
+    // Whether it has raw streams, which show all of the pixel array
+    bool hasRawFrames() const { return mHasRawFrames; }
+    Size pixelArray() const { return mPixelArray; }
+    libcamera::PixelFormat rawFormat() const { return mModes.rawFormat; }
+    float pixelMicrometers() const;
+
     // The part of the active array that a request's pictures show
     Rect cropRegion(const CameraMetadata& settings) const;
     // Where a part of the active array is on the sensor, as libcamera takes it
@@ -92,24 +99,34 @@ class CameraInfo {
     struct Module;
     static const Module kModules[];
 
-    CameraInfo(const libcamera::Camera& camera, const Module& module, std::vector<Size> frameSizes);
+    // What libcamera makes of the sensor's modes
+    struct Modes {
+        std::vector<Size> frameSizes;  // of the RGB frames, one for each mode, the largest last
+        libcamera::PixelFormat rawFormat;
+    };
+    static Modes findModes(libcamera::Camera& camera);
+
+    CameraInfo(const libcamera::Camera& camera, const Module& module, Modes modes);
 
     void addCapabilities(const libcamera::Camera& camera);
     void addManualSensor(const libcamera::ControlInfoMap& controls);
     void addManualPostProcessing();
+    void addRawFrames();
     float hyperfocalDiopters() const;
     void addStreams();
     void addKeys();
 
     const std::string mId;
     const Module& mModule;
-    const std::vector<Size> mFrameSizes;  // one for each sensor mode, the largest last
-    const Size mActiveArray;              // the largest of them
-    const Size mPixelArray;               // all of the sensor's pixels
+    const Modes mModes;
+    const Size mActiveArray;  // the largest of the RGB frames
+    const Size mPixelArray;   // the largest raw frame, with the active array in its middle
+    const Size mSensorArray;  // all of the sensor's pixels, with both in the middle
     const bool mHasAutofocus;
     const float mMinFocusDiopters;  // 0 without calibrated focus distances
     const bool mHasManualSensor;
     const bool mHasManualPostProcessing;
+    const bool mHasRawFrames;
     std::vector<Size> mStreamSizes;  // the largest first
     CameraMetadata mCharacteristics;
 };

@@ -119,7 +119,7 @@ const StreamOutDisplayPort::Pcm StreamOutDisplayPort::kMixerPcm = {
 };
 // Its last: the ADSP's MultiMedia8 stream
 const StreamOutDisplayPort::Pcm StreamOutDisplayPort::kDirectPcm = {
-        .device = 12,
+        .device = SharedPcm::kDevice,
         .routeControl = "DISPLAY_PORT_RX Audio Mixer MultiMedia8",
 };
 
@@ -127,6 +127,7 @@ StreamOutDisplayPort::StreamOutDisplayPort(StreamContext&& context,
                                            const SourceMetadata& sourceMetadata,
                                            const std::optional<AudioOffloadInfo>& offloadInfo,
                                            bool direct, std::shared_ptr<DisplayPortOwner> owner,
+                                           std::shared_ptr<SharedPcm> sharedPcm,
                                            std::shared_ptr<EchoReference> echo)
     : StreamOut(std::move(context), offloadInfo),
       StreamCommonImpl(&mContextInstance, sourceMetadata),
@@ -134,11 +135,12 @@ StreamOutDisplayPort::StreamOutDisplayPort(StreamContext&& context,
       mDirect(direct),
       mPcmDevice(direct ? kDirectPcm : kMixerPcm),
       mOwner(std::move(owner)),
+      mSharedPcm(std::move(sharedPcm)),
       mSampleRate(getContext().getSampleRate()),
       mChannels(channelCount(getContext().getChannelLayout())),
       m16Bit(getContext().getFormat().pcm == PcmType::INT_16_BIT),
       mIsFloat(getContext().getFormat().pcm == PcmType::FLOAT_32_BIT),
-      mPeriodFrames(displayPeriodFrames(mSampleRate)),
+      mPeriodFrames(periodFramesAt(mSampleRate)),
       // Silent until AudioFlinger sets the volume, which it does first
       mChannelVolumes(mChannels, 0.0f),
       mEcho(std::move(echo)) {}
@@ -232,6 +234,11 @@ void StreamOutDisplayPort::openPcm() {
     config.stop_threshold = stopThreshold(mPeriodFrames, kPeriodCount);
 
     if (mDirect) {
+        if (!mSharedPcm->acquire()) {
+            LOG(WARNING) << __func__ << ": a recording in high resolution has the PCM";
+            mRetry.schedule();
+            return;
+        }
         mOwner->take();
     } else {
         // Known to be open before it is, for take() to wait
@@ -369,7 +376,11 @@ void StreamOutDisplayPort::closePcm() {
     pcm_close(mPcm);
     mPcm = nullptr;
     setRoute(mPcmDevice.routeControl, false);
-    if (!mDirect) mOwner->setMixerOpen(false);
+    if (mDirect) {
+        mSharedPcm->release();
+    } else {
+        mOwner->setMixerOpen(false);
+    }
 }
 
 void StreamOutDisplayPort::shutdown() {

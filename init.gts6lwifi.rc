@@ -132,6 +132,11 @@ on boot && property:persist.sys.gts6lwifi.bluetooth_speaker=1
 on property:persist.vendor.gts6lwifi.ubwc=0
     setprop vendor.minigbm.debug nocompression
 
+# The video decoders' pictures in the compressed format (device.mk)
+on property:persist.vendor.gts6lwifi.video_ubwc=1
+    setprop vendor.minigbm.nv12_ubwc 1
+    setprop vendor.v4l2_codec2.compressed_output 1
+
 # Killed, before init asks all services to end: rmtfs would stop the modem
 # then, and the WLAN firmware with it, while wpa_supplicant and the Wi-Fi HAL
 # still leave the network. The modem has nothing to save, as rmtfs writes

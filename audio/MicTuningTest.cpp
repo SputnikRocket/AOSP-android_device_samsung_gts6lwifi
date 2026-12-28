@@ -68,16 +68,15 @@ Signal rumble(unsigned seed, double levelDb, size_t count) {
 }
 
 // The tuning's output, in periods of a size that isn't a multiple of its blocks
-std::vector<int16_t> tune(MicTuner& tuner, size_t channels, const Signal& sub, const Signal& main,
-                          size_t period = 441) {
-    std::vector<int16_t> in;
+std::vector<float> tune(MicTuner& tuner, size_t channels, const Signal& sub, const Signal& main,
+                        size_t period = 441) {
+    std::vector<float> in;
     for (size_t n = 0; n < sub.size(); n++) {
         for (double sample : {sub[n], main[n]}) {
-            in.push_back(static_cast<int16_t>(
-                    std::lrint(std::clamp(sample * 32768, -32768.0, 32767.0))));
+            in.push_back(static_cast<float>(std::clamp(sample, -1.0, 1.0)));
         }
     }
-    std::vector<int16_t> out(sub.size() * channels);
+    std::vector<float> out(sub.size() * channels);
     for (size_t n = 0; n < sub.size(); n += period) {
         tuner.process(&in[n * kMicCount], &out[n * channels], std::min(period, sub.size() - n));
     }
@@ -86,11 +85,11 @@ std::vector<int16_t> tune(MicTuner& tuner, size_t channels, const Signal& sub, c
 
 // The peak of a sine with the power of a channel's samples (dB), from
 // begin to end
-double levelDb(const std::vector<int16_t>& samples, size_t channels, size_t channel, size_t begin,
+double levelDb(const std::vector<float>& samples, size_t channels, size_t channel, size_t begin,
                size_t end) {
     double power = 0;
     for (size_t n = begin; n < end; n++) {
-        const double sample = samples[n * channels + channel] / 32768.0;
+        const double sample = samples[n * channels + channel];
         power += sample * sample;
     }
     return 10 * std::log10(2 * power / static_cast<double>(end - begin) + 1e-12);
@@ -149,7 +148,7 @@ TEST(MicTuningTest, NeverPlaysAboveTheCeiling) {
         MicTuner tuner(kRate, channels);
         const auto out = tune(tuner, channels, burst, burst);
         const auto [low, high] = std::minmax_element(out.begin(), out.end());
-        const int ceiling = static_cast<int>(MicLeveler::kCeiling * 32768) + 1;
+        constexpr float ceiling = MicLeveler::kCeiling + 1e-5f;
         EXPECT_LE(*high, ceiling);
         EXPECT_GE(*low, -ceiling);
         EXPECT_GT(*high, ceiling / 4);
@@ -199,12 +198,12 @@ TEST(MicTuningTest, TellsWindFromSound) {
 TEST(MicTuningTest, MonoIsTheMainMicrophone) {
     MicTuner tuner(kRate, 1);
     const auto out = tune(tuner, 1, sine(1000, -20, kRate), Signal(kRate));
-    EXPECT_TRUE(std::all_of(out.begin(), out.end(), [](int16_t sample) { return sample == 0; }));
+    EXPECT_TRUE(std::all_of(out.begin(), out.end(), [](float sample) { return sample == 0; }));
 }
 
 // The latency reported is the tone burst's, at each of the stream's rates
 TEST(MicTuningTest, LatencyAtEachRate) {
-    for (int rate : {8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000}) {
+    for (int rate : {8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000, 96000}) {
         MicTuner tuner(rate, 1);
         EXPECT_LT(tuner.latencyFrames() * 1000, static_cast<size_t>(rate) * 20) << rate;
         const auto count = static_cast<size_t>(rate);
@@ -213,7 +212,7 @@ TEST(MicTuningTest, LatencyAtEachRate) {
         std::fill(tone.begin(), tone.begin() + start, 0);
         const auto out = tune(tuner, 1, tone, tone);
         const auto begin = std::find_if(out.begin(), out.end(),
-                                        [](int16_t sample) { return std::abs(sample) > 4000; });
+                                        [](float sample) { return std::abs(sample) > 0.12f; });
         EXPECT_NEAR(static_cast<double>(begin - out.begin()),
                     static_cast<double>(start + tuner.latencyFrames()), rate / 500.0)
                 << rate;

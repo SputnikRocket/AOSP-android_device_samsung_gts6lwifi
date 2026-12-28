@@ -64,7 +64,7 @@ constexpr std::pair<const char*, const char*> kDevices[] = {
         {"Video codec", "aa00000.video-codec"},
         {"Camera", "acb3000.isp"},
         {"UFS", "1d84000.ufshc"},
-        {"USB", "a6f8800.usb"},
+        {"USB", "a600000.usb"},
 };
 
 bool exists(const std::string& path) {

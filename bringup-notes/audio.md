@@ -494,3 +494,9 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   `logcat | grep populateConnectedDevicePort` lists its formats; a film with 5.1
   on a receiver or TV that has it, each channel from its own speaker; a 96 kHz
   file in an app that plays it unmixed; and notification sounds meanwhile.
+
+- 2026-12-28 `7c8a343` **audio: Record in high resolution**
+  Needs the kernel's commits of the same day: without them, apps that record in
+  floating point get silence. The tuning's tests pass on a PC. To be tested:
+  usual recordings as before, and an app that records 24 bits at 96 kHz, alone
+  and while another one records.
