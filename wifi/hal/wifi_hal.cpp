@@ -33,7 +33,13 @@
  *  - the channels usable for each interface mode, under the current
  *    regulatory domain, from which Android picks its access point's;
  *  - the driver and firmware versions, for bug reports;
- *  - wake on WLAN, so that the tablet stays connected while it sleeps.
+ *  - wake on WLAN, so that the tablet stays connected while it sleeps;
+ *  - another interface for the access point beside the station's;
+ *  - statistics of the link and the radio (link_layer_stats.cpp);
+ *  - telling when the signal leaves a range (rssi_monitor.cpp).
+ *
+ * One thing has no standard command, but one of Qualcomm's that our ath10k
+ * takes as well: the packet filter in the firmware (packet_filter.cpp).
  *
  * The rest is left to the HAL's stubs (WIFI_ERROR_NOT_SUPPORTED): Android
  * then uses wpa_supplicant, hostapd and nl80211 itself, as it does with no HAL.
@@ -72,16 +78,17 @@
 #include <cutils/properties.h>
 #include <log/log.h>
 #include <netlink/attr.h>
-#include <netlink/genl/ctrl.h>
 #include <netlink/genl/genl.h>
 #include <netlink/msg.h>
 #include <netlink/netlink.h>
 
 #include <hardware_legacy/wifi_hal.h>
 
-struct wifi_interface_info {
-    std::string name;
-};
+#include "interface.h"
+#include "link_layer_stats.h"
+#include "nl80211.h"
+#include "packet_filter.h"
+#include "rssi_monitor.h"
 
 struct wifi_info {
     std::mutex lock;
@@ -114,82 +121,6 @@ bool isWirelessIface(const std::string& name) {
     return access(("/sys/class/net/" + name + "/phy80211").c_str(), F_OK) == 0;
 }
 
-wifi_error errnoToWifiError(int err) {
-    switch (err) {
-        case 0:
-            return WIFI_SUCCESS;
-        case -EINVAL:
-        case -ERANGE:
-            return WIFI_ERROR_INVALID_ARGS;
-        case -EOPNOTSUPP:
-            return WIFI_ERROR_NOT_SUPPORTED;
-        case -ENODEV:
-        case -ENETDOWN:
-            return WIFI_ERROR_NOT_AVAILABLE;
-        case -EBUSY:
-        case -EAGAIN:
-            return WIFI_ERROR_BUSY;
-        case -ETIMEDOUT:
-            return WIFI_ERROR_TIMED_OUT;
-        case -ENOMEM:
-            return WIFI_ERROR_OUT_OF_MEMORY;
-        default:
-            return WIFI_ERROR_UNKNOWN;
-    }
-}
-
-/*
- * nl80211 requests, one socket each: they are few, and that keeps them
- * independent of the HAL's threads.
- */
-
-int finishHandler(nl_msg* /*msg*/, void* arg) {
-    *static_cast<int*>(arg) = 0;
-    return NL_SKIP;
-}
-
-int ackHandler(nl_msg* /*msg*/, void* arg) {
-    *static_cast<int*>(arg) = 0;
-    return NL_STOP;
-}
-
-int errorHandler(sockaddr_nl* /*nla*/, nlmsgerr* err, void* arg) {
-    *static_cast<int*>(arg) = err->error;
-    return NL_STOP;
-}
-
-// Sends @cmd with the attributes @fill puts, passing each reply to @valid.
-// Returns 0, or a negative errno.
-int nl80211Request(uint8_t cmd, int flags, const std::function<int(nl_msg*)>& fill,
-                   nl_recvmsg_msg_cb_t valid, void* arg) {
-    std::unique_ptr<nl_sock, decltype(&nl_socket_free)> sock(nl_socket_alloc(), nl_socket_free);
-    std::unique_ptr<nl_msg, decltype(&nlmsg_free)> msg(nlmsg_alloc(), nlmsg_free);
-    std::unique_ptr<nl_cb, decltype(&nl_cb_put)> cb(nl_cb_alloc(NL_CB_DEFAULT), nl_cb_put);
-    int err = 1;
-
-    if (!sock || !msg || !cb) return -ENOMEM;
-    if (genl_connect(sock.get())) return -ENOLINK;
-
-    int family = genl_ctrl_resolve(sock.get(), NL80211_GENL_NAME);
-    if (family < 0) return -ENOENT;
-
-    if (!genlmsg_put(msg.get(), NL_AUTO_PORT, NL_AUTO_SEQ, family, 0, flags, cmd, 0))
-        return -ENOBUFS;
-    if (fill && fill(msg.get()) < 0) return -EMSGSIZE;
-
-    nl_cb_err(cb.get(), NL_CB_CUSTOM, errorHandler, &err);
-    nl_cb_set(cb.get(), NL_CB_FINISH, NL_CB_CUSTOM, finishHandler, &err);
-    nl_cb_set(cb.get(), NL_CB_ACK, NL_CB_CUSTOM, ackHandler, &err);
-    if (valid) nl_cb_set(cb.get(), NL_CB_VALID, NL_CB_CUSTOM, valid, arg);
-
-    if (nl_send_auto(sock.get(), msg.get()) < 0) return -EIO;
-    while (err > 0) {
-        if (nl_recvmsgs(sock.get(), cb.get()) < 0 && err > 0) return -EIO;
-    }
-
-    return err;
-}
-
 struct PhyCaps {
     bool found = false;
     bool band_5ghz = false;
@@ -197,6 +128,8 @@ struct PhyCaps {
     bool p2p_client = false;
     bool p2p_go = false;
     bool tdls = false;
+    bool sched_scan = false;
+    bool scan_random_mac = false;
 };
 
 // One part of a (split) wiphy dump: the attributes come spread over several
@@ -238,6 +171,14 @@ int wiphyHandler(nl_msg* msg, void* arg) {
     }
 
     if (tb[NL80211_ATTR_TDLS_SUPPORT]) caps->tdls = true;
+
+    if (tb[NL80211_ATTR_SCHED_SCAN_MAX_REQS] &&
+        nla_get_u32(tb[NL80211_ATTR_SCHED_SCAN_MAX_REQS]) > 0)
+        caps->sched_scan = true;
+
+    if (tb[NL80211_ATTR_FEATURE_FLAGS] &&
+        (nla_get_u32(tb[NL80211_ATTR_FEATURE_FLAGS]) & NL80211_FEATURE_SCAN_RANDOM_MAC_ADDR))
+        caps->scan_random_mac = true;
 
     return NL_SKIP;
 }
@@ -678,8 +619,8 @@ void halCleanup(wifi_handle handle, wifi_cleaned_up_handler handler) {
     if (handler) handler(handle);
 }
 
-// Nothing comes from the driver asynchronously: follow the interface's
-// addresses for wake on WLAN until stopped
+// Follows the interface's addresses for wake on WLAN, and the signal for its
+// monitoring, until stopped
 void halEventLoop(wifi_handle handle) {
     int stop_fd;
 
@@ -696,6 +637,7 @@ void halEventLoop(wifi_handle handle) {
     pollfd pfds[] = {
             {.fd = stop_fd, .events = POLLIN, .revents = 0},
             {.fd = wake.fd(), .events = POLLIN, .revents = 0},
+            {.fd = RssiMonitor::get().fd(), .events = POLLIN, .revents = 0},
     };
     while (true) {
         if (poll(pfds, std::size(pfds), -1) < 0) {
@@ -705,6 +647,7 @@ void halEventLoop(wifi_handle handle) {
         }
         if (pfds[0].revents) return;
         if (pfds[1].revents) wake.onEvents();
+        if (pfds[2].revents) RssiMonitor::get().onEvents();
     }
 }
 
@@ -761,14 +704,74 @@ wifi_error halGetSupportedFeatureSet(wifi_interface_handle iface, feature_set* s
         return err < 0 ? errnoToWifiError(err) : WIFI_ERROR_UNKNOWN;
     }
 
-    // Passpoint (WIFI_FEATURE_HOTSPOT): wpa_supplicant does its GAS/ANQP
-    *set = WIFI_FEATURE_INFRA | WIFI_FEATURE_HOTSPOT;
+    // Passpoint (WIFI_FEATURE_HOTSPOT): wpa_supplicant does its GAS/ANQP. The
+    // statistics and the signal's monitoring are mac80211's.
+    *set = WIFI_FEATURE_INFRA | WIFI_FEATURE_HOTSPOT | WIFI_FEATURE_LINK_LAYER_STATS |
+           WIFI_FEATURE_RSSI_MONITOR;
     if (caps.band_5ghz) *set |= WIFI_FEATURE_INFRA_5G;
     if (caps.ap) *set |= WIFI_FEATURE_SOFT_AP;
     if (caps.p2p_client && caps.p2p_go) *set |= WIFI_FEATURE_P2P;
     if (caps.tdls) *set |= WIFI_FEATURE_TDLS;
+    if (caps.sched_scan) *set |= WIFI_FEATURE_PNO;
+    if (caps.scan_random_mac) *set |= WIFI_FEATURE_SCAN_RAND;
 
     return WIFI_SUCCESS;
+}
+
+/*
+ * The first interface is the driver's own. Android asks for others, for an
+ * access point while the first stays connected to a network. The driver gives
+ * them an address, which Android replaces.
+ */
+wifi_error halCreateVirtualInterface(wifi_handle handle, const char* ifname,
+                                     wifi_interface_type iface_type) {
+    nl80211_iftype type;
+
+    if (!handle || !ifname) return WIFI_ERROR_INVALID_ARGS;
+    if (if_nametoindex(ifname)) return WIFI_SUCCESS;
+
+    switch (iface_type) {
+        case WIFI_INTERFACE_TYPE_STA:
+            type = NL80211_IFTYPE_STATION;
+            break;
+        case WIFI_INTERFACE_TYPE_AP:
+            type = NL80211_IFTYPE_AP;
+            break;
+        default:
+            return WIFI_ERROR_NOT_SUPPORTED;
+    }
+
+    const unsigned int first = if_nametoindex(wlanIfaceName().c_str());
+    if (!first) return WIFI_ERROR_NOT_AVAILABLE;
+
+    const int err = nl80211Request(
+            NL80211_CMD_NEW_INTERFACE, 0,
+            [&](nl_msg* msg) {
+                if (nla_put_u32(msg, NL80211_ATTR_IFINDEX, first) < 0 ||
+                    nla_put_string(msg, NL80211_ATTR_IFNAME, ifname) < 0)
+                    return -1;
+                return nla_put_u32(msg, NL80211_ATTR_IFTYPE, type);
+            },
+            nullptr, nullptr);
+    if (err < 0) ALOGE("Cannot create %s: %s", ifname, strerror(-err));
+
+    return errnoToWifiError(err);
+}
+
+wifi_error halDeleteVirtualInterface(wifi_handle handle, const char* ifname) {
+    if (!handle || !ifname) return WIFI_ERROR_INVALID_ARGS;
+    if (ifname == wlanIfaceName()) return WIFI_SUCCESS;
+
+    const unsigned int ifindex = if_nametoindex(ifname);
+    if (!ifindex) return WIFI_SUCCESS;
+
+    const int err = nl80211Request(
+            NL80211_CMD_DEL_INTERFACE, 0,
+            [ifindex](nl_msg* msg) { return nla_put_u32(msg, NL80211_ATTR_IFINDEX, ifindex); },
+            nullptr, nullptr);
+    if (err < 0) ALOGE("Cannot delete %s: %s", ifname, strerror(-err));
+
+    return errnoToWifiError(err);
 }
 
 // The regulatory domain is global: the interface doesn't matter
@@ -877,6 +880,16 @@ wifi_error init_wifi_vendor_hal_func_table(wifi_hal_fn* fn) {
     fn->wifi_get_usable_channels = halGetUsableChannels;
     fn->wifi_get_driver_version = halGetDriverVersion;
     fn->wifi_get_firmware_version = halGetFirmwareVersion;
+    fn->wifi_virtual_interface_create = halCreateVirtualInterface;
+    fn->wifi_virtual_interface_delete = halDeleteVirtualInterface;
+    fn->wifi_set_link_stats = halSetLinkStats;
+    fn->wifi_get_link_stats = halGetLinkStats;
+    fn->wifi_clear_link_stats = halClearLinkStats;
+    fn->wifi_start_rssi_monitoring = halStartRssiMonitoring;
+    fn->wifi_stop_rssi_monitoring = halStopRssiMonitoring;
+    fn->wifi_get_packet_filter_capabilities = halGetPacketFilterCapabilities;
+    fn->wifi_set_packet_filter = halSetPacketFilter;
+    fn->wifi_read_packet_filter = halReadPacketFilter;
 
     return WIFI_SUCCESS;
 }

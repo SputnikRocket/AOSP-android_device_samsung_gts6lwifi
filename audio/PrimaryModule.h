@@ -18,6 +18,9 @@
 
 #include <memory>
 
+#include "EchoCanceller.h"
+#include "HotwordDsp.h"
+#include "MicInput.h"
 #include "SpeakerAmps.h"
 #include "StreamOutSpeakers.h"
 #include "core-impl/Module.h"
@@ -29,7 +32,8 @@ namespace aidl::android::hardware::audio::core::gts6lwifi {
 // modules.
 class PrimaryModule final : public Module {
   public:
-    explicit PrimaryModule(std::unique_ptr<Configuration>&& config);
+    PrimaryModule(std::unique_ptr<Configuration>&& config, std::shared_ptr<MicInput> micInput,
+                  std::shared_ptr<HotwordDsp> hotwordDsp);
 
     ndk::ScopedAStatus updateScreenRotation(ScreenRotation rotation) override;
 
@@ -58,6 +62,9 @@ class PrimaryModule final : public Module {
   private:
     const std::shared_ptr<RotationState> mRotation;
     const std::shared_ptr<SpeakerAmps> mAmps;
+    const std::shared_ptr<MicInput> mMicInput;
+    const std::shared_ptr<HotwordDsp> mHotwordDsp;
+    const std::shared_ptr<EchoReference> mEcho;  // what the outputs play, for the microphones
 };
 
 }  // namespace aidl::android::hardware::audio::core::gts6lwifi

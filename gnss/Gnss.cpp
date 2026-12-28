@@ -48,7 +48,12 @@ Gnss::Gnss()
       debug_(ndk::SharedRefBase::make<GnssDebug>()),
       geofence_(ndk::SharedRefBase::make<GnssGeofence>(&engine_)),
       measurement_(ndk::SharedRefBase::make<GnssMeasurementInterface>(&engine_)),
+      power_(ndk::SharedRefBase::make<GnssPowerIndication>(&engine_)),
       psds_(ndk::SharedRefBase::make<GnssPsds>(&engine_)),
+      // Those that every receiver of this modem takes. Which others there are
+      // depends on the model's antenna and amplifiers, so on what turns up.
+      signals_({Signal::kGpsL1Ca, Signal::kGlonassG1, Signal::kGalileoE1, Signal::kBeidouB1i,
+                Signal::kQzssL1Ca, Signal::kSbasL1}),
       engine_(this) {}
 
 ScopedAStatus Gnss::setCallback(const std::shared_ptr<IGnssCallback>& callback) {
@@ -56,20 +61,9 @@ ScopedAStatus Gnss::setCallback(const std::shared_ptr<IGnssCallback>& callback) 
     callback_.Set(callback);
     engine_.SetEnabled(true);
 
-    callback->gnssSetCapabilitiesCb(
-            IGnssCallback::CAPABILITY_SCHEDULING | IGnssCallback::CAPABILITY_SINGLE_SHOT |
-            IGnssCallback::CAPABILITY_GEOFENCING | IGnssCallback::CAPABILITY_MEASUREMENTS |
-            IGnssCallback::CAPABILITY_SATELLITE_BLOCKLIST);
+    ReportCapabilities();
     callback->gnssSetSystemInfoCb({.yearOfHw = 2019, .name = "Qualcomm SM8150 modem"});
-    // Only what the engine surely takes. It reports other signals too, if this
-    // model's receiver has them.
-    std::vector<GnssSignalType> signals;
-    for (const SatelliteSystem system :
-         {SatelliteSystem::kGps, SatelliteSystem::kGlonass, SatelliteSystem::kGalileo,
-          SatelliteSystem::kBeidou, SatelliteSystem::kQzss, SatelliteSystem::kSbas}) {
-        signals.push_back(ToSignalType(MainSignal(system)));
-    }
-    callback->gnssSetSignalTypeCapabilitiesCb(signals);
+    ReportSignals();
     return ScopedAStatus::ok();
 }
 
@@ -96,8 +90,9 @@ ScopedAStatus Gnss::setPositionMode(const PositionModeOptions& options) {
     if (options.minIntervalMs < 0 || options.preferredAccuracyMeters < 0) return InvalidArgument();
     engine_.SetPositionConfig(
             {.single = options.recurrence == GnssPositionRecurrence::RECURRENCE_SINGLE,
-             .interval_ms = static_cast<uint32_t>(std::max(options.minIntervalMs, kMinIntervalMs)),
-             .accuracy_m = static_cast<uint32_t>(options.preferredAccuracyMeters)});
+             .interval_ms = ToIntervalMs(options.minIntervalMs),
+             .accuracy_m = static_cast<uint32_t>(options.preferredAccuracyMeters),
+             .power = options.lowPowerMode ? PowerMode::kLow : PowerMode::kNormal});
     return ScopedAStatus::ok();
 }
 
@@ -167,7 +162,7 @@ ScopedAStatus Gnss::getExtensionGnssMeasurement(
 
 ScopedAStatus Gnss::getExtensionGnssPowerIndication(
         std::shared_ptr<aidl_gnss::IGnssPowerIndication>* _aidl_return) {
-    *_aidl_return = ndk::SharedRefBase::make<GnssPowerIndication>();
+    *_aidl_return = power_;
     return ScopedAStatus::ok();
 }
 
@@ -205,7 +200,7 @@ ScopedAStatus Gnss::getExtensionGnssDebug(std::shared_ptr<aidl_gnss::IGnssDebug>
 
 ScopedAStatus Gnss::getExtensionGnssVisibilityControl(
         std::shared_ptr<aidl_gnss::visibility_control::IGnssVisibilityControl>* _aidl_return) {
-    *_aidl_return = ndk::SharedRefBase::make<GnssVisibilityControl>();
+    *_aidl_return = ndk::SharedRefBase::make<GnssVisibilityControl>(&engine_);
     return ScopedAStatus::ok();
 }
 
@@ -235,6 +230,7 @@ void Gnss::OnPosition(const PositionReport& report) {
 void Gnss::OnSatellites(const std::vector<SatelliteInfo>& satellites,
                         const std::vector<SatelliteSignal>& used) {
     debug_->SetSatellites(satellites);
+    LearnSignals(satellites);
     if (auto callback = callback_.Get()) {
         callback->gnssSvStatusCb(ToSvInfos(satellites, used, ElapsedNs()));
     }
@@ -246,6 +242,12 @@ void Gnss::OnNmea(const std::string& sentence) {
 
 void Gnss::OnMeasurements(const MeasurementReport& report) {
     measurement_->Report(report, ElapsedNs());
+}
+
+void Gnss::OnSatelliteOrbit(const SatelliteOrbit& orbit) {
+    measurement_->SetOrbit(orbit);
+    // Not every version of the modem has to send them
+    if (!has_orbits_.exchange(true)) ReportCapabilities();
 }
 
 void Gnss::OnTimeRequest() {
@@ -275,6 +277,44 @@ void Gnss::OnGeofenceBreach(int id, const GeofenceBreach& breach) {
 
 void Gnss::OnGeofenceAvailability(bool available) {
     geofence_->ReportAvailability(available);
+}
+
+void Gnss::OnEnergy(std::optional<double> energy_mj) {
+    power_->OnEnergy(energy_mj, ElapsedNs());
+}
+
+void Gnss::LearnSignals(const std::vector<SatelliteInfo>& satellites) {
+    bool learned = false;
+    {
+        std::lock_guard lock(signals_mutex_);
+        for (const SatelliteInfo& satellite : satellites) {
+            // The engine lists those it only looks for, too
+            if (satellite.cn0_dbhz <= 0) continue;
+            if (std::ranges::find(signals_, satellite.source.signal) != signals_.end()) continue;
+            signals_.push_back(satellite.source.signal);
+            learned = true;
+        }
+    }
+    if (learned) ReportSignals();
+}
+
+void Gnss::ReportCapabilities() {
+    int capabilities =
+            IGnssCallback::CAPABILITY_SCHEDULING | IGnssCallback::CAPABILITY_SINGLE_SHOT |
+            IGnssCallback::CAPABILITY_GEOFENCING | IGnssCallback::CAPABILITY_MEASUREMENTS |
+            IGnssCallback::CAPABILITY_LOW_POWER_MODE |
+            IGnssCallback::CAPABILITY_SATELLITE_BLOCKLIST;
+    if (has_orbits_) capabilities |= IGnssCallback::CAPABILITY_SATELLITE_PVT;
+    if (auto callback = callback_.Get()) callback->gnssSetCapabilitiesCb(capabilities);
+}
+
+void Gnss::ReportSignals() {
+    std::vector<GnssSignalType> types;
+    {
+        std::lock_guard lock(signals_mutex_);
+        for (const Signal signal : signals_) types.push_back(ToSignalType(signal));
+    }
+    if (auto callback = callback_.Get()) callback->gnssSetSignalTypeCapabilitiesCb(types);
 }
 
 void Gnss::ReportStatus(IGnssCallback::GnssStatusValue status) {

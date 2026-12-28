@@ -1,0 +1,7 @@
+# The power statistics HAL (powerstats/) reads how long the SoC, its remote
+# processors and the CPUs slept, and how long devices were suspended
+r_dir_file(hal_power_stats_default, sysfs_gts6lwifi_power_stats)
+r_dir_file(hal_power_stats_default, sysfs_devices_system_cpu)
+
+# The display's and the camera's are below directories with their own types
+allow hal_power_stats_default { sysfs_gpu sysfs_gts6lwifi_camera }:dir search;

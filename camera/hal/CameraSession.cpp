@@ -39,9 +39,11 @@
 #include <cmath>
 #include <cstring>
 #include <span>
+#include <optional>
 #include <string>
 
 #include "Status.h"
+#include "ToneCurve.h"
 
 namespace gts6lwifi {
 
@@ -359,7 +361,7 @@ bool CameraSession::configureCamera(Size frameSize) {
     const libcamera::ControlInfoMap& available = mCamera->controls();
     const auto limits = available.find(&libcamera::controls::FrameDurationLimits);
     mReadoutNs = limits != available.end() ? limits->second.min().get<int64_t>() * 1000 : 0;
-    mTranslator = std::make_unique<ControlTranslator>(mInfo, available);
+    mTranslator = std::make_unique<ControlTranslator>(mInfo, available, frameSize);
     mSlots = std::move(slots);
     mFrameSize = frameSize;
 
@@ -667,21 +669,16 @@ void CameraSession::processFrame(Slot* slot) {
     mCallback->notify({shutter});
 
     const Size array = mInfo.activeArray();
-    Rect region = {0, 0, static_cast<float>(array.width), static_cast<float>(array.height)};
-    if (const camera_metadata_ro_entry requested =
-                std::as_const(metadata).find(ANDROID_SCALER_CROP_REGION);
-        requested.count == 4) {
-        region.width = static_cast<float>(requested.data.i32[2]);
-        region.height = static_cast<float>(requested.data.i32[3]);
-    }
-    region = centerCropRegion(region, array, CameraInfo::kMaxZoom);
+    const Rect region = mInfo.cropRegion(metadata);
     const int32_t regionValues[] = {
             static_cast<int32_t>(region.left), static_cast<int32_t>(region.top),
             static_cast<int32_t>(region.width), static_cast<int32_t>(region.height)};
     metadata.update(ANDROID_SCALER_CROP_REGION, regionValues, 4);
 
     // All the pictures of the frame, then the results
-    const GpuProcessor::Settings settings = processingSettings(metadata);
+    GpuProcessor::Settings settings = processingSettings(metadata);
+    const std::optional<ToneCurve> toneCurve = toneCurveOf(metadata);
+    if (toneCurve) settings.toneCurve = &*toneCurve;
     std::vector<StreamBuffer> finished;
     std::vector<Photo> photos;
     std::vector<int32_t> failedStreams;

@@ -68,6 +68,7 @@ cc_test {
     require_root: true,
     srcs: [
         "aidl/tests/BackgroundWorkerTest.cpp",
+        "aidl/tests/CpuHeadroomTest.cpp",
         "aidl/tests/GpuCapacityCalculationTest.cpp",
         "aidl/tests/GpuCapacityNodeTest.cpp",
         "aidl/tests/PhysicalQuantityTypeTest.cpp",
@@ -82,6 +83,7 @@ cc_test {
         "aidl/BackgroundWorker.cpp",
         "aidl/ChannelGroup.cpp",
         "aidl/ChannelManager.cpp",
+        "aidl/CpuHeadroom.cpp",
         "aidl/GpuCalculationHelpers.cpp",
         "aidl/GpuCapacityNode.cpp",
         "aidl/PowerHintSession.cpp",
@@ -158,6 +160,7 @@ cc_binary {
         "aidl/BackgroundWorker.cpp",
         "aidl/ChannelGroup.cpp",
         "aidl/ChannelManager.cpp",
+        "aidl/CpuHeadroom.cpp",
         "aidl/GpuCalculationHelpers.cpp",
         "aidl/GpuCapacityNode.cpp",
         "aidl/service.cpp",

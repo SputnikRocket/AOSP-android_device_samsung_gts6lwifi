@@ -31,6 +31,9 @@ subsystem usbmisc
 # pipeline, and the sensors and the lens
 /dev/media*               0660   system     camera
 /dev/v4l-subdev*          0660   system     camera
+
+# The factory calibration in the camera modules, for the camera HAL
+/sys/bus/nvmem/devices/cam-*    nvmem    0440   root   camera
 /dev/fastrpc-*            0660   system     system
 
 # The Bluetooth HAL blocks Bluetooth while it's off, and unblocks it
@@ -51,9 +54,12 @@ subsystem usbmisc
 
 # The charger's controls, which the health HAL sets: whether it may charge,
 # to keep the battery below its charge limit (health/ChargeLimit.h), and
-# its float voltage, for the battery's age (health/BatteryAge.h)
+# its float voltage, for the battery's age (health/BatteryAge.h). And its
+# charge current, which the power HAL lowers while the tablet is warm and its
+# screen on (power/powerhint.json)
 /sys/class/power_supply/sm5705-charger    charge_behaviour           0664   system   system
 /sys/class/power_supply/sm5705-charger    constant_charge_voltage    0664   system   system
+/sys/class/power_supply/sm5705-charger    constant_charge_current    0664   system   system
 
 # The S Pen, for the sensors HAL (sensors/spen): whether it may wake the
 # tablet, and whether it may be charged

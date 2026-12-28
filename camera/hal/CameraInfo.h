@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Geometry.h"
@@ -51,6 +52,10 @@ class CameraInfo {
     static constexpr int32_t kPipelineDepth = 4;
     // Steps of the exposure compensation for each stop
     static constexpr int32_t kExposureStepsPerStop = 3;
+    // The sensitivity at a gain of 1. The sensors' isn't published.
+    static constexpr float kBaseSensitivity = 100;
+    // The nodes of the lens shading map
+    static constexpr Size kShadingMapSize = {17, 17};
 
     // Returns nullptr if this isn't one of the tablet's cameras, or libcamera
     // can't process its frames
@@ -62,6 +67,16 @@ class CameraInfo {
     bool isFront() const;
     float aperture() const;
     float focalLength() const;
+    // Whether the lens can be focused at a distance
+    bool hasFocusDistance() const { return mMinFocusDiopters > 0; }
+    // The nearest and the farthest distance, in diopters, that are in focus
+    // with the lens focused at one
+    std::pair<float, float> focusRange(float diopters) const;
+
+    // The part of the active array that a request's pictures show
+    Rect cropRegion(const CameraMetadata& settings) const;
+    // Where a part of the active array is on the sensor, as libcamera takes it
+    libcamera::Rectangle toSensor(const Rect& rect) const;
 
     const CameraMetadata& characteristics() const { return mCharacteristics; }
     // Empty if there is no such template
@@ -80,6 +95,9 @@ class CameraInfo {
     CameraInfo(const libcamera::Camera& camera, const Module& module, std::vector<Size> frameSizes);
 
     void addCapabilities(const libcamera::Camera& camera);
+    void addManualSensor(const libcamera::ControlInfoMap& controls);
+    void addManualPostProcessing();
+    float hyperfocalDiopters() const;
     void addStreams();
     void addKeys();
 
@@ -87,7 +105,11 @@ class CameraInfo {
     const Module& mModule;
     const std::vector<Size> mFrameSizes;  // one for each sensor mode, the largest last
     const Size mActiveArray;              // the largest of them
+    const Size mPixelArray;               // all of the sensor's pixels
     const bool mHasAutofocus;
+    const float mMinFocusDiopters;  // 0 without calibrated focus distances
+    const bool mHasManualSensor;
+    const bool mHasManualPostProcessing;
     std::vector<Size> mStreamSizes;  // the largest first
     CameraMetadata mCharacteristics;
 };

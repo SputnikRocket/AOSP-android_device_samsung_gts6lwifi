@@ -76,6 +76,7 @@ PRODUCT_VENDOR_PROPERTIES += \
 # system image (GSI) runs on it too: the framework's settings come from a
 # vendor overlay, not from overlays built into the system's framework.
 PRODUCT_PACKAGES += \
+    BluetoothOverlayGts6lwifi \
     FrameworkOverlayGts6lwifi \
     SettingsOverlayGts6lwifi \
     SettingsProviderOverlayGts6lwifi \
@@ -296,8 +297,7 @@ PRODUCT_PACKAGES += \
 # Google's SM8150 values) and boosts the threads of hint sessions (ADPF), and
 # caps them for the skin's heat, as the thermal HAL tells it.
 # Thermal: the kernel's thermal zones, and the skin temperature estimated from
-# the board's thermistors (thermal/thermal_info_config.json). No power
-# statistics HAL: AOSP's only reports made-up rails.
+# the board's thermistors (thermal/thermal_info_config.json).
 PRODUCT_SOONG_NAMESPACES += \
     hardware/google/interfaces
 PRODUCT_PACKAGES += \
@@ -309,6 +309,10 @@ PRODUCT_PACKAGES_DEBUG += \
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/power/powerhint.json:$(TARGET_COPY_OUT_VENDOR)/etc/powerhint.json \
     $(LOCAL_PATH)/thermal/thermal_info_config.json:$(TARGET_COPY_OUT_VENDOR)/etc/thermal_info_config.json
+# Power statistics: how long the SoC, its processors and its larger devices
+# were in their power states, as the kernel measures it (powerstats/)
+PRODUCT_PACKAGES += \
+    android.hardware.power.stats-service.gts6lwifi
 # Hint sessions for SurfaceFlinger's and the UI renderer's threads
 PRODUCT_VENDOR_PROPERTIES += \
     debug.sf.enable_adpf_cpu_hint=true \
@@ -342,7 +346,7 @@ PRODUCT_VENDOR_PROPERTIES += \
 # stock's (audio/audio_policy_volumes.xml).
 USE_XML_AUDIO_POLICY_CONF := 1
 PRODUCT_COPY_FILES += \
-    hardware/interfaces/audio/aidl/default/audio_effects_config.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_effects_config.xml \
+    $(LOCAL_PATH)/audio/audio_effects_config.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_effects_config.xml \
     $(LOCAL_PATH)/audio/bluetooth_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/bluetooth_audio_policy_configuration.xml \
     frameworks/av/services/audiopolicy/config/r_submix_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/r_submix_audio_policy_configuration.xml \
     frameworks/av/services/audiopolicy/config/usb_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/usb_audio_policy_configuration.xml \
@@ -394,7 +398,9 @@ PRODUCT_PACKAGES_DEBUG += cam
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/camera/media_profiles_V1_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_profiles_V1_0.xml \
     frameworks/native/data/etc/android.hardware.camera.autofocus.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.autofocus.xml \
-    frameworks/native/data/etc/android.hardware.camera.front.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.front.xml
+    frameworks/native/data/etc/android.hardware.camera.front.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.front.xml \
+    frameworks/native/data/etc/android.hardware.camera.manual_postprocessing.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.manual_postprocessing.xml \
+    frameworks/native/data/etc/android.hardware.camera.manual_sensor.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.manual_sensor.xml
 endif
 
 #
@@ -526,7 +532,9 @@ PRODUCT_COPY_FILES += \
 # server), and the class of device: networking, capturing and object
 # transfer services, computer, tablet. No LE Audio: the controller has no
 # isochronous channels, which it needs. The battery service client, which
-# shows LE devices' battery levels, isn't LE Audio: it's on.
+# shows LE devices' battery levels, isn't LE Audio: it's on. The user may add
+# the profiles of a speaker (init.gts6lwifi.rc), with which the tablet plays the
+# sound of the phones it is paired with.
 PRODUCT_VENDOR_PROPERTIES += \
     bluetooth.device.class_of_device=26,1,28 \
     bluetooth.profile.a2dp.source.enabled=true \
