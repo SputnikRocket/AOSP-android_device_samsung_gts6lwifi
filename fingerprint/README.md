@@ -23,6 +23,14 @@ application's tokens, and the software KeyMint couldn't.
 4. The application compares. For a match it returns a signed token, for a
    finger that is enrolled its progress.
 
+SystemUI's part is in two patches
+([`patches/frameworks/base`](../patches/frameworks/base)): the light, with the
+rest of the screen dimmed by as much as the backlight goes up, and the sensor's
+place. Android's upright is this panel's landscape, where the sensor is at the
+right edge: 2386, 800, not stock's 800, 2386. Settings has one for its enrolling
+pages. All three are written against Android 17's sources, and only the light's
+new code has been compiled.
+
 The sensor has no driver of its own: the kernel's GPIO aggregator offers its
 power and reset lines as a GPIO chip, which only this service opens. The
 secure world has the SPI bus. While Android waits for a finger the sensor is

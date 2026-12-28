@@ -1,0 +1,180 @@
+Settings: Enroll fingers on landscape panels
+
+The pages that enroll a finger on an under-display sensor take the display's
+natural orientation for portrait. On a tablet whose panel is natively landscape
+they mixed up their layouts for the two, and didn't find the sensor's place on
+a display that is turned by 180 degrees.
+
+Count the rotation from the portrait orientation that has the sensor at its
+bottom, and turn the sensor's place for every rotation.
+
+---
+diff --git a/src/com/android/settings/biometrics/BiometricUtils.java b/src/com/android/settings/biometrics/BiometricUtils.java
+index 42cf1a3..81a750b 100644
+--- a/src/com/android/settings/biometrics/BiometricUtils.java
++++ b/src/com/android/settings/biometrics/BiometricUtils.java
+@@ -40,6 +40,7 @@ import android.os.storage.StorageManager;
+ import android.text.BidiFormatter;
+ import android.text.SpannableStringBuilder;
+ import android.util.Log;
++import android.view.DisplayInfo;
+ import android.view.Surface;
+ 
+ import androidx.annotation.NonNull;
+@@ -482,7 +483,7 @@ public class BiometricUtils {
+      * @return True if the angle of the rotation is equal to 270.
+      */
+     public static boolean isReverseLandscape(@NonNull Context context) {
+-        return context.getDisplay().getRotation() == Surface.ROTATION_270;
++        return getRotationFromPortrait(context) == Surface.ROTATION_270;
+     }
+ 
+     /**
+@@ -505,7 +506,20 @@ public class BiometricUtils {
+      * @return True if the angle of the rotation is equal to 90.
+      */
+     public static boolean isLandscape(@NonNull Context context) {
+-        return context.getDisplay().getRotation() == Surface.ROTATION_90;
++        return getRotationFromPortrait(context) == Surface.ROTATION_90;
++    }
++
++    /**
++     * How far the display is turned from the portrait orientation that has an under-display
++     * fingerprint sensor at its bottom. That is its natural orientation, unless that is landscape:
++     * then the sensor is taken to be at the right edge.
++     */
++    @Surface.Rotation
++    public static int getRotationFromPortrait(@NonNull Context context) {
++        final DisplayInfo info = new DisplayInfo();
++        context.getDisplay().getDisplayInfo(info);
++        return info.getNaturalWidth() > info.getNaturalHeight()
++                ? (info.rotation + 1) % 4 : info.rotation;
+     }
+ 
+     /**
+diff --git a/src/com/android/settings/biometrics/fingerprint/FingerprintEnrollEnrolling.java b/src/com/android/settings/biometrics/fingerprint/FingerprintEnrollEnrolling.java
+index cd4b404..a78d956 100644
+--- a/src/com/android/settings/biometrics/fingerprint/FingerprintEnrollEnrolling.java
++++ b/src/com/android/settings/biometrics/fingerprint/FingerprintEnrollEnrolling.java
+@@ -248,7 +248,8 @@ public class FingerprintEnrollEnrolling extends BiometricsEnrollEnrolling {
+ 
+         listenOrientationEvent();
+         if (mCanAssumeUdfps) {
+-            final int rotation = getApplicationContext().getDisplay().getRotation();
++            final int rotation = BiometricUtils.getRotationFromPortrait(
++                    getApplicationContext());
+             final boolean isPortrait = (rotation == Surface.ROTATION_0)
+                     || (rotation == Surface.ROTATION_180);
+ 
+diff --git a/src/com/android/settings/biometrics/fingerprint/UdfpsCheckEnrolledView.java b/src/com/android/settings/biometrics/fingerprint/UdfpsCheckEnrolledView.java
+index 499f52c..5d0f61a 100644
+--- a/src/com/android/settings/biometrics/fingerprint/UdfpsCheckEnrolledView.java
++++ b/src/com/android/settings/biometrics/fingerprint/UdfpsCheckEnrolledView.java
+@@ -26,7 +26,6 @@ import android.util.Log;
+ import android.util.RotationUtils;
+ import android.view.DisplayInfo;
+ import android.view.MotionEvent;
+-import android.view.Surface;
+ import android.view.accessibility.AccessibilityManager;
+ import android.widget.ImageView;
+ import android.widget.RelativeLayout;
+@@ -152,17 +151,14 @@ public class UdfpsCheckEnrolledView extends RelativeLayout {
+             Log.e(TAG, "Fail to updateDimensions for " + this + ", mOverlayParams null");
+             return;
+         }
+-        // Original sensorBounds assume portrait mode.
++        // Original sensorBounds assume the display's natural orientation.
+         final Rect rotatedBounds = new Rect(mOverlayParams.getSensorBounds());
+-        int rotation = mOverlayParams.getRotation();
+-        if (rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270) {
+-            RotationUtils.rotateBounds(
+-                    rotatedBounds,
+-                    mOverlayParams.getNaturalDisplayWidth(),
+-                    mOverlayParams.getNaturalDisplayHeight(),
+-                    rotation
+-            );
+-        }
++        RotationUtils.rotateBounds(
++                rotatedBounds,
++                mOverlayParams.getNaturalDisplayWidth(),
++                mOverlayParams.getNaturalDisplayHeight(),
++                mOverlayParams.getRotation()
++        );
+ 
+         RelativeLayout parent = ((RelativeLayout) getParent());
+         if (parent == null) {
+@@ -173,12 +169,13 @@ public class UdfpsCheckEnrolledView extends RelativeLayout {
+         final int parentLeft = coords[0];
+         final int parentTop = coords[1];
+         final int parentRight = parentLeft + parent.getWidth();
++        final boolean isAtRight = rotatedBounds.centerX() > (parentLeft + parentRight) / 2;
+ 
+         // Update container view LayoutParams
+         RelativeLayout.LayoutParams checkEnrolledViewLp =
+                 new RelativeLayout.LayoutParams(getWidth(), getHeight());
+         checkEnrolledViewLp.addRule(RelativeLayout.ALIGN_PARENT_TOP);
+-        if (rotation == Surface.ROTATION_90) {
++        if (isAtRight) {
+             checkEnrolledViewLp.addRule(RelativeLayout.ALIGN_PARENT_RIGHT);
+             checkEnrolledViewLp.width =
+                     rotatedBounds.width() + 2 * (parentRight - rotatedBounds.right);
+@@ -193,7 +190,7 @@ public class UdfpsCheckEnrolledView extends RelativeLayout {
+                 rotatedBounds.width(), rotatedBounds.height());
+         fingerprintViewLp.addRule(RelativeLayout.ALIGN_PARENT_TOP);
+         fingerprintViewLp.topMargin = rotatedBounds.top - parentTop;
+-        if (rotation == Surface.ROTATION_90) {
++        if (isAtRight) {
+             fingerprintViewLp.addRule(RelativeLayout.ALIGN_PARENT_RIGHT);
+             fingerprintViewLp.rightMargin = parentRight - rotatedBounds.right;
+         } else {
+diff --git a/src/com/android/settings/biometrics/fingerprint/UdfpsEnrollEnrollingView.java b/src/com/android/settings/biometrics/fingerprint/UdfpsEnrollEnrollingView.java
+index 35b2783..0bd788f 100644
+--- a/src/com/android/settings/biometrics/fingerprint/UdfpsEnrollEnrollingView.java
++++ b/src/com/android/settings/biometrics/fingerprint/UdfpsEnrollEnrollingView.java
+@@ -53,6 +53,7 @@ import androidx.annotation.NonNull;
+ import androidx.annotation.VisibleForTesting;
+ 
+ import com.android.settings.R;
++import com.android.settings.biometrics.BiometricUtils;
+ import com.android.systemui.biometrics.UdfpsUtils;
+ import com.android.systemui.biometrics.shared.model.UdfpsOverlayParams;
+ 
+@@ -87,7 +88,7 @@ public class UdfpsEnrollEnrollingView extends GlifLayout {
+         super(context, attrs);
+         mContext = context;
+         mWindowManager = (WindowManager) mContext.getSystemService(Context.WINDOW_SERVICE);
+-        mRotation = mContext.getDisplay().getRotation();
++        mRotation = BiometricUtils.getRotationFromPortrait(mContext);
+         mIsLandscape = mRotation == Surface.ROTATION_90 || mRotation == Surface.ROTATION_270;
+         final boolean isLayoutRtl = (TextUtils.getLayoutDirectionFromLocale(Locale.getDefault())
+                 == View.LAYOUT_DIRECTION_RTL);
+diff --git a/src/com/android/settings/biometrics/fingerprint/UdfpsEnrollView.java b/src/com/android/settings/biometrics/fingerprint/UdfpsEnrollView.java
+index 0c80b48..9d1aff9 100644
+--- a/src/com/android/settings/biometrics/fingerprint/UdfpsEnrollView.java
++++ b/src/com/android/settings/biometrics/fingerprint/UdfpsEnrollView.java
+@@ -153,17 +153,15 @@ public class UdfpsEnrollView extends FrameLayout implements UdfpsEnrollHelper.Li
+     }
+ 
+     private void updateDimensions() {
+-        // Original sensorBounds assume portrait mode.
++        // Original sensorBounds assume the display's natural orientation.
+         final Rect rotatedBounds = new Rect(mOverlayParams.getSensorBounds());
+-        int rotation = mOverlayParams.getRotation();
+-        if (rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270) {
+-            RotationUtils.rotateBounds(
+-                    rotatedBounds,
+-                    mOverlayParams.getNaturalDisplayWidth(),
+-                    mOverlayParams.getNaturalDisplayHeight(),
+-                    rotation
+-            );
+-        }
++        final int rotation = mOverlayParams.getRotation();
++        RotationUtils.rotateBounds(
++                rotatedBounds,
++                mOverlayParams.getNaturalDisplayWidth(),
++                mOverlayParams.getNaturalDisplayHeight(),
++                rotation
++        );
+ 
+         // Use parent view's and rotatedBound's absolute coordinates to decide the margins of
+         // UdfpsEnrollView, so that its center keeps consistent with sensor rect's.

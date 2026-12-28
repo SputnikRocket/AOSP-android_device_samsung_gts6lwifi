@@ -1,0 +1,268 @@
+SystemUI: Place the under-display fingerprint sensor on landscape panels
+
+SystemUI takes the display's natural orientation for portrait, with the sensor
+in its lower half, and the lock screen for one that isn't turned. On a tablet
+whose panel is natively landscape the sensor is at one of the short edges, and
+the lock screen turns with the tablet. Then the icon, the ripple of an unlock
+and the area in which touches are the sensor's were in the wrong places.
+
+Take the half of the display that has the sensor for its touches, and turn the
+sensor's place with the display for the lock screen, its bouncer and the ripple.
+
+---
+diff --git a/packages/SystemUI/multivalentTests/src/com/android/systemui/biometrics/domain/interactor/UdfpsOverlayInteractorTest.kt b/packages/SystemUI/multivalentTests/src/com/android/systemui/biometrics/domain/interactor/UdfpsOverlayInteractorTest.kt
+index 63b9d4fd..86d3bd1b 100644
+--- a/packages/SystemUI/multivalentTests/src/com/android/systemui/biometrics/domain/interactor/UdfpsOverlayInteractorTest.kt
++++ b/packages/SystemUI/multivalentTests/src/com/android/systemui/biometrics/domain/interactor/UdfpsOverlayInteractorTest.kt
+@@ -78,7 +78,7 @@ class UdfpsOverlayInteractorTest : SysuiTestCase() {
+             verify(authController).addCallback(authControllerCallback.capture())
+             authControllerCallback.value.onUdfpsLocationChanged(udfpsOverlayParams)
+             whenever(authController.isUdfpsEnrolled(anyInt())).thenReturn(true)
+-            whenever(udfpsOverlayParams.overlayBounds).thenReturn(overlayBounds)
++            whenever(udfpsOverlayParams.rotatedOverlayBounds).thenReturn(overlayBounds)
+             whenever(overlayBounds.contains(downEv.x.toInt(), downEv.y.toInt())).thenReturn(true)
+ 
+             runCurrent()
+@@ -109,6 +109,35 @@ class UdfpsOverlayInteractorTest : SysuiTestCase() {
+             assertThat(udfpsOverlayParams()).isEqualTo(firstParams)
+         }
+ 
++    @Test
++    fun touchWithinUdfpsArea_landscapePanelTurnedToPortrait() =
++        testScope.runTest {
++            createUdfpsOverlayInteractor()
++            verify(authController).addCallback(authControllerCallback.capture())
++            whenever(authController.isUdfpsEnrolled(anyInt())).thenReturn(true)
++
++            // The sensor is at the right edge of the panel, which is the bottom of the turned one
++            authControllerCallback.value.onUdfpsLocationChanged(
++                UdfpsOverlayParams(
++                    sensorBounds = Rect(2303, 717, 2469, 883),
++                    overlayBounds = Rect(1280, 0, 2560, 1600),
++                    naturalDisplayWidth = 2560,
++                    naturalDisplayHeight = 1600,
++                    rotation = Surface.ROTATION_270,
++                )
++            )
++            runCurrent()
++
++            val params = underTest.udfpsOverlayParams.value
++            assertThat(params.rotatedSensorBounds).isEqualTo(Rect(717, 2303, 883, 2469))
++            assertThat(params.rotatedOverlayBounds).isEqualTo(Rect(0, 1280, 1600, 2560))
++            assertThat(underTest.isTouchWithinUdfpsArea(touchAt(800f, 2386f))).isTrue()
++            assertThat(underTest.isTouchWithinUdfpsArea(touchAt(800f, 100f))).isFalse()
++        }
++
++    private fun touchAt(x: Float, y: Float): MotionEvent =
++        MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, x, y, 0)
++
+     @Test
+     fun testPaddingIsNeverNegative() =
+         testScope.runTest {
+diff --git a/packages/SystemUI/shared/biometrics/src/com/android/systemui/biometrics/shared/model/UdfpsOverlayParams.kt b/packages/SystemUI/shared/biometrics/src/com/android/systemui/biometrics/shared/model/UdfpsOverlayParams.kt
+index e31fb89b..8ea23004 100644
+--- a/packages/SystemUI/shared/biometrics/src/com/android/systemui/biometrics/shared/model/UdfpsOverlayParams.kt
++++ b/packages/SystemUI/shared/biometrics/src/com/android/systemui/biometrics/shared/model/UdfpsOverlayParams.kt
+@@ -19,6 +19,7 @@ package com.android.systemui.biometrics.shared.model
+ import android.graphics.Rect
+ import android.hardware.fingerprint.FingerprintSensorProperties.SensorType
+ import android.hardware.fingerprint.FingerprintSensorProperties.TYPE_UDFPS_OPTICAL
++import android.util.RotationUtils
+ import android.view.Surface
+ import android.view.Surface.Rotation
+ 
+@@ -60,6 +61,12 @@ data class UdfpsOverlayParams(
+     /** Same as [overlayBounds], but in native resolution. */
+     val nativeOverlayBounds = Rect(overlayBounds).apply { scale(1f / scaleFactor) }
+ 
++    /** Same as [sensorBounds], but in the current orientation. */
++    val rotatedSensorBounds = rotate(sensorBounds)
++
++    /** Same as [overlayBounds], but in the current orientation. */
++    val rotatedOverlayBounds = rotate(overlayBounds)
++
+     /** See [android.view.DisplayInfo.logicalWidth] */
+     val logicalDisplayWidth =
+         if (rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270) {
+@@ -75,4 +82,10 @@ data class UdfpsOverlayParams(
+         } else {
+             naturalDisplayHeight
+         }
++
++    /** [bounds] in natural orientation, moved to where they are in the current one. */
++    fun rotate(bounds: Rect): Rect =
++        Rect(bounds).also {
++            RotationUtils.rotateBounds(it, naturalDisplayWidth, naturalDisplayHeight, rotation)
++        }
+ }
+diff --git a/packages/SystemUI/src/com/android/systemui/biometrics/AuthController.java b/packages/SystemUI/src/com/android/systemui/biometrics/AuthController.java
+index cd4320eb..42f08ac5 100644
+--- a/packages/SystemUI/src/com/android/systemui/biometrics/AuthController.java
++++ b/packages/SystemUI/src/com/android/systemui/biometrics/AuthController.java
+@@ -870,11 +870,18 @@ public class AuthController
+             mUdfpsBounds = udfpsProp.getLocation().getRect();
+             mUdfpsBounds.scale(mScaleFactor);
+ 
+-            final Rect overlayBounds = new Rect(
+-                    0, /* left */
+-                    mCachedDisplayInfo.getNaturalHeight() / 2, /* top */
+-                    mCachedDisplayInfo.getNaturalWidth(), /* right */
+-                    mCachedDisplayInfo.getNaturalHeight() /* bottom */);
++            // The half of the display that has the sensor. A panel that is landscape in its
++            // natural orientation has it at one of the short edges, too.
++            final int naturalWidth = mCachedDisplayInfo.getNaturalWidth();
++            final int naturalHeight = mCachedDisplayInfo.getNaturalHeight();
++            final Rect overlayBounds = new Rect(0, 0, naturalWidth, naturalHeight);
++            if (naturalWidth <= naturalHeight) {
++                overlayBounds.top = naturalHeight / 2;
++            } else if (mUdfpsBounds.centerX() >= naturalWidth / 2) {
++                overlayBounds.left = naturalWidth / 2;
++            } else {
++                overlayBounds.right = naturalWidth / 2;
++            }
+ 
+             mUdfpsOverlayParams = new UdfpsOverlayParams(
+                     mUdfpsBounds,
+diff --git a/packages/SystemUI/src/com/android/systemui/biometrics/domain/interactor/UdfpsOverlayInteractor.kt b/packages/SystemUI/src/com/android/systemui/biometrics/domain/interactor/UdfpsOverlayInteractor.kt
+index 3d7170da..70b8a292 100644
+--- a/packages/SystemUI/src/com/android/systemui/biometrics/domain/interactor/UdfpsOverlayInteractor.kt
++++ b/packages/SystemUI/src/com/android/systemui/biometrics/domain/interactor/UdfpsOverlayInteractor.kt
+@@ -70,7 +70,7 @@ constructor(
+         val isUdfpsEnrolled =
+             authController.isUdfpsEnrolled(selectedUserInteractor.getSelectedUserId())
+         val isWithinOverlayBounds =
+-            udfpsOverlayParams.value.overlayBounds.contains(ev.rawX.toInt(), ev.rawY.toInt())
++            udfpsOverlayParams.value.rotatedOverlayBounds.contains(ev.rawX.toInt(), ev.rawY.toInt())
+         return isUdfpsEnrolled && isWithinOverlayBounds
+     }
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/deviceentry/domain/interactor/AuthRippleInteractor.kt b/packages/SystemUI/src/com/android/systemui/deviceentry/domain/interactor/AuthRippleInteractor.kt
+index 96c7952b..6d7ae23e 100644
+--- a/packages/SystemUI/src/com/android/systemui/deviceentry/domain/interactor/AuthRippleInteractor.kt
++++ b/packages/SystemUI/src/com/android/systemui/deviceentry/domain/interactor/AuthRippleInteractor.kt
+@@ -16,11 +16,13 @@
+ package com.android.systemui.deviceentry.domain.interactor
+ 
+ import android.graphics.PointF
++import android.graphics.Rect
+ import android.hardware.biometrics.BiometricSourceType
+ import com.android.systemui.auth.biometrics.fingerprint.udfps.interactor.DeviceEntryUdfpsInteractor
+ import com.android.systemui.biometrics.data.repository.FacePropertyRepository
+ import com.android.systemui.biometrics.domain.interactor.PeripheralFpsInteractor
+ import com.android.systemui.biometrics.domain.interactor.SideFpsSensorInteractor
++import com.android.systemui.biometrics.domain.interactor.UdfpsOverlayInteractor
+ import com.android.systemui.dagger.SysUISingleton
+ import com.android.systemui.dagger.qualifiers.Background
+ import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor
+@@ -56,6 +58,7 @@ constructor(
+     sideFpsSensorInteractor: SideFpsSensorInteractor,
+     facePropertyRepository: FacePropertyRepository,
+     peripheralFpsInteractor: PeripheralFpsInteractor,
++    udfpsOverlayInteractor: UdfpsOverlayInteractor,
+     @Background private val backgroundScope: CoroutineScope,
+ ) {
+     private val successfulEntryFromDeviceEntryIcon: Flow<Unit> =
+@@ -99,9 +102,16 @@ constructor(
+     private var _showAdbCommandRipple = MutableStateFlow(false)
+ 
+     val udfpsLocation: StateFlow<PointF> =
+-        deviceEntryUdfpsInteractor.udfpsLocation
+-            .filterNotNull()
+-            .map { PointF(it.centerX, it.centerY) }
++        combine(
++                deviceEntryUdfpsInteractor.udfpsLocation.filterNotNull(),
++                udfpsOverlayInteractor.udfpsOverlayParams,
++            ) { location, overlayParams ->
++                // The location is in natural orientation, but the ripple is drawn in the current one
++                val x = location.centerX.toInt()
++                val y = location.centerY.toInt()
++                val rotated = overlayParams.rotate(Rect(x, y, x, y))
++                PointF(rotated.left.toFloat(), rotated.top.toFloat())
++            }
+             .stateIn(
+                 scope = backgroundScope,
+                 started = SharingStarted.Eagerly,
+diff --git a/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/layout/sections/DefaultDeviceEntrySection.kt b/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/layout/sections/DefaultDeviceEntrySection.kt
+index b8bab02f..e338d766 100644
+--- a/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/layout/sections/DefaultDeviceEntrySection.kt
++++ b/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/layout/sections/DefaultDeviceEntrySection.kt
+@@ -21,6 +21,8 @@ import android.content.Context
+ import android.graphics.Point
+ import android.graphics.Rect
+ import android.util.DisplayMetrics
++import android.util.RotationUtils
++import android.view.Surface
+ import android.view.WindowManager
+ import androidx.annotation.VisibleForTesting
+ import androidx.constraintlayout.widget.ConstraintLayout
+@@ -145,7 +147,10 @@ constructor(
+                     str3 = "${authController.udfpsLocation}"
+                 }
+                 centerIcon(
+-                    Point(udfpsLocation.centerX.toInt(), udfpsLocation.centerY.toInt()),
++                    toCurrentRotation(
++                        Point(udfpsLocation.centerX.toInt(), udfpsLocation.centerY.toInt()),
++                        bounds,
++                    ),
+                     udfpsLocation.radius,
+                     constraintSet,
+                 )
+@@ -167,6 +172,17 @@ constructor(
+         disposableHandle?.dispose()
+     }
+ 
++    /** Where [point], in the display's natural orientation, is on the lock screen as it is now. */
++    private fun toCurrentRotation(point: Point, windowBounds: Rect): Point {
++        val rotation = context.display.rotation
++        val isTurned = rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270
++        val naturalWidth = if (isTurned) windowBounds.height() else windowBounds.width()
++        val naturalHeight = if (isTurned) windowBounds.width() else windowBounds.height()
++        val rotated = Rect(point.x, point.y, point.x, point.y)
++        RotationUtils.rotateBounds(rotated, naturalWidth, naturalHeight, rotation)
++        return Point(rotated.left, rotated.top)
++    }
++
+     @VisibleForTesting
+     internal fun centerIcon(center: Point, radius: Float, constraintSet: ConstraintSet) {
+         val sensorRect =
+diff --git a/packages/SystemUI/src/com/android/systemui/keyguard/ui/viewmodel/AlternateBouncerUdfpsIconViewModel.kt b/packages/SystemUI/src/com/android/systemui/keyguard/ui/viewmodel/AlternateBouncerUdfpsIconViewModel.kt
+index 8d9fe00f..d8ebc7b2 100644
+--- a/packages/SystemUI/src/com/android/systemui/keyguard/ui/viewmodel/AlternateBouncerUdfpsIconViewModel.kt
++++ b/packages/SystemUI/src/com/android/systemui/keyguard/ui/viewmodel/AlternateBouncerUdfpsIconViewModel.kt
+@@ -65,11 +65,13 @@ constructor(
+      * - device's current orientation
+      */
+     val udfpsSensorBounds: Flow<Rect> =
+-        udfpsOverlayInteractor.udfpsOverlayParams.map { it.sensorBounds }.distinctUntilChanged()
++        udfpsOverlayInteractor.udfpsOverlayParams
++            .map { it.rotatedSensorBounds }
++            .distinctUntilChanged()
+ 
+     /**
+-     * UDFPS icon location in pixels for the current display and screen resolution, in natural
+-     * orientation.
++     * UDFPS icon location in pixels for the current display and screen resolution, in the device's
++     * current orientation.
+      */
+     val iconLocation: Flow<IconLocation> =
+         isSupported.flatMapLatest { supportsUI ->
+diff --git a/packages/SystemUI/tests/utils/src/com/android/systemui/deviceentry/domain/interactor/AuthRippleInteractorKosmos.kt b/packages/SystemUI/tests/utils/src/com/android/systemui/deviceentry/domain/interactor/AuthRippleInteractorKosmos.kt
+index bf8dc944..1f13e40c 100644
+--- a/packages/SystemUI/tests/utils/src/com/android/systemui/deviceentry/domain/interactor/AuthRippleInteractorKosmos.kt
++++ b/packages/SystemUI/tests/utils/src/com/android/systemui/deviceentry/domain/interactor/AuthRippleInteractorKosmos.kt
+@@ -20,6 +20,7 @@ import com.android.systemui.auth.biometrics.fingerprint.udfps.interactor.deviceE
+ import com.android.systemui.biometrics.data.repository.facePropertyRepository
+ import com.android.systemui.biometrics.domain.interactor.peripheralFpsInteractor
+ import com.android.systemui.biometrics.domain.interactor.sideFpsSensorInteractor
++import com.android.systemui.biometrics.domain.interactor.udfpsOverlayInteractor
+ import com.android.systemui.keyguard.domain.interactor.keyguardInteractor
+ import com.android.systemui.kosmos.Kosmos
+ import com.android.systemui.kosmos.testScope
+@@ -32,6 +33,7 @@ val Kosmos.authRippleInteractor by Kosmos.Fixture {
+         sideFpsSensorInteractor = sideFpsSensorInteractor,
+         facePropertyRepository = facePropertyRepository,
+         peripheralFpsInteractor = peripheralFpsInteractor,
++        udfpsOverlayInteractor = udfpsOverlayInteractor,
+         backgroundScope = testScope.backgroundScope,
+     )
+ }

@@ -28,9 +28,11 @@ namespace {
 
 constexpr int32_t kSensorId = 0;
 
-// On the panel, in pixels, with the tablet upright
-constexpr int32_t kSensorX = 800;
-constexpr int32_t kSensorY = 2386;
+// On the panel, in pixels. It is a landscape one, so these are its right edge
+// and middle: the bottom of the tablet held upright, for which stock has them
+// as 800 and 2386.
+constexpr int32_t kSensorX = 2386;
+constexpr int32_t kSensorY = 800;
 constexpr int32_t kSensorRadius = 83;
 
 }  // namespace
