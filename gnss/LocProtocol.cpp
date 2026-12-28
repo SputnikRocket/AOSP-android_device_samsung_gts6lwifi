@@ -47,11 +47,8 @@ enum Accuracy : uint32_t {
     kAccuracyHigh = 3,
 };
 
-enum PowerMode : uint32_t {
-    kPowerModeFullTracking = 1,
-    kPowerModeNormal = 2,
-    // From 3 on, for the background, with a time between measurements
-};
+// Stock doesn't use the low power mode for longer intervals
+constexpr uint32_t kMaxLowPowerIntervalMs = 8 * 60 * 1000;
 
 constexpr uint32_t kIntermediateReportsOff = 2;
 constexpr uint32_t kAltitudeAssumedOff = 2;
@@ -68,13 +65,14 @@ enum NmeaType : uint32_t {
     kNmeaCombinedGns = 0x200,
 };
 
-enum MeasurementSystems : uint64_t {
-    kMeasureGps = 0x1,
-    kMeasureGlonass = 0x2,
-    kMeasureBeidou = 0x4,
-    kMeasureGalileo = 0x8,
-    kMeasureQzss = 0x10,
-    kMeasureNavic = 0x20,
+enum SystemsMask : uint64_t {
+    kGpsBit = 0x1,
+    kGlonassBit = 0x2,
+    kBeidouBit = 0x4,
+    kGalileoBit = 0x8,
+    kQzssBit = 0x10,
+    kNavicBit = 0x20,
+    kAllSystems = kGpsBit | kGlonassBit | kBeidouBit | kGalileoBit | kQzssBit | kNavicBit,
 };
 
 // Which fields of a satellite's entry are valid
@@ -368,6 +366,37 @@ void DecodeClock(const QmiFields& fields, ReceiverClock* clock) {
     if (auto counter_ms = fields.Get<uint32_t>(0x1a)) clock->counter_ms = *counter_ms;
 }
 
+void DecodeDelays(const QmiFields& fields, SignalDelays* delays) {
+    enum Valid : uint8_t { kValidDelay = 0x1, kValidUncertainty = 0x2 };
+    const auto read = [&fields](uint8_t type, SignalDelay* delay) {
+        uint8_t valid;
+        float ms, uncertainty_ms;
+        // Each message may have its own ones only
+        if (!fields.Get(type, &valid, &ms, &uncertainty_ms)) return;
+        if ((valid & kValidDelay) && std::isfinite(ms)) delay->ms = ms;
+        if ((valid & kValidUncertainty) && std::isfinite(uncertainty_ms)) {
+            delay->uncertainty_ms = uncertainty_ms;
+        }
+    };
+    read(0x12, &delays->gps_glonass);
+    read(0x13, &delays->gps_beidou);
+    read(0x14, &delays->gps_galileo);
+    read(0x21, &delays->gps_l1_l5);
+    read(0x23, &delays->beidou_b1i_b2a);
+    read(0x24, &delays->beidou_b1i_b1c);
+    read(0x25, &delays->galileo_e1_e5a);
+    read(0x2a, &delays->gps_navic);
+}
+
+std::optional<float> DecodeGain(const QmiFields& fields) {
+    constexpr int32_t kInvalid = INT32_MAX;
+    constexpr float kStepsPerDb = 100;
+    // A second figure follows, for the noise in the band
+    const std::optional<int32_t> gain = fields.Get<int32_t>(0x1f);
+    if (!gain || *gain == kInvalid) return std::nullopt;
+    return *gain / kStepsPerDb;
+}
+
 template <typename T>
 std::optional<T> Finite(std::optional<T> value) {
     return value && std::isfinite(*value) ? value : std::nullopt;
@@ -559,6 +588,50 @@ std::vector<SatelliteInfo> DecodeSatelliteReport(const QmiFields& fields) {
     return satellites;
 }
 
+std::optional<SatelliteOrbit> DecodeSatelliteOrbit(const QmiFields& fields) {
+    enum Flags : uint16_t { kPredicted = 0x1 };
+    SatelliteOrbit orbit;
+
+    const auto id = fields.Get<uint16_t>(0x01);
+    const auto time_s = fields.Get<double>(0x02);
+    if (!id || !time_s || !std::isfinite(*time_s)) return std::nullopt;
+    const auto satellite = ToSatellite(SystemFromId(*id), *id);
+    if (!satellite) return std::nullopt;
+    orbit.satellite = *satellite;
+    orbit.reference_time_s = *time_s;
+
+    // The constant terms are apart from the others
+    std::optional<QmiReader> constants = fields.Find(0x10);
+    std::optional<QmiReader> others = fields.Find(0x11);
+    std::optional<QmiReader> clock = fields.Find(0x12);
+    if (!constants || !others || !clock) return std::nullopt;
+    for (auto& [c0, c1, c2, c3] : orbit.position_m) {
+        if (!constants->Read(&c0) || !others->Read(&c1, &c2, &c3)) return std::nullopt;
+        if (!std::isfinite(c0 + c1 + c2 + c3)) return std::nullopt;
+    }
+    for (double& term : orbit.clock_bias_ms) {
+        float value;
+        if (!clock->Read(&value) || !std::isfinite(value)) return std::nullopt;
+        term = value;
+    }
+    const auto uncertainty = Finite(fields.Get<float>(0x16));
+    if (!uncertainty || *uncertainty <= 0) return std::nullopt;
+    orbit.uncertainty_m = *uncertainty;
+
+    orbit.ionosphere_m = Finite(fields.Get<float>(0x17));
+    orbit.ionosphere_mps = Finite(fields.Get<float>(0x18)).value_or(0);
+    orbit.troposphere_m = Finite(fields.Get<float>(0x1b));
+    orbit.issue_of_data = fields.Get<uint16_t>(0x14);
+
+    const uint16_t known = fields.Get<uint16_t>(0x03).value_or(0);
+    const uint16_t flags = fields.Get<uint16_t>(0x04).value_or(0);
+    if (known & kPredicted) {
+        orbit.source = flags & kPredicted ? SatelliteOrbit::Source::kPredicted
+                                          : SatelliteOrbit::Source::kSatellite;
+    }
+    return orbit;
+}
+
 std::string DecodeNmea(const QmiFields& fields) {
     std::optional<QmiReader> reader = fields.Find(0x01);
     if (!reader) return {};
@@ -614,6 +687,20 @@ std::optional<GeofenceBreach> DecodeGeofenceBreach(const QmiFields& fields) {
 
 std::optional<uint32_t> DecodeAddGeofence(const QmiFields& fields) {
     return fields.Get<uint32_t>(0x11);
+}
+
+std::optional<bool> DecodeGetSecondBand(const QmiFields& fields) {
+    const std::optional<uint64_t> systems = fields.Get<uint64_t>(0x10);
+    if (!systems) return std::nullopt;
+    return (*systems & kAllSystems) == kAllSystems;
+}
+
+std::optional<double> DecodeGetEnergy(const QmiFields& fields) {
+    constexpr uint64_t kInvalid = UINT64_MAX;
+    constexpr double kUnitMj = 0.1;
+    const std::optional<uint64_t> energy = fields.Get<uint64_t>(0x02);
+    if (!energy || *energy == kInvalid) return std::nullopt;
+    return *energy * kUnitMj;
 }
 
 uint32_t DecodeGetBatchSize(const QmiFields& fields) {
@@ -683,8 +770,13 @@ std::optional<MeasurementReport> MeasurementAssembler::Add(const QmiFields& fiel
     if (!report_) return std::nullopt;
 
     DecodeClock(fields, &report_->clock);
+    DecodeDelays(fields, &report_->delays);
     // Each message is about one signal
     if (auto signal = ToSignal(*system, fields.Get<uint64_t>(0x1e).value_or(0))) {
+        // The subparts repeat it
+        if (auto gain = DecodeGain(fields); gain && subpart <= 1) {
+            report_->gains.push_back({*system, *signal, *gain});
+        }
         // The second list is for what the first has no room for
         for (const uint8_t list : {0x1b, 0x2e}) {
             std::optional<QmiReader> reader = fields.Find(list);
@@ -709,7 +801,12 @@ std::vector<uint8_t> EncodeRegisterEvents(uint64_t events) {
 }
 
 std::vector<uint8_t> EncodeStart(const SessionConfig& config) {
-    constexpr uint32_t kNoTimeBetweenMeasurements = 0;
+    PowerMode power = config.power;
+    if (power == PowerMode::kLow && config.interval_ms > kMaxLowPowerIntervalMs) {
+        power = PowerMode::kNormal;
+    }
+    // Only the low power mode has one
+    const uint32_t between_measurements_ms = power == PowerMode::kLow ? config.interval_ms : 0;
     uint32_t accuracy = kAccuracyLow;
     if (config.accuracy_m <= 100) {
         accuracy = kAccuracyHigh;
@@ -723,8 +820,7 @@ std::vector<uint8_t> EncodeStart(const SessionConfig& config) {
             .Put(0x12, kIntermediateReportsOff)
             .Put(0x13, config.interval_ms)
             .Put(0x15, kAltitudeAssumedOff)
-            .Put(0x1a, config.full_tracking ? kPowerModeFullTracking : kPowerModeNormal,
-                 kNoTimeBetweenMeasurements)
+            .Put(0x1a, power, between_measurements_ms)
             .data();
 }
 
@@ -765,9 +861,11 @@ std::vector<uint8_t> EncodeSetStandaloneMode() {
 }
 
 std::vector<uint8_t> EncodeSetMeasurementSystems() {
-    const uint64_t systems = kMeasureGps | kMeasureGlonass | kMeasureBeidou | kMeasureGalileo |
-                             kMeasureQzss | kMeasureNavic;
-    return QmiFieldsWriter().Put(0x10, systems).data();
+    return QmiFieldsWriter().Put(0x10, kAllSystems).Put(0x11, kAllSystems).data();
+}
+
+std::vector<uint8_t> EncodeEnableSecondBand() {
+    return QmiFieldsWriter().Put(0x10, kAllSystems).data();
 }
 
 std::vector<uint8_t> EncodeSetBlocklist(const SatelliteBlocklist& blocklist) {
@@ -848,7 +946,7 @@ std::vector<uint8_t> EncodeDeleteAllAssistance() {
 }
 
 std::vector<uint8_t> EncodeDeleteAssistance(uint32_t data) {
-    // The bits for GPS, GLONASS, SBAS and BeiDou, where there's one for each
+    // The bits for GPS, GLONASS, SBAS, BeiDou and Galileo, where there's one for each
     static constexpr struct {
         AssistanceData data;
         uint64_t bits;
@@ -858,8 +956,8 @@ std::vector<uint8_t> EncodeDeleteAssistance(uint32_t data) {
             {kAssistIonosphere, 0x1000},
             {kAssistUtc, 0x2000},
             {kAssistHealth, 0x4000},
-            {kAssistSatelliteDirections, 0x1 | 0x10 | 0x100 | 0x80000},
-            {kAssistSatelliteSteering, 0x2 | 0x20 | 0x200 | 0x100000},
+            {kAssistSatelliteDirections, 0x1 | 0x10 | 0x100 | 0x80000 | 0x8000000},
+            {kAssistSatelliteSteering, 0x2 | 0x20 | 0x200 | 0x100000 | 0x10000000},
             {kAssistSensitivity, 0x8000},
             {kAssistIntegrity, 0x10000},
     };
@@ -888,10 +986,13 @@ std::vector<uint8_t> EncodeDeleteAssistance(uint32_t data) {
     if (data & kAssistCells) fields.Put(0x12, kAllCellData);
 
     if (orbits) {
-        QmiWriter list;
-        list.Write(uint8_t{37});
-        for (uint16_t id = 201; id <= 237; id++) list.Write(id, orbits);
-        fields.Put(0x14, list);
+        QmiWriter beidou;
+        beidou.Write(uint8_t{37});
+        for (uint16_t id = 201; id <= 237; id++) beidou.Write(id, orbits);
+        QmiWriter galileo;
+        galileo.Write(uint8_t{36});
+        for (uint16_t id = 301; id <= 336; id++) galileo.Write(id, orbits);
+        fields.Put(0x14, beidou).Put(0x15, galileo);
     }
     return fields.data();
 }

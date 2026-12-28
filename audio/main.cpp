@@ -16,7 +16,8 @@
 
 /*
  * AOSP's default audio HAL service (hardware/interfaces/audio/aidl/default,
- * main.cpp), with this device's primary and Bluetooth modules.
+ * main.cpp), with this device's primary and Bluetooth modules, and its sound
+ * trigger HAL, which shares the microphones with the primary module.
  */
 
 #include <cstdlib>
@@ -30,7 +31,10 @@
 #include <android/binder_process.h>
 
 #include "BluetoothModule.h"
+#include "HotwordDsp.h"
+#include "MicInput.h"
 #include "PrimaryModule.h"
+#include "SoundTrigger.h"
 #include "core-impl/AudioPolicyConfigXmlConverter.h"
 #include "core-impl/ChildInterface.h"
 #include "core-impl/Config.h"
@@ -40,13 +44,18 @@ using aidl::android::hardware::audio::core::ChildInterface;
 using aidl::android::hardware::audio::core::Config;
 using aidl::android::hardware::audio::core::Module;
 using aidl::android::hardware::audio::core::gts6lwifi::BluetoothModule;
+using aidl::android::hardware::audio::core::gts6lwifi::HotwordDsp;
+using aidl::android::hardware::audio::core::gts6lwifi::MicInput;
 using aidl::android::hardware::audio::core::gts6lwifi::PrimaryModule;
 using aidl::android::hardware::audio::core::internal::AudioPolicyConfigXmlConverter;
+using aidl::android::hardware::soundtrigger3::gts6lwifi::SoundTrigger;
 
 namespace {
 
 ChildInterface<Module> createModule(const std::string& name,
-                                    std::unique_ptr<Module::Configuration>&& config) {
+                                    std::unique_ptr<Module::Configuration>&& config,
+                                    const std::shared_ptr<MicInput>& micInput,
+                                    const std::shared_ptr<HotwordDsp>& hotwordDsp) {
     ChildInterface<Module> result;
     {
         auto moduleType = Module::typeFromString(name);
@@ -56,7 +65,8 @@ ChildInterface<Module> createModule(const std::string& name,
         }
         std::shared_ptr<Module> module;
         if (*moduleType == Module::Type::DEFAULT) {
-            module = ndk::SharedRefBase::make<PrimaryModule>(std::move(config));
+            module = ndk::SharedRefBase::make<PrimaryModule>(std::move(config), micInput,
+                                                             hotwordDsp);
         } else if (*moduleType == Module::Type::BLUETOOTH) {
             module = ndk::SharedRefBase::make<BluetoothModule>(std::move(config));
         } else {
@@ -94,13 +104,25 @@ int main() {
         LOG(ERROR) << "failed to register service for \"" << configFqn << "\"";
     }
 
+    const auto micInput = std::make_shared<MicInput>();
+    const auto hotwordDsp = std::make_shared<HotwordDsp>(micInput);
+
     std::vector<ChildInterface<Module>> moduleInstances;
     auto configs(audioPolicyConverter.releaseModuleConfigs());
     for (std::pair<std::string, std::unique_ptr<Module::Configuration>>& configPair : *configs) {
         std::string name = configPair.first;
-        if (auto instance = createModule(name, std::move(configPair.second)); instance) {
+        if (auto instance = createModule(name, std::move(configPair.second), micInput, hotwordDsp);
+            instance) {
             moduleInstances.push_back(std::move(instance));
         }
+    }
+
+    auto soundTrigger = ndk::SharedRefBase::make<SoundTrigger>(hotwordDsp);
+    const std::string soundTriggerFqn =
+            std::string().append(SoundTrigger::descriptor).append("/default");
+    status = AServiceManager_addService(soundTrigger->asBinder().get(), soundTriggerFqn.c_str());
+    if (status != STATUS_OK) {
+        LOG(ERROR) << "failed to register service for \"" << soundTriggerFqn << "\"";
     }
 
     ABinderProcess_joinThreadPool();

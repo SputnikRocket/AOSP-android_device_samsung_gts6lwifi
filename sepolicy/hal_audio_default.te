@@ -9,3 +9,7 @@ get_prop(hal_audio_default, vendor_gts6lwifi_audio_prop)
 
 # The surround sound, as the user set it (settings/)
 get_prop(hal_audio_default, gts6lwifi_settings_prop)
+
+# The microphones' stream asks an effect, in the effects' service, which one it
+# is (audio/StreamInMics.cpp)
+binder_call(hal_audio_default, hal_audio_default)

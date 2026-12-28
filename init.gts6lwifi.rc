@@ -109,6 +109,14 @@ on property:sys.boot_completed=1
 on property:persist.sys.gts6lwifi.sunlight_boost=*
     write /sys/bus/mipi-dsi/devices/ae94000.dsi.0/sunlight_boost ${persist.sys.gts6lwifi.sunlight_boost}
 
+# The tablet as a Bluetooth speaker, from the tablet's settings (settings/). At
+# boot only: the Bluetooth stack reads these as it runs, too, and must not see
+# them change. With them, it receives music and plays it as an app does, and
+# shows and controls the player of the device that sends it.
+on boot && property:persist.sys.gts6lwifi.bluetooth_speaker=1
+    setprop bluetooth.profile.a2dp.sink.enabled true
+    setprop bluetooth.profile.avrcp.controller.enabled true
+
 # minigbm without UBWC compression, for every graphics buffer, to compare
 # (device.mk). Persistent properties load before the graphics HALs start.
 on property:persist.vendor.gts6lwifi.ubwc=0

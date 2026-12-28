@@ -1,0 +1,224 @@
+Bluetooth: Offer Dual Channel, at a higher bit rate, for SBC
+
+Headphones and speakers limit SBC to a bitpool of 53 at most, which is 328
+kbit/s in Joint Stereo. In Dual Channel the bitpool holds for each channel:
+send 552 kbit/s to devices with 3 Mbps EDR, and 452 kbit/s to others, which
+fill the packets of either with whole frames. Every sink has to support Dual
+Channel, by the A2DP specification, but some don't, or have a weak link, so
+it's off unless persist.bluetooth.a2dp_sbc.dual_channel is set. A PC's
+decoder has 14 dB less noise for it with pink noise in stereo.
+
+LineageOS and PipeWire do the same (SBC HD, SBC XQ).
+
+---
+diff --git a/system/stack/a2dp/a2dp_sbc.cc b/system/stack/a2dp/a2dp_sbc.cc
+index 280a7bc..98db122 100644
+--- a/system/stack/a2dp/a2dp_sbc.cc
++++ b/system/stack/a2dp/a2dp_sbc.cc
+@@ -28,6 +28,7 @@
+ #include "stack/include/a2dp_sbc.h"
+ 
+ #include <bluetooth/log.h>
++#include <bluetooth/sysprop.h>
+ #include <com_android_bluetooth_flags.h>
+ #include <string.h>
+ 
+@@ -65,10 +66,13 @@ typedef struct {
+   btav_a2dp_codec_bits_per_sample_t bits_per_sample;
+ } tA2DP_SBC_CIE;
+ 
++/* Whether the user prefers Dual Channel, at a higher bit rate, over Joint Stereo */
++static constexpr char kSbcDualChannelProperty[] = "persist.bluetooth.a2dp_sbc.dual_channel";
++
+ /* SBC Source codec capabilities */
+ static const tA2DP_SBC_CIE a2dp_sbc_source_caps = {
+-        (A2DP_SBC_IE_SAMP_FREQ_44),                         /* samp_freq */
+-        (A2DP_SBC_IE_CH_MD_MONO | A2DP_SBC_IE_CH_MD_JOINT), /* ch_mode */
++        (A2DP_SBC_IE_SAMP_FREQ_44), /* samp_freq */
++        (A2DP_SBC_IE_CH_MD_MONO | A2DP_SBC_IE_CH_MD_JOINT | A2DP_SBC_IE_CH_MD_DUAL), /* ch_mode */
+         (A2DP_SBC_IE_BLOCKS_16 | A2DP_SBC_IE_BLOCKS_12 | A2DP_SBC_IE_BLOCKS_8 |
+          A2DP_SBC_IE_BLOCKS_4),            /* block_len */
+         A2DP_SBC_IE_SUBBAND_8,             /* num_subbands */
+@@ -1208,6 +1212,13 @@ tA2DP_STATUS A2dpCodecConfigSbcBase::setCodecConfig(const uint8_t* p_peer_codec_
+     status = A2DP_NOT_SUPPORTED_CHANNELS;
+     goto fail;
+   }
++  // The peer's maximum bitpool holds for each channel in Dual Channel, and for
++  // both together in Joint Stereo: Dual Channel can go up to a higher bit rate.
++  if (is_source_ && codec_config_.channel_mode == BTAV_A2DP_CODEC_CHANNEL_MODE_STEREO &&
++      (ch_mode & A2DP_SBC_IE_CH_MD_DUAL) &&
++      bluetooth::os::GetSystemPropertyBool(kSbcDualChannelProperty, false)) {
++    result_config_cie.ch_mode = A2DP_SBC_IE_CH_MD_DUAL;
++  }
+ 
+   //
+   // Select the block length
+diff --git a/system/stack/a2dp/a2dp_sbc_encoder.cc b/system/stack/a2dp/a2dp_sbc_encoder.cc
+index d1db557..26a381c 100644
+--- a/system/stack/a2dp/a2dp_sbc_encoder.cc
++++ b/system/stack/a2dp/a2dp_sbc_encoder.cc
+@@ -48,6 +48,11 @@
+ /* High quality quality setting @ 44.1 khz */
+ #define A2DP_SBC_DEFAULT_BITRATE 328
+ 
++/* Dual Channel: the most that fills the packets of the peer's EDR rate with
++ * whole frames, four of 164 bytes at 2 Mbps and five of 200 bytes at 3 Mbps */
++#define A2DP_SBC_DUAL_CHANNEL_2MBPS_BITRATE 453
++#define A2DP_SBC_DUAL_CHANNEL_3MBPS_BITRATE 552
++
+ #define A2DP_SBC_NON_EDR_MAX_RATE 229
+ 
+ #define A2DP_SBC_MAX_PCM_ITER_NUM_PER_TICK 3
+@@ -117,7 +122,8 @@ static void a2dp_sbc_get_num_frame_iteration(uint8_t* num_of_iterations, uint8_t
+                                              uint64_t timestamp_us);
+ static uint16_t adjust_effective_mtu(const tA2DP_ENCODER_INIT_PEER_PARAMS& peer_params);
+ static uint8_t calculate_max_frames_per_packet(void);
+-static uint16_t a2dp_sbc_source_rate(bool is_peer_edr);
++static uint16_t a2dp_sbc_source_rate(const tA2DP_ENCODER_INIT_PEER_PARAMS& peer_params,
++                                     int16_t channel_mode);
+ static uint32_t a2dp_sbc_frame_length(void);
+ 
+ void a2dp_sbc_encoder_init(const tA2DP_ENCODER_INIT_PEER_PARAMS* p_peer_params,
+@@ -216,7 +222,8 @@ static void a2dp_sbc_encoder_update(A2dpCodecConfig* a2dp_codec_config, bool* p_
+ 
+   // Set the initial target bit rate
+   const tA2DP_ENCODER_INIT_PEER_PARAMS& peer_params = a2dp_sbc_encoder_cb.peer_params;
+-  p_encoder_params->u16BitRate = a2dp_sbc_source_rate(peer_params.is_peer_edr);
++  p_encoder_params->u16BitRate =
++          a2dp_sbc_source_rate(peer_params, p_encoder_params->s16ChannelMode);
+ 
+   a2dp_sbc_encoder_cb.TxAaMtuSize = adjust_effective_mtu(peer_params);
+   log::info("MTU={}, peer_mtu={} min_bitpool={} max_bitpool={}", a2dp_sbc_encoder_cb.TxAaMtuSize,
+@@ -753,11 +760,17 @@ static uint8_t calculate_max_frames_per_packet(void) {
+   return result;
+ }
+ 
+-static uint16_t a2dp_sbc_source_rate(bool is_peer_edr) {
++static uint16_t a2dp_sbc_source_rate(const tA2DP_ENCODER_INIT_PEER_PARAMS& peer_params,
++                                     int16_t channel_mode) {
+   uint16_t rate = A2DP_SBC_DEFAULT_BITRATE;
+ 
++  if (channel_mode == SBC_DUAL) {
++    rate = peer_params.peer_supports_3mbps ? A2DP_SBC_DUAL_CHANNEL_3MBPS_BITRATE
++                                           : A2DP_SBC_DUAL_CHANNEL_2MBPS_BITRATE;
++  }
++
+   /* restrict bitrate if a2dp link is non-edr */
+-  if (!is_peer_edr) {
++  if (!peer_params.is_peer_edr) {
+     rate = A2DP_SBC_NON_EDR_MAX_RATE;
+     log::debug("non-edr a2dp sink detected, restrict rate to {}", rate);
+   }
+diff --git a/system/stack/test/a2dp/a2dp_sbc_unittest.cc b/system/stack/test/a2dp/a2dp_sbc_unittest.cc
+index 92567a7..768a913 100644
+--- a/system/stack/test/a2dp/a2dp_sbc_unittest.cc
++++ b/system/stack/test/a2dp/a2dp_sbc_unittest.cc
+@@ -16,6 +16,7 @@
+ 
+ #include "stack/include/a2dp_sbc.h"
+ 
++#include <bluetooth/sysprop.h>
+ #include <gtest/gtest.h>
+ 
+ #include <chrono>
+@@ -24,6 +25,7 @@
+ #include <string>
+ 
+ #include "common/time_util.h"
++#include "embdrv/sbc/encoder/include/sbc_encoder.h"
+ #include "osi/include/allocator.h"
+ #include "stack/include/a2dp_sbc_decoder.h"
+ #include "stack/include/a2dp_sbc_encoder.h"
+@@ -54,6 +56,9 @@ const uint8_t kCodecInfoSbcCapability[AVDT_CODEC_SIZE] = {
+         8,                   // Fake
+         9                    // Fake
+ };
++// The same, for a peer with every channel mode
++constexpr char kDualChannelProperty[] = "persist.bluetooth.a2dp_sbc.dual_channel";
++const uint8_t kCodecInfoSbcAllChannelModes[AVDT_CODEC_SIZE] = {6, 0, 0, 0x20 | 0x0F, 0x15, 2, 53};
+ uint8_t* Data(BT_HDR* packet) { return packet->data + packet->offset; }
+ }  // namespace
+ 
+@@ -279,5 +284,82 @@ TEST_F(A2dpSbcTest, get_track_bits_per_sample) {
+   ASSERT_EQ(A2DP_GetTrackBitsPerSampleSbc(kCodecInfoSbcCapability), 16);
+ }
+ 
++class A2dpSbcDualChannelTest : public A2dpSbcTest {
++protected:
++  void TearDown() override {
++    bluetooth::os::SetSystemProperty(kDualChannelProperty, "false");
++    A2dpSbcTest::TearDown();
++  }
++
++  // The configuration for a peer with every channel mode
++  void Configure(bool dual_channel, uint8_t* codec_info_result) {
++    bluetooth::os::SetSystemProperty(kDualChannelProperty, dual_channel ? "true" : "false");
++    ASSERT_TRUE(a2dp_codecs_->setCodecConfig(kCodecInfoSbcAllChannelModes, true, codec_info_result,
++                                             true));
++    source_codec_config_ = a2dp_codecs_->getCurrentCodecConfig();
++  }
++
++  // The length of the packets that the encoder makes of silence
++  static std::vector<uint16_t> EncodeSilence(tA2DP_ENCODER_INTERFACE* encoder_iface,
++                                             A2dpCodecConfig* codec_config,
++                                             bool peer_supports_3mbps) {
++    static std::vector<uint16_t> lengths;
++    lengths.clear();
++    auto read_cb = +[](uint8_t* p_buf, uint32_t len) -> uint32_t {
++      memset(p_buf, 0, len);
++      return len;
++    };
++    auto enqueue_cb = +[](BT_HDR* p_buf, size_t /*frames_n*/, uint32_t /*len*/) -> bool {
++      lengths.push_back(p_buf->len);
++      osi_free(p_buf);
++      return true;
++    };
++    tA2DP_ENCODER_INIT_PEER_PARAMS peer_params = {true, peer_supports_3mbps, 1005};
++    encoder_iface->encoder_init(&peer_params, codec_config, read_cb, enqueue_cb);
++    for (uint64_t tick = 1; tick <= 50; tick++) {
++      encoder_iface->send_frames(tick * encoder_iface->get_encoder_interval_ms() * 1000);
++    }
++    return lengths;
++  }
++};
++
++TEST_F(A2dpSbcDualChannelTest, joint_stereo_unless_asked) {
++  uint8_t codec_info[AVDT_CODEC_SIZE];
++  Configure(false, codec_info);
++  ASSERT_EQ(A2DP_GetChannelModeCodeSbc(codec_info), SBC_JOINT_STEREO);
++}
++
++TEST_F(A2dpSbcDualChannelTest, dual_channel_when_asked) {
++  uint8_t codec_info[AVDT_CODEC_SIZE];
++  Configure(true, codec_info);
++  ASSERT_EQ(A2DP_GetChannelModeCodeSbc(codec_info), SBC_DUAL);
++  ASSERT_EQ(A2DP_GetTrackChannelCountSbc(codec_info), 2);
++}
++
++TEST_F(A2dpSbcDualChannelTest, joint_stereo_when_the_peer_has_no_dual_channel) {
++  uint8_t codec_info[AVDT_CODEC_SIZE];
++  bluetooth::os::SetSystemProperty(kDualChannelProperty, "true");
++  ASSERT_TRUE(a2dp_codecs_->setCodecConfig(kCodecInfoSbcCapability, true, codec_info, true));
++  ASSERT_EQ(A2DP_GetChannelModeCodeSbc(codec_info), SBC_JOINT_STEREO);
++}
++
++TEST_F(A2dpSbcDualChannelTest, whole_frames_fill_the_packets) {
++  uint8_t codec_info[AVDT_CODEC_SIZE];
++  Configure(true, codec_info);
++
++  // One second: 344 frames, less what is left for the next packet
++  auto lengths = EncodeSilence(encoder_iface_, source_codec_config_, true);
++  ASSERT_GE(lengths.size(), 68U);
++  for (uint16_t length : lengths) {
++    ASSERT_EQ(length, 5 * 200);
++  }
++
++  lengths = EncodeSilence(encoder_iface_, source_codec_config_, false);
++  ASSERT_GE(lengths.size(), 85U);
++  for (uint16_t length : lengths) {
++    ASSERT_EQ(length, 4 * 164);
++  }
++}
++
+ }  // namespace testing
+ }  // namespace bluetooth
