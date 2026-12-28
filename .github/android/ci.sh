@@ -83,12 +83,14 @@ have() {
 
 # download <repository> <artifact ID> <file>: goes on where a transfer was cut off
 download() {
-	local url try
+	local url try slowest
 	for try in 1 2 3 4 5 6 7 8; do
 		# The address is only good for a minute, but then for the whole transfer
 		url=$(curl -sS -o /dev/null -w '%{redirect_url}' -H "Authorization: Bearer $GH_TOKEN" \
 			"$GITHUB_API_URL/repos/$1/actions/artifacts/$2/zip") || url=
-		if [ -n "$url" ] && curl -fsS --speed-limit 100000 --speed-time 60 -C - -o "$3" "$url"; then
+		# Another transfer is mostly faster than waiting for a slow one
+		slowest=$((try < 5 ? 10000000 : 100000))
+		if [ -n "$url" ] && curl -fsS --speed-limit "$slowest" --speed-time 20 -C - -o "$3" "$url"; then
 			return
 		fi
 		echo "$3: transfer cut off, trying again" >&2
@@ -138,11 +140,13 @@ prepare() {
 	# Room for the sources and the build: a hosted runner has 145 GB, almost
 	# half of it full of tools that Android doesn't use
 	df -h / | tail -n1
+	docker image prune --all --force >/dev/null
 	sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
 		/opt/hostedtoolcache /usr/share/swift /opt/microsoft /opt/google /opt/az \
 		/usr/local/share/boost /usr/local/share/powershell /usr/local/share/chromium \
-		/usr/local/julia* /usr/lib/jvm
-	docker image prune --all --force >/dev/null
+		/usr/local/julia* /usr/lib/jvm >/dev/null 2>&1 &
+	# That takes minutes, and only the analysis needs the room at once
+	[ "${SWAP_GB:-12}" -le 12 ] || wait
 
 	if ! command -v mksquashfs >/dev/null; then
 		sudo apt-get update -qq
@@ -254,8 +258,13 @@ load_setup() {
 source_layer() { echo "source-$(jq -r ".[] | select(.index == $1) | .key" "$WORK/setup/parts.json").squashfs"; }
 source_layers() { jq -r '.[] | "source-\(.key).squashfs"' "$WORK/setup/parts.json"; }
 tree_layer() { echo "tree-$(setting id).squashfs"; }
-plan_file() { echo "plan-$(setting id).json"; }
-shard_layer() { echo "$1-$(setting id).squashfs"; }
+analysis_layer() { echo "analysis-$(setting id).squashfs"; }
+# The build, and how it is split
+plan_id() {
+	echo "$(setting id)-$(cat "$here"/{plan.sh,plan_build.py,trim_ninja.py} | sha256sum | cut -c1-8)"
+}
+plan_file() { echo "plan-$(plan_id).json"; }
+shard_layer() { echo "$1-$(plan_id).squashfs"; }
 
 # The host image, built once and then the same file for every runner
 host() {
@@ -443,7 +452,7 @@ fetch_firmware() {
 analyze() {
 	local tree analysis layers
 	tree=$(tree_layer)
-	analysis=$(shard_layer analysis)
+	analysis=$(analysis_layer)
 	if have "$tree" && have "$analysis"; then
 		note "Analysis" "$analysis is there already"
 		return
@@ -474,7 +483,7 @@ analyze() {
 
 plan() {
 	local analysis layer plan
-	analysis=$(shard_layer analysis)
+	analysis=$(analysis_layer)
 	layer=$(shard_layer plan)
 	plan=$(plan_file)
 	if have "$layer" && have "$plan"; then
@@ -511,6 +520,20 @@ shards() {
 		'[.waves[] | select(.name == $wave) | .shards[].name | select($shard == "" or . == $shard)]' "$WORK/$plan")")"
 }
 
+# load_ccache: what all shards of the last build had in it. The next plan may give
+# a file to another shard.
+load_ccache() {
+	local names name
+	mapfile -t names < <(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq \
+		"[.artifacts[] | select((.name | startswith(\"ccache-\")) and $OWN) | .name] | unique[]")
+	mkdir -p "$WORK/ccache"
+	fetch_all "$WORK/ccache" "${names[@]}"
+	for name in "${names[@]}"; do
+		sudo tar -xf "$WORK/ccache/$name" -C "$CCACHE"
+	done
+	touch "$WORK/ccache.start"
+}
+
 # ninja's status, or 124 if the time was up
 build_status=0
 
@@ -518,11 +541,11 @@ build_status=0
 build() {
 	local shard=$1 wave=$2 layers analysis plan before partial
 	shift 2
-	analysis=$(shard_layer analysis)
+	analysis=$(analysis_layer)
 	plan=$(plan_file)
 	fetch "$plan" "$WORK"
 	mapfile -t layers < <(source_layers)
-	mapfile -t before < <(jq -r --arg w "$wave" --arg id "$(setting id)" '
+	mapfile -t before < <(jq -r --arg w "$wave" --arg id "$(plan_id)" '
 		(.waves | map(.name) | index($w)) as $n
 		| .waves[:$n // (.waves | length)][].shards[] | "\(.name)-\($id).squashfs"' "$WORK/$plan")
 	# What an earlier try had done
@@ -537,10 +560,7 @@ build() {
 	mount_tree "${layers[@]}"
 	[ "$wave" != package ] || fetch_firmware
 	merge_ninja_state "${layers[@]}"
-	if have "ccache-$shard.tar"; then
-		fetch "ccache-$shard.tar" "$WORK"
-		sudo tar -xf "$WORK/ccache-$shard.tar" -C "$CCACHE"
-	fi
+	[ "$wave" = package ] || load_ccache
 	df -h / | tail -n1
 	# Leaves the job enough time to upload the results
 	timeout --signal=INT --kill-after=10m "${BUILD_MINUTES:-280}m" \
@@ -572,20 +592,21 @@ compile() {
 	*) name=partial-$name ;;
 	esac
 	pack_out "$name"
-	sudo tar -C "$CCACHE" -cf "$WORK/result/ccache-$shard.tar" .
+	# Only what this build used: ccache sets the time of each file it finds
+	(cd "$CCACHE" && sudo find . -type f -newer "$WORK/ccache.start" -print0) |
+		sudo tar -C "$CCACHE" --null -T - -cf "$WORK/result/ccache-$shard.tar"
 	output ccache "$WORK/result/ccache-$shard.tar"
 }
 
 package() {
-	local product=$TOP/out/target/product/gts6lwifi images=$WORK/images goals image name
+	local product=$TOP/out/target/product/gts6lwifi images=$WORK/images image name
 	name=gts6lwifi-images-$(setting id).tar.zst
 	if [ -n "$(setting firmware)" ]; then name=$name.gpg; fi
 	if have "$name"; then
 		note "Images" "$name is there already"
 		return
 	fi
-	read -ra goals <<<"$(setting goals)"
-	build package package "${goals[@]}"
+	build package package ci-all
 	if [ "$build_status" -ne 0 ]; then
 		sudo umount "$TOP"
 		if [ -n "$(setting firmware)" ]; then

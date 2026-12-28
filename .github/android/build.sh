@@ -22,7 +22,7 @@ set -eo pipefail
 
 mapfile -t -d '' env <out/ci/env
 mkdir -p out/soong/.temp
-ccache -d /ccache -M 2G >/dev/null
+ccache -d /ccache -M 20G >/dev/null
 
 # A line now and then instead of one for each of some 100,000 steps
 (

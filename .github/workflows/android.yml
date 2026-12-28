@@ -69,33 +69,57 @@ jobs:
     secrets:
       FIRMWARE_TOKEN: ${{ secrets.FIRMWARE_TOKEN }}
 
-  base:
-    name: Base
+  wave1:
+    name: Wave 1
     needs: [setup, analyze]
     uses: ./.github/workflows/android-4-compile.yml
     with:
       setup: ${{ needs.setup.outputs.setup }}
-      wave: base
+      wave: wave1
 
-  compile:
-    name: Compile
-    needs: [setup, base]
+  wave2:
+    name: Wave 2
+    needs: [setup, wave1]
     uses: ./.github/workflows/android-4-compile.yml
     with:
       setup: ${{ needs.setup.outputs.setup }}
-      wave: compile
+      wave: wave2
 
-  link:
-    name: Link
-    needs: [setup, compile]
+  wave3:
+    name: Wave 3
+    needs: [setup, wave2]
     uses: ./.github/workflows/android-4-compile.yml
     with:
       setup: ${{ needs.setup.outputs.setup }}
-      wave: link
+      wave: wave3
+
+  wave4:
+    name: Wave 4
+    needs: [setup, wave3]
+    uses: ./.github/workflows/android-4-compile.yml
+    with:
+      setup: ${{ needs.setup.outputs.setup }}
+      wave: wave4
+
+  wave5:
+    name: Wave 5
+    needs: [setup, wave4]
+    uses: ./.github/workflows/android-4-compile.yml
+    with:
+      setup: ${{ needs.setup.outputs.setup }}
+      wave: wave5
+
+  wave6:
+    name: Wave 6
+    needs: [setup, wave5]
+    uses: ./.github/workflows/android-4-compile.yml
+    with:
+      setup: ${{ needs.setup.outputs.setup }}
+      wave: wave6
 
   package:
     name: Package
-    needs: [setup, link]
+    needs: [setup, wave6]
     uses: ./.github/workflows/android-5-package.yml
     with:
       setup: ${{ needs.setup.outputs.setup }}

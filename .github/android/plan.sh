@@ -18,7 +18,8 @@
 # host container, at the top of the source tree, of which it needs only out.
 # Leaves out/ci:
 #
-#   build.ninja  the build's ninja files, and a target for each shard (ci-<shard>)
+#   trim         the build's ninja files, with only the steps that the goals need
+#   build.ninja  those, and a target for each shard (ci-<shard>); ci-all is for the packaging
 #   plan.json    the shards
 
 set -eo pipefail
@@ -28,8 +29,8 @@ read -ra goals <<<"$GOALS"
 combined=(out/combined*.ninja)
 [ ${#combined[@]} -eq 1 ] || { echo "Which one of ${combined[*]}?" >&2; exit 1; }
 ulimit -s unlimited
-out/ci/ninja/bin/ninja -f "${combined[0]}" -t graph "${goals[@]}" >/tmp/graph
+python3 -I /ci/trim_ninja.py --out out/ci/trim "${combined[0]}" "${goals[@]}"
+out/ci/ninja/bin/ninja -f out/ci/trim/0.ninja -t graph ci-all >/tmp/graph
 ls -lh /tmp/graph
-free -m
 python3 -I /ci/plan_build.py --shards "$SHARDS" --timings "$TIMINGS" --private "$PRIVATE" \
-	--include "${combined[0]}" --ninja-file out/ci/build.ninja --plan out/ci/plan.json </tmp/graph
+	--include out/ci/trim/0.ninja --ninja-file out/ci/build.ninja --plan out/ci/plan.json </tmp/graph

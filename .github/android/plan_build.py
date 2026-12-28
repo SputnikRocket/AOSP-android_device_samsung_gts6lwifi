@@ -18,17 +18,17 @@
 Reads what the goals need as ninja itself sees it (ninja -t graph, on standard
 input), so nothing here depends on how Soong or Kati write their files. The
 steps are then divided into waves, one after the other, each with one or more
-shards that run at the same time:
+shards that run at the same time. A shard only has steps whose inputs are in
+earlier waves or in itself, so no two runners do the same work.
 
-  base     what many modules need: host tools, common headers, API stubs
-  compile  most of the rest, in as many shards as there are runners
-  link     what needs the results of several compile shards, and isn't needed
-           by another step like that
+There are two kinds of waves. One shard alone makes what many modules need, such
+as host tools and common headers. Several shards make all that doesn't need more
+than one of them. Of the waves that could come next, the one that gets most done
+in its time does, until another wave takes longer than it saves. Everything
+left, the images above all, is for the packaging.
 
-Everything else, the images above all, is left to the packaging. A shard only
-has steps whose inputs are in earlier waves or in itself, so no two runners do
-the same work. If the plan is wrong about a step, ninja still builds it where
-it is needed: a bad plan costs time, never a wrong build.
+If the plan is wrong about a step, ninja still builds it where it is needed: a
+bad plan costs time, never a wrong build.
 
 A step's cost is the time it took in the last build that has it, or else a
 guess by its rule.
@@ -55,7 +55,14 @@ DEFAULT_COST = 0.3
 
 # Consumers in this many modules are as good as any number
 MANY = 640
-BASE_THRESHOLDS = (10, 20, 40, 80, 160, 320, MANY)
+COMMON_THRESHOLDS = (10, 20, 40, 80, 160, 320, MANY)
+
+# The workflow has jobs for as many
+MAX_WAVES = 6
+# Seconds until a runner has its container and all layers, and to keep its results
+OVERHEAD = 600
+# Steps that a runner has going at a time
+PARALLEL = 5
 
 NODE = re.compile(r'^"(0x[0-9a-f]+)" \[label="(.*)"(, shape=ellipse)?\]$')
 LINK = re.compile(r'^"(0x[0-9a-f]+)" -> "(0x[0-9a-f]+)"(?: \[label=" (.*)"\])?')
@@ -162,74 +169,154 @@ def private_steps(graph, prefixes):
     return private
 
 
-def base_steps(graph, costs, private, budget):
-    """What many modules need, with all that it needs itself, within a budget."""
-    users = [set() for _ in range(len(graph))]
-    for step in reversed(range(len(graph))):
-        # A phony step only passes on who needs it
-        mine = users[step] if graph.rules[step] == "phony" else {graph.module(step)}
-        for need in graph.needs[step]:
-            if len(users[need]) < MANY:
-                users[need] |= mine
-    count = [len(u) for u in users]
-    for threshold in BASE_THRESHOLDS:
-        chosen = bytearray(len(graph))
+class Planner:
+    def __init__(self, graph, costs, private, shards):
+        self.graph = graph
+        self.costs = costs
+        self.private = private
+        self.shards = shards
+        self.done = bytearray(len(graph))
+
+    def left(self):
+        return sum(c for c, d in zip(self.costs, self.done) if not d)
+
+    def common(self, budget):
+        """A shard with what many modules need, and all that it needs itself."""
+        graph = self.graph
+        users = [set() for _ in range(len(graph))]
         for step in reversed(range(len(graph))):
-            if not chosen[step] and (count[step] < threshold or graph.rules[step] == "phony"):
+            if self.done[step]:
                 continue
-            if private[step]:
-                chosen[step] = 0
-                continue
-            chosen[step] = 1
+            # A phony step only passes on who needs it
+            mine = users[step] if graph.rules[step] == "phony" else {graph.module(step)}
             for need in graph.needs[step]:
-                chosen[need] = 1
-        if sum(c for c, use in zip(costs, chosen) if use) <= budget:
-            break
-    return chosen
+                if len(users[need]) < MANY:
+                    users[need] |= mine
+        count = [len(u) for u in users]
+        for threshold in COMMON_THRESHOLDS:
+            chosen = bytearray(len(graph))
+            for step in reversed(range(len(graph))):
+                if self.done[step] or self.private[step]:
+                    chosen[step] = 0
+                    continue
+                if not chosen[step] and (count[step] < threshold or graph.rules[step] == "phony"):
+                    continue
+                chosen[step] = 1
+                for need in graph.needs[step]:
+                    chosen[need] = 1
+            if sum(c for c, use in zip(self.costs, chosen) if use) <= budget:
+                return [[s for s, use in enumerate(chosen) if use and graph.rules[s] != "phony"]]
+        return []
 
+    def parallel(self, limit):
+        """Shards of steps that hang together, in groups that cost up to a limit.
 
-def partition(graph, costs, todo, done, count):
-    """Shards for the steps to do that need no more than what is done.
+        A step joins all groups that it needs into one. If that one would cost
+        too much, the step has to wait for the next wave.
+        """
+        graph, costs, done = self.graph, self.costs, self.done
+        group = list(range(len(graph)))
+        total = [0.0] * len(graph)
+        # The groups that a step needs, by any of their steps; None: it waits
+        reach = [()] * len(graph)
 
-    A step goes to the shard that has what it needs. One that needs nothing of
-    this wave goes to the shard being filled, one that needs several shards has
-    to wait for the next wave. Returns a shard, or None, for each step.
-    """
-    limit = sum(c for c, use in zip(costs, todo) if use) / count
-    best = None
-    for _ in range(4):
-        place = [None] * len(graph)
-        reach = [0] * len(graph)    # the shards a step needs, as bits
-        load = [0.0] * count
-        current = 0
+        def find(step):
+            while group[step] != step:
+                group[step] = group[group[step]]
+                step = group[step]
+            return step
+
         for step in range(len(graph)):
             if done[step]:
                 continue
-            bits = 0
+            groups = set()
             for need in graph.needs[step]:
-                bits |= reach[need]
-            if graph.rules[step] == "phony":
-                reach[step] = bits
-                continue
-            if todo[step] and not bits:
-                while load[current] >= limit and current < count - 1:
-                    current += 1
-                shard = current
-            elif todo[step] and bits > 0 and not bits & (bits - 1):
-                shard = bits.bit_length() - 1
+                if reach[need] is None:
+                    groups = None
+                    break
+                groups.update(map(find, reach[need]))
+            cost = costs[step]
+            if groups is not None and len(groups) > 1:
+                if sum(total[g] for g in groups) + cost > limit:
+                    groups = None
+            if groups is None or self.private[step]:
+                reach[step] = None
+            elif graph.rules[step] == "phony":
+                reach[step] = tuple(groups)
             else:
-                shard = None
-            if shard is None:
-                reach[step] = -1    # in no shard: whatever needs it waits, too
-            else:
-                place[step] = shard
-                reach[step] = 1 << shard
-                load[shard] += costs[step]
-        if best is None or max(load) < best[0] and sum(load) >= 0.95 * best[1]:
-            best = (max(load), sum(load), place)
-        # What has to wait makes room: fill the shards less
-        limit = (limit + sum(load) / count) / 2
-    return best[2]
+                into = max(groups, key=total.__getitem__, default=step)
+                if groups and total[into] + cost > limit:
+                    reach[step] = None
+                    continue
+                for other in groups:
+                    if other != into:
+                        group[other] = into
+                        total[into] += total[other]
+                group[step] = into
+                total[into] += cost
+                reach[step] = (into,)
+
+        members = {}
+        for step in range(len(graph)):
+            if not done[step] and reach[step] is not None and graph.rules[step] != "phony":
+                members.setdefault(find(step), []).append(step)
+        shards = [[] for _ in range(self.shards)]
+        load = [0.0] * self.shards
+        for root in sorted(members, key=lambda r: -total[r]):
+            shard = load.index(min(load))
+            shards[shard] += members[root]
+            load[shard] += total[root]
+        return [sorted(s) for s in shards if s]
+
+    def seconds(self, steps):
+        """How long a runner takes: at least its longest chain of steps."""
+        end = {}
+        for step in steps:
+            end[step] = self.costs[step] + max(
+                (end.get(n, 0) for n in self.graph.needs[step]), default=0)
+        return max(max(end.values(), default=0), sum(self.costs[s] for s in steps) / PARALLEL)
+
+    def next_wave(self):
+        """The shards that get most done in their time, and that time."""
+        left = self.left()
+        waves = [self.common(left * part) for part in (0.02, 0.05, 0.1)]
+        waves += [self.parallel(left / self.shards * part) for part in (0.1, 0.3, 0.6, 1)]
+        best = None
+        for shards in waves:
+            if shards:
+                time = OVERHEAD + max(self.seconds(s) for s in shards)
+                rate = sum(self.costs[s] for shard in shards for s in shard) / time
+                if best is None or rate > best[0]:
+                    best = (rate, time, shards)
+        return best and best[1:]
+
+    def finish(self, shards):
+        for shard in shards:
+            for step in shard:
+                self.done[step] = 1
+        # A phony step is done when all that it needs is
+        for step in range(len(self.graph)):
+            if self.graph.rules[step] == "phony":
+                self.done[step] = all(self.done[n] for n in self.graph.needs[step])
+
+    def rest(self):
+        return [s for s in range(len(self.graph)) if not self.done[s]]
+
+    def waves(self):
+        """The waves, and the seconds that all of the build takes."""
+        waves = []
+        time = 0
+        best = (OVERHEAD + self.seconds(self.rest()), 0)
+        while len(waves) < MAX_WAVES and (wave := self.next_wave()):
+            waves.append(wave[1])
+            time += wave[0]
+            self.finish(wave[1])
+            best = min(best, (time + OVERHEAD + self.seconds(self.rest()), len(waves)))
+        waves = waves[:best[1]]
+        self.done = bytearray(len(self.graph))
+        for shards in waves:
+            self.finish(shards)
+        return waves, best[0]
 
 
 def main():
@@ -256,57 +343,39 @@ def main():
     print(f"{len(graph)} steps, {total / 3600:.1f} hours, {known} timed before, "
           f"{sum(private)} private")
 
-    done = bytearray(len(graph))
-    waves = []
-
-    def add_wave(name, todo, count):
-        place = partition(graph, costs, todo, done, count)
-        shards = []
-        for shard in range(count):
-            steps = [s for s, p in enumerate(place) if p == shard]
-            if steps:
-                shards.append({"name": f"{name}-{len(shards) + 1}", "steps": len(steps),
-                               "cost": round(sum(costs[s] for s in steps)),
-                               "targets": [graph.outputs[s][0] for s in steps]})
-                for step in steps:
-                    done[step] = 1
-        # A phony step is done when all that it needs is
-        for step in range(len(graph)):
-            if graph.rules[step] == "phony" and all(done[n] for n in graph.needs[step]):
-                done[step] = 1
-        waves.append({"name": name, "shards": shards})
-        for shard in shards:
-            print(f"{shard['name']}: {shard['steps']} steps, {shard['cost'] / 3600:.2f} hours")
-
-    def rest():
-        return bytearray(not d and not p for d, p in zip(done, private))
-
-    def cost_of(steps):
-        return sum(c for c, use in zip(costs, steps) if use)
-
-    # As much as a compile shard has, so that the waves take about as long
-    add_wave("base", base_steps(graph, costs, private, total / (args.shards + 1)), 1)
-    add_wave("compile", rest(), args.shards)
-    left = cost_of(rest())
-    add_wave("link", rest(), max(1, min(args.shards, round(left / total * args.shards * 2))))
-    left = sum(c for c, d in zip(costs, done) if not d)
-    print(f"packaging: {done.count(0)} steps, {left / 3600:.2f} hours")
+    planner = Planner(graph, costs, private, args.shards)
+    waves, time = planner.waves()
+    plan = []
+    targets = {}
+    for number, shards in enumerate(waves, 1):
+        plan.append({"name": f"wave{number}", "shards": []})
+        for i, steps in enumerate(shards, 1):
+            name = f"wave{number}-{i}"
+            targets[name] = [graph.outputs[s][0] for s in steps]
+            plan[-1]["shards"].append({"name": name, "steps": len(steps),
+                                       "cost": round(sum(costs[s] for s in steps))})
+            print(f"{name}: {len(steps)} steps, {sum(costs[s] for s in steps) / 3600:.2f} hours, "
+                  f"in {planner.seconds(steps) / 3600:.2f}")
+    rest = planner.rest()
+    left = planner.left()
+    print(f"packaging: {len(rest)} steps, {left / 3600:.2f} hours, "
+          f"in {planner.seconds(rest) / 3600:.2f}")
+    print(f"All of it should take {time / 3600:.1f} hours, "
+          f"and no less than {planner.seconds(range(len(graph))) / 3600:.1f} on one runner")
 
     with open(args.ninja_file, "w", encoding="utf-8") as ninja:
         # Android's ninja only lets a step that makes no file need others like it
         ninja.write(f"include {args.include}\n"
                     "rule ci-shard\n  command = true\n  phony_output = true\n")
-        for wave in waves:
-            for shard in wave["shards"]:
-                targets = shard.pop("targets")
-                ninja.write(f"build ci-{shard['name']}: ci-shard")
-                for target in targets:
-                    escaped = target.replace("$", "$$").replace(" ", "$ ").replace(":", "$:")
-                    ninja.write(f" $\n  {escaped}")
-                ninja.write("\n")
+        for name, files in targets.items():
+            ninja.write(f"build ci-{name}: ci-shard")
+            for file in files:
+                escaped = file.replace("$", "$$").replace(" ", "$ ").replace(":", "$:")
+                ninja.write(f" $\n  {escaped}")
+            ninja.write("\n")
     pathlib.Path(args.plan).write_text(json.dumps(
-        {"steps": len(graph), "cost": round(total), "packaging": round(left), "waves": waves},
-        indent=1))
+        {"steps": len(graph), "cost": round(total), "packaging": round(left),
+         "seconds": round(time), "waves": plan}, indent=1))
 
 
 if __name__ == "__main__":
