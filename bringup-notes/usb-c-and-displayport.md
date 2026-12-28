@@ -136,3 +136,6 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-28 `2362763` **usb: Turn the webcam and accessory mode on**
   AOSP has both as programs; accessory mode takes a patch to its release flags.
+
+- 2026-12-28 `f476627` **usb: Set the gadget up before the USB gadget HAL starts**
+  init starts the HALs before it runs this script's boot trigger.
