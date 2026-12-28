@@ -194,3 +194,10 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-28 `c9fcb4b` **wifi: Use a random address for each Wi-Fi Direct group**
   The address used to find other devices stays the factory's. To be tested.
+
+- 2026-12-28 `8e0c2ae` **wifi/hal: Measure the distance to access points**
+  Android's Wi-Fi RTT, which stock didn't offer to apps, with access points
+  that support 802.11mc. Tried on simulated radios (mac80211_hwsim); to be
+  tested on the tablet. All distances may be off by the same amount, as the
+  radio's own delay isn't calibrated here: an app that ranges two known
+  distances shows it.
