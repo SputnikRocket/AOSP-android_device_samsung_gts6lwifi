@@ -68,6 +68,7 @@ class CameraInfo {
     bool isFront() const;
     float aperture() const;
     float focalLength() const;
+    int32_t orientation() const;  // ANDROID_SENSOR_ORIENTATION
     // Whether the lens can be focused at a distance
     bool hasFocusDistance() const { return mMinFocusDiopters > 0; }
     // The nearest and the farthest distance, in diopters, that are in focus
@@ -79,6 +80,13 @@ class CameraInfo {
     Size pixelArray() const { return mPixelArray; }
     libcamera::PixelFormat rawFormat() const { return mModes.rawFormat; }
     float pixelMicrometers() const;
+
+    // The sensor's lines behind frames of a size
+    struct Readout {
+        int32_t lines;        // that have pixels
+        int32_t frameLength;  // with those in between frames, at the highest rate
+    };
+    Readout readoutOf(Size frameSize) const;
 
     // The part of the active array that a request's pictures show
     Rect cropRegion(const CameraMetadata& settings) const;

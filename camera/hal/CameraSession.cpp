@@ -38,8 +38,9 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
-#include <span>
+#include <numeric>
 #include <optional>
+#include <span>
 #include <string>
 
 #include "Status.h"
@@ -148,6 +149,11 @@ std::vector<uint8_t> makeExif(const CameraMetadata& metadata, Size size,
     return std::vector<uint8_t>(app1, app1 + exif->getApp1Length());
 }
 
+uint8_t stabilizationMode(const CameraMetadata& settings) {
+    const camera_metadata_ro_entry entry = settings.find(ANDROID_CONTROL_VIDEO_STABILIZATION_MODE);
+    return entry.count > 0 ? entry.data.u8[0] : ANDROID_CONTROL_VIDEO_STABILIZATION_MODE_OFF;
+}
+
 int jpegQuality(const CameraMetadata& metadata, uint32_t tag) {
     const camera_metadata_ro_entry entry = metadata.find(tag);
     return entry.count > 0 ? std::clamp<int>(entry.data.u8[0], 1, 100) : 95;
@@ -182,7 +188,8 @@ CameraSession::CameraSession(const CameraInfo& info,
     : mInfo(info),
       mManager(std::move(manager)),
       mCamera(std::move(camera)),
-      mCallback(std::move(callback)) {
+      mCallback(std::move(callback)),
+      mGyroscope(info.isFront(), info.orientation()) {
     mCamera->requestCompleted.connect(this, &CameraSession::onRequestCompleted);
 }
 
@@ -266,6 +273,7 @@ ScopedAStatus CameraSession::configureStreams(const StreamConfiguration& configu
         }
         if (stream.format == PixelFormat::IMPLEMENTATION_DEFINED) {
             const bool video = has(stream.usage, BufferUsage::VIDEO_ENCODER);
+            info.isVideo = video;
             info.encoding = video ? Encoding::BT709_LIMITED : Encoding::BT601_FULL;
             halStream.overrideFormat = PixelFormat::YCBCR_420_888;
             halStream.overrideDataSpace =
@@ -275,6 +283,11 @@ ScopedAStatus CameraSession::configureStreams(const StreamConfiguration& configu
         }
         streams[stream.id] = info;
         halStreams->push_back(std::move(halStream));
+    }
+    // An app that gets its video through the GPU has no stream for the encoder
+    if (std::none_of(streams.begin(), streams.end(),
+                     [](const auto& stream) { return stream.second.isVideo; })) {
+        for (auto& [id, stream] : streams) stream.isVideo = !stream.isJpeg && !stream.isRaw;
     }
 
     // The buffers of streams that are gone, or are others now
@@ -395,10 +408,16 @@ bool CameraSession::configureCamera(Size frameSize, bool raw) {
     mProcessingThread.sync();
     if (!imported) return false;
 
-    // The shortest frame is about as long as the sensor takes to read one
     const libcamera::ControlInfoMap& available = mCamera->controls();
     const auto limits = available.find(&libcamera::controls::FrameDurationLimits);
-    mReadoutNs = limits != available.end() ? limits->second.min().get<int64_t>() * 1000 : 0;
+    const int64_t shortestUs = limits != available.end() ? limits->second.min().get<int64_t>() : 0;
+    mReadout = mInfo.readoutOf(frameSize);
+    mLineNs = static_cast<float>(shortestUs) * 1000 / static_cast<float>(mReadout.frameLength);
+    const float pixelsPerMillimeter = 1000 / mInfo.pixelMicrometers() *
+                                      static_cast<float>(frameSize.width) /
+                                      static_cast<float>(mInfo.activeArray().width);
+    mStabilizer =
+            std::make_unique<Stabilizer>(frameSize, mInfo.focalLength() * pixelsPerMillimeter);
     mTranslator = std::make_unique<ControlTranslator>(mInfo, available, frameSize);
     mSlots = std::move(slots);
     mFrameSize = frameSize;
@@ -440,6 +459,7 @@ void CameraSession::stopCamera() {
     if (mRunning) {
         // Completes all requests, as cancelled if they weren't processed yet
         mCamera->stop();
+        mGyroscope.stop();
         mRunning = false;
     }
     mProcessingThread.sync();
@@ -564,6 +584,12 @@ CameraSession::Status CameraSession::processRequest(const CaptureRequest& reques
         returnSlot(slot);
         notifyError(0, -1, ErrorCode::ERROR_DEVICE);
         return Status::INTERNAL_ERROR;
+    }
+    // Only while it is needed: it takes the sensors' processor and the CPU
+    if (stabilizationMode(mSettings) != ANDROID_CONTROL_VIDEO_STABILIZATION_MODE_OFF) {
+        mGyroscope.start();
+    } else {
+        mGyroscope.stop();
     }
     return Status::OK;
 }
@@ -694,13 +720,15 @@ void CameraSession::processFrame(Slot* slot) {
 
     // libcamera has the time when the frame was in memory. Android wants the
     // start of its first line's exposure, and never one twice.
+    const auto readoutLengthNs = static_cast<int64_t>(mLineNs * static_cast<float>(mReadout.lines));
     const int64_t readoutNs =
             request.metadata().get(libcamera::controls::SensorTimestamp).value_or(monotonicNs()) -
-            mReadoutNs;
+            readoutLengthNs;
     const int64_t exposureNs = metadata.find(ANDROID_SENSOR_EXPOSURE_TIME).data.i64[0];
     const int64_t timestampNs = std::max(readoutNs - exposureNs, mLastTimestampNs + 1);
     mLastTimestampNs = timestampNs;
     metadata.update(ANDROID_SENSOR_TIMESTAMP, &timestampNs, 1);
+    metadata.update(ANDROID_SENSOR_ROLLING_SHUTTER_SKEW, &readoutLengthNs, 1);
 
     NotifyMsg shutter;
     shutter.set<NotifyMsg::Tag::shutter>(ShutterMsg{.frameNumber = capture.frameNumber,
@@ -708,12 +736,13 @@ void CameraSession::processFrame(Slot* slot) {
                                                     .readoutTimestamp = timestampNs + exposureNs});
     mCallback->notify({shutter});
 
-    const Size array = mInfo.activeArray();
     const Rect region = mInfo.cropRegion(metadata);
     const int32_t regionValues[] = {
             static_cast<int32_t>(region.left), static_cast<int32_t>(region.top),
             static_cast<int32_t>(region.width), static_cast<int32_t>(region.height)};
     metadata.update(ANDROID_SCALER_CROP_REGION, regionValues, 4);
+
+    followMotion(capture, region, readoutNs - exposureNs, readoutNs);
 
     // All the pictures of the frame, then the results
     GpuProcessor::Settings settings = processingSettings(metadata);
@@ -723,8 +752,7 @@ void CameraSession::processFrame(Slot* slot) {
     std::vector<Photo> photos;
     std::vector<int32_t> failedStreams;
     for (Output& output : capture.outputs) {
-        const Rect crop =
-                activeArrayToFrame(cropToAspect(region, output.stream.size), array, mFrameSize);
+        const Rect crop = cropFor(output.stream, region);
         if (output.stream.isJpeg) {
             photos.push_back(preparePhoto(capture.frameNumber, metadata, std::move(output),
                                           *slot->frame, crop, settings));
@@ -732,10 +760,10 @@ void CameraSession::processFrame(Slot* slot) {
         }
         const bool filled =
                 waitForFence(&output.acquireFence) &&
-                (output.stream.isRaw
-                         ? copyRawFrame(*slot->rawFrame, output)
-                         : drawPicture(*slot->frame, *output.buffer, output.stream.size, crop,
-                                       output.stream.encoding, settings));
+                (output.stream.isRaw ? copyRawFrame(*slot->rawFrame, output)
+                                     : drawPicture(*slot->frame, *output.buffer, output.stream.size,
+                                                   crop, isStabilized(metadata, output.stream),
+                                                   output.stream.encoding, settings));
         if (!filled) failedStreams.push_back(output.streamId);
         finished.push_back(finishBuffer(&output, filled));
     }
@@ -759,6 +787,39 @@ void CameraSession::processFrame(Slot* slot) {
         auto shared = std::make_shared<Photo>(std::move(photo));
         mPhotoThread.post([this, shared] { compressPhoto(shared.get()); });
     }
+}
+
+bool CameraSession::isStabilized(const CameraMetadata& settings, const StreamInfo& stream) {
+    switch (stabilizationMode(settings)) {
+        case ANDROID_CONTROL_VIDEO_STABILIZATION_MODE_ON:
+            return stream.isVideo;
+        case ANDROID_CONTROL_VIDEO_STABILIZATION_MODE_PREVIEW_STABILIZATION:
+            // Photos too, to show the same as the preview
+            return !stream.isRaw;
+        default:
+            return false;
+    }
+}
+
+Rect CameraSession::cropFor(const StreamInfo& stream, const Rect& region) const {
+    return activeArrayToFrame(cropToAspect(region, stream.size), mInfo.activeArray(), mFrameSize);
+}
+
+void CameraSession::followMotion(const Capture& capture, const Rect& region,
+                                 int64_t exposureStartNs, int64_t exposureEndNs) {
+    std::vector<Rect> crops;
+    for (const Output& output : capture.outputs) {
+        if (isStabilized(capture.settings, output.stream)) {
+            crops.push_back(cropFor(output.stream, region));
+        }
+    }
+    if (crops.empty()) return;
+
+    // Wide frames are the middle of what the sensor reads
+    const auto linesAbove = static_cast<float>(mReadout.lines - mFrameSize.height) / 2;
+    const int64_t firstLineNs = std::midpoint(exposureStartNs, exposureEndNs) +
+                                static_cast<int64_t>(linesAbove * mLineNs);
+    mStabilizer->nextFrame(mGyroscope.motion(), {firstLineNs, mLineNs}, crops);
 }
 
 bool CameraSession::copyRawFrame(const RawFrame& frame, const Output& output) {
@@ -811,12 +872,17 @@ GpuProcessor::Settings CameraSession::processingSettings(const CameraMetadata& s
 }
 
 bool CameraSession::drawPicture(const GpuProcessor::Frame& frame, GrallocBuffer& buffer, Size size,
-                                const Rect& crop, Encoding encoding,
+                                const Rect& crop, bool stabilized, Encoding encoding,
                                 GpuProcessor::Settings settings) {
     const GpuProcessor::Picture* const picture = buffer.picture(*mProcessor, size);
     if (picture == nullptr) return false;
-    settings.crop = crop;
+    settings.crop = stabilized ? Stabilizer::shownPart(crop) : crop;
     settings.encoding = encoding;
+    Warp warp;
+    if (stabilized) {
+        warp = mStabilizer->warp(crop);
+        settings.warp = &warp;
+    }
     return mProcessor->draw(frame, *picture, settings);
 }
 
@@ -836,6 +902,8 @@ CameraSession::Photo CameraSession::preparePhoto(int32_t frameNumber,
         thumbnail.data.i32[0] <= size.width && thumbnail.data.i32[1] <= size.height) {
         thumbnailSize = {thumbnail.data.i32[0] & ~1, thumbnail.data.i32[1] & ~1};
     }
+
+    const bool stabilized = isStabilized(metadata, photo.output.stream);
 
     // Reuse the last photo's buffers, if they are free and fit
     PhotoBuffers& pictures = photo.pictures;
@@ -858,12 +926,12 @@ CameraSession::Photo CameraSession::preparePhoto(int32_t frameNumber,
         pictures.thumbnailSize = thumbnailSize;
     }
 
-    photo.failed = !pictures.main ||
-                   !drawPicture(frame, *pictures.main, size, crop, Encoding::BT601_FULL, settings);
+    photo.failed = !pictures.main || !drawPicture(frame, *pictures.main, size, crop, stabilized,
+                                                  Encoding::BT601_FULL, settings);
     // A photo without its thumbnail is still one
     if (pictures.thumbnail &&
         !drawPicture(frame, *pictures.thumbnail, thumbnailSize, cropToAspect(crop, thumbnailSize),
-                     Encoding::BT601_FULL, settings)) {
+                     stabilized, Encoding::BT601_FULL, settings)) {
         pictures.thumbnail->releasePicture();
         pictures.thumbnail.reset();
         pictures.thumbnailSize = {};
