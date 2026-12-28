@@ -33,7 +33,8 @@
  *  - the channels usable for each interface mode, under the current
  *    regulatory domain, from which Android picks its access point's;
  *  - the driver and firmware versions, for bug reports;
- *  - wake on WLAN, so that the tablet stays connected while it sleeps.
+ *  - wake on WLAN, so that the tablet stays connected while it sleeps;
+ *  - another interface for the access point beside the station's.
  *
  * The rest is left to the HAL's stubs (WIFI_ERROR_NOT_SUPPORTED): Android
  * then uses wpa_supplicant, hostapd and nl80211 itself, as it does with no HAL.
@@ -693,6 +694,62 @@ wifi_error halGetSupportedFeatureSet(wifi_interface_handle iface, feature_set* s
     return WIFI_SUCCESS;
 }
 
+/*
+ * The first interface is the driver's own. Android asks for others, for an
+ * access point while the first stays connected to a network. The driver gives
+ * them an address, which Android replaces.
+ */
+wifi_error halCreateVirtualInterface(wifi_handle handle, const char* ifname,
+                                     wifi_interface_type iface_type) {
+    nl80211_iftype type;
+
+    if (!handle || !ifname) return WIFI_ERROR_INVALID_ARGS;
+    if (if_nametoindex(ifname)) return WIFI_SUCCESS;
+
+    switch (iface_type) {
+        case WIFI_INTERFACE_TYPE_STA:
+            type = NL80211_IFTYPE_STATION;
+            break;
+        case WIFI_INTERFACE_TYPE_AP:
+            type = NL80211_IFTYPE_AP;
+            break;
+        default:
+            return WIFI_ERROR_NOT_SUPPORTED;
+    }
+
+    const unsigned int first = if_nametoindex(wlanIfaceName().c_str());
+    if (!first) return WIFI_ERROR_NOT_AVAILABLE;
+
+    const int err = nl80211Request(
+            NL80211_CMD_NEW_INTERFACE, 0,
+            [&](nl_msg* msg) {
+                if (nla_put_u32(msg, NL80211_ATTR_IFINDEX, first) < 0 ||
+                    nla_put_string(msg, NL80211_ATTR_IFNAME, ifname) < 0)
+                    return -1;
+                return nla_put_u32(msg, NL80211_ATTR_IFTYPE, type);
+            },
+            nullptr, nullptr);
+    if (err < 0) ALOGE("Cannot create %s: %s", ifname, strerror(-err));
+
+    return errnoToWifiError(err);
+}
+
+wifi_error halDeleteVirtualInterface(wifi_handle handle, const char* ifname) {
+    if (!handle || !ifname) return WIFI_ERROR_INVALID_ARGS;
+    if (ifname == wlanIfaceName()) return WIFI_SUCCESS;
+
+    const unsigned int ifindex = if_nametoindex(ifname);
+    if (!ifindex) return WIFI_SUCCESS;
+
+    const int err = nl80211Request(
+            NL80211_CMD_DEL_INTERFACE, 0,
+            [ifindex](nl_msg* msg) { return nla_put_u32(msg, NL80211_ATTR_IFINDEX, ifindex); },
+            nullptr, nullptr);
+    if (err < 0) ALOGE("Cannot delete %s: %s", ifname, strerror(-err));
+
+    return errnoToWifiError(err);
+}
+
 // The regulatory domain is global: the interface doesn't matter
 wifi_error halSetCountryCode(wifi_interface_handle /*iface*/, const char* country_code) {
     if (!country_code || strlen(country_code) != 2) return WIFI_ERROR_INVALID_ARGS;
@@ -799,6 +856,8 @@ wifi_error init_wifi_vendor_hal_func_table(wifi_hal_fn* fn) {
     fn->wifi_get_usable_channels = halGetUsableChannels;
     fn->wifi_get_driver_version = halGetDriverVersion;
     fn->wifi_get_firmware_version = halGetFirmwareVersion;
+    fn->wifi_virtual_interface_create = halCreateVirtualInterface;
+    fn->wifi_virtual_interface_delete = halDeleteVirtualInterface;
 
     return WIFI_SUCCESS;
 }
