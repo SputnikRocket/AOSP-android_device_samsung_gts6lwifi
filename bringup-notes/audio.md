@@ -462,3 +462,9 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-28 `44c685b` **audio: Play 24 bits on the speakers**
   With the kernel's commit of the same day. To be tested: the speakers are as
   loud as before.
+
+- 2026-12-28 `2a265a2` **audio: Cancel the speakers' echo in calls**
+  On a PC, with a made-up room, the echo comes out at least 20 dB quieter, and
+  the voice as loud as it was. Needs `patches/apply.sh` before the build. To be
+  tested: a video call on the speakers, at a high volume, where the other side
+  doesn't hear itself.
