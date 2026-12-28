@@ -264,3 +264,16 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-27 `2126fde` **power: Add the fixed performance mode**
   The power HAL's test failed for want of it on the tablet (build 161). Not
   run again yet.
+
+- 2026-12-28 `c9f64b6` **health: Wake up once an hour in suspend**
+  AOSP's health HAL wakes the tablet every ten minutes on battery, to see
+  whether it runs empty. Stock looks once an hour. The kernel now has the
+  fuel gauge wake the tablet at 15%, at each percent below, and for a low
+  voltage, so the HAL needn't look more often than stock.
+
+- 2026-12-28 `121eb74` **power: Charge slower while the tablet is warm and its screen on**
+  Stock's heat policy charges with 1 A from 38 degrees at the skin while the
+  screen is on, and doesn't hold back with the screen off. Only the steps at
+  41 and 43 degrees were there, as the thermal HAL doesn't know of the
+  screen. The power HAL knows of both, so have it lower the charger's
+  current.
