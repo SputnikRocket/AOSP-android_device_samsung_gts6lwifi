@@ -15,6 +15,8 @@ The encoders are H.264, VP8 and HEVC, the last with 10 bits per sample for HDR10
 and HLG, too, which stock doesn't have. The streams say which colours they
 have, and an app's bounds for the quantization and intra refresh reach the
 driver (to be tested; needs the patches and the kernel's encoder controls).
+MPEG-2 is decoded too, and apps can ask the other decoders for a low latency
+(to be tested).
 
 See also: the kernel tree's bringup-notes/video-codecs.md, for the other tree's side, where it has one.
 
@@ -213,3 +215,10 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   V4L2 has no number for HLG, so v4l2_codec2 writes it into the stream's
   header. Tried on a PC with streams of x265's: FFmpeg reads HLG from them, and
   the pictures are the same as before.
+
+- 2026-12-28 `004b69b` **media: Add the MPEG-2 decoder**
+  To be tested on the tablet, as the one below, with interlaced video as well.
+
+- 2026-12-28 `ee83e8d` **media: Decode with a low latency for apps that ask for it**
+  Which videos reorder frames was tried on a PC, with streams of x264's and
+  x265's and with random changes to them.
