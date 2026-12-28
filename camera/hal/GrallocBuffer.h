@@ -62,6 +62,18 @@ class GrallocBuffer {
         return true;
     }
 
+    // Runs `use` with the lines of a RAW16 buffer, to write, and their stride
+    // in bytes. Returns what it does.
+    template <typename F>
+    bool writeRaw16(Size size, F use) {
+        size_t stride = 0;
+        uint8_t* const data = lockRaw16(size, &stride);
+        if (data == nullptr) return false;
+        const bool succeeded = use(data, stride);
+        unlock();
+        return succeeded;
+    }
+
     // The buffer for the GPU, which imports it the first time. The caller has
     // to release it, on the processor's thread, before the processor goes.
     GpuProcessor::Picture* picture(GpuProcessor& processor, Size size);
@@ -71,6 +83,7 @@ class GrallocBuffer {
     GrallocBuffer() = default;
     std::optional<Nv12View> lockNv12(Size size);
     uint8_t* lockBlob(size_t size);
+    uint8_t* lockRaw16(Size size, size_t* stride);
     void unlock();
 
     buffer_handle_t mHandle = nullptr;

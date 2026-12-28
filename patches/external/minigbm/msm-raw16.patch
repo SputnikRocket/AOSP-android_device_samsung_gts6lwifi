@@ -1,0 +1,22 @@
+minigbm: msm: Add RAW16
+
+Camera apps get raw frames, for DNG files, in buffers of this format, which
+the camera HAL writes with the CPU. Only the backend for virtual machines had
+it.
+
+---
+diff --git a/msm.c b/msm.c
+index ee585c7..8d2e060 100644
+--- a/msm.c
++++ b/msm.c
+@@ -266,6 +266,10 @@ static int msm_init(struct driver *drv)
+ 	drv_modify_combination(drv, DRM_FORMAT_YVU420, &LINEAR_METADATA,
+ 			       BO_USE_CAMERA_READ | BO_USE_CAMERA_WRITE);
+ 
++	/* Android's RAW16, for the raw frames of cameras. The CPU reads them. */
++	drv_add_combination(drv, DRM_FORMAT_R16, &LINEAR_METADATA,
++			    BO_USE_CAMERA_READ | BO_USE_CAMERA_WRITE | BO_USE_SW_MASK);
++
+ 	/* Android CTS tests require this. */
+ 	drv_add_combination(drv, DRM_FORMAT_BGR888, &LINEAR_METADATA, BO_USE_SW_MASK);
+ 

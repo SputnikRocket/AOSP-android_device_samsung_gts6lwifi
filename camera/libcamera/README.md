@@ -79,6 +79,9 @@ Device specifics:
 * **Errors.** [`40-debayer-egl-error.patch`](../../patches/external/libcamera-upstream/40-debayer-egl-error.patch)
   gives a frame back that the GPU couldn't process, marked as failed, instead
   of keeping its buffers.
+  [`75-simple-failed-frames.patch`](../../patches/external/libcamera-upstream/75-simple-failed-frames.patch)
+  does so for one that the camera subsystem couldn't capture, which mixed up
+  the frames after it if there was a raw stream.
 * **White balance.** [`27-awb-hold.patch`](../../patches/external/libcamera-upstream/27-awb-hold.patch)
   has `AwbEnable` keep the last values when it is turned off, for Android's
   lock, and [`67-ccm-hold.patch`](../../patches/external/libcamera-upstream/67-ccm-hold.patch)
