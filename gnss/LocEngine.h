@@ -87,6 +87,10 @@ class LocEngine {
     // positions, satellites, NMEA and batches are no longer wanted.
     void SetEnabled(bool enabled);
 
+    // Whether others than Android may get positions, over the mobile network.
+    // They may not, until it's allowed.
+    void SetNetworkAccess(bool allowed);
+
     // A session runs while there are positions or measurements to report
     void SetPositionConfig(const SessionConfig& config);
     void SetPositionsWanted(bool wanted);
@@ -140,6 +144,7 @@ class LocEngine {
     void OnConnected();
     void OnDisconnected();
     void OnIndication(uint16_t message, const QmiFields& fields);
+    LocLock WantedLock() const;
     std::optional<SessionConfig> WantedSession() const;
     uint64_t WantedEvents() const;
     void Update();
@@ -154,6 +159,7 @@ class LocEngine {
 
     // All below are the client's thread's own. What's wanted:
     bool enabled_ = false;
+    bool network_access_ = false;
     SessionConfig position_config_;
     bool positions_wanted_ = false;
     bool satellites_wanted_ = false;

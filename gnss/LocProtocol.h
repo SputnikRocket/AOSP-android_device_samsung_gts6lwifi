@@ -121,8 +121,10 @@ enum class LocStatus : uint32_t {
 
 const char* ToString(LocStatus status);
 
+// Whose requests for positions the engine refuses
 enum class LocLock : uint32_t {
     kNone = 1,
+    kNetwork = 3,  // those that come in over the mobile network
     kAll = 4,
 };
 

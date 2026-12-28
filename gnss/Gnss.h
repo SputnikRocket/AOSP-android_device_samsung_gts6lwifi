@@ -33,6 +33,7 @@
 #include "GnssMeasurementInterface.h"
 #include "GnssPowerIndication.h"
 #include "GnssPsds.h"
+#include "GnssVisibilityControl.h"
 #include "LocEngine.h"
 #include "MinimalExtensions.h"
 

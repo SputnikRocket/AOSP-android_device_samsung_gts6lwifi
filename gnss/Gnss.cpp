@@ -204,7 +204,7 @@ ScopedAStatus Gnss::getExtensionGnssDebug(std::shared_ptr<aidl_gnss::IGnssDebug>
 
 ScopedAStatus Gnss::getExtensionGnssVisibilityControl(
         std::shared_ptr<aidl_gnss::visibility_control::IGnssVisibilityControl>* _aidl_return) {
-    *_aidl_return = ndk::SharedRefBase::make<GnssVisibilityControl>();
+    *_aidl_return = ndk::SharedRefBase::make<GnssVisibilityControl>(&engine_);
     return ScopedAStatus::ok();
 }
 

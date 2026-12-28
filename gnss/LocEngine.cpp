@@ -87,6 +87,13 @@ void LocEngine::SetEnabled(bool enabled) {
     });
 }
 
+void LocEngine::SetNetworkAccess(bool allowed) {
+    client_.Post([this, allowed] {
+        network_access_ = allowed;
+        Update();
+    });
+}
+
 void LocEngine::SetPositionConfig(const SessionConfig& config) {
     client_.Post([this, config] {
         position_config_ = config;
@@ -286,6 +293,11 @@ void LocEngine::OnIndication(uint16_t message, const QmiFields& fields) {
     }
 }
 
+LocLock LocEngine::WantedLock() const {
+    if (!enabled_) return LocLock::kAll;
+    return network_access_ ? LocLock::kNone : LocLock::kNetwork;
+}
+
 std::optional<SessionConfig> LocEngine::WantedSession() const {
     if (!enabled_) return std::nullopt;
     if (!measurement_config_) {
@@ -332,7 +344,7 @@ void LocEngine::Update() {
         events_ = events;
     }
 
-    const LocLock lock = enabled_ ? LocLock::kNone : LocLock::kAll;
+    const LocLock lock = WantedLock();
     if (lock != lock_) {
         client_.Request(kLocSetEngineLock, EncodeSetEngineLock(lock));
         lock_ = lock;
