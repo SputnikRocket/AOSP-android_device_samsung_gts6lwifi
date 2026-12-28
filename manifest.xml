@@ -1,2 +1,9 @@
 <manifest version="1.0" type="device" target-level="202604">
+    <!-- The audio HAL's service has the sound trigger HAL too (audio/SoundTrigger.h).
+         AOSP's audio APEX declares the audio HAL itself, but not this. -->
+    <hal format="aidl">
+        <name>android.hardware.soundtrigger3</name>
+        <version>4</version>
+        <fqname>ISoundTriggerHw/default</fqname>
+    </hal>
 </manifest>

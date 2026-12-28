@@ -27,7 +27,7 @@ and the kernel tree has its own.
 | Wi-Fi (WCN3998) | Station (Passpoint included), hotspot (2.4 and 5 GHz, WPA3) and Wi-Fi Direct, through wpa_supplicant and hostapd over nl80211, with AOSP's Wi-Fi HAL and this device's library for it, which also keeps the tablet connected while it sleeps (wake on WLAN: for its own traffic, a disconnection or a magic packet). See [Known issues](#known-issues) | [Wi-Fi](bringup-notes/wifi.md) |
 | Bluetooth (WCN3998) | Works, A2DP included: the default Bluetooth HAL over the kernel's HCI user channel. Music in SBC, AAC, Opus, aptX, aptX HD, aptX Low Latency, aptX Adaptive, Samsung's SSC, LDAC or LHDC 5 (see [Audio](#audio)). To be tested: calls and recording with a headset, aptX Low Latency, aptX Adaptive, SSC, and the controller's data waking the tablet from suspend | [Bluetooth](bringup-notes/bluetooth.md) |
 | Speakers (four CS35L41) | Stereo on all four, following the screen's rotation, with stock's speaker protection, calibration, volume steps and Sound Booster tuning, on a fast output for low-latency apps and a deep buffer one for media (see [Audio](#audio)). Sound with more channels (4.0 to 7.1.4) plays unmixed, each speaker its own part of it, with the same tuning. Compressed offload is for a display's speakers only: on the tablet's, it would skip their routing and tuning. A surround sound of the HAL's own, for media, on the four speakers with a channel each and for Bluetooth, turned on in Settings | [audio](bringup-notes/audio.md) |
-| Microphones (CS48L33) | Work: the main microphone for mono, both for stereo, with stock's routing, filter and gains. To be tested: stock's processing for recordings, which lifts quiet sound and lowers wind and hiss | [audio](bringup-notes/audio.md) |
+| Microphones (CS48L33) | Work: the main microphone for mono, both for stereo, with stock's routing, filter and gains. To be tested: stock's processing for recordings, which lifts quiet sound and lowers wind and hiss; and hotwords, which the codec listens for while the tablet sleeps, for an app that brings a model | [audio](bringup-notes/audio.md) |
 | Video codecs (Venus) | The hardware decoders (H.264, HEVC, VP8, VP9) and encoders (H.264, VP8), through v4l2_codec2, with stock's limits, ahead of the software ones; the GPU converts screen recordings' RGB for the encoders ([`Encoder.h`](media/Encoder.h)), or the CPU if it can't. H.264, HEVC, VP8 and VP9 play, with seeking, HEVC at up to 2160p60, and screen recording works. The encoder's firmware lists no RGB input. At the full size, the GPU takes 3.3 ms for a picture, and a recording has 59 to 60 frames per second, with the codecs' service at 63 % of a core instead of 97 % with the CPU's conversion; in desktop mode, where the GPU composes the windows as well, 52 to 53 (`gts6lwifi_gpu_converter_test` checks the result, and says how long it takes). To be tested: 10-bit HEVC (Main 10, HDR10) and VP9 (profile 2) in P010, BT.709 colours for recordings above 720x576, and the decoder's clock by the video's frame rate (the first and the last need [`patches/`](patches)). The first video after a restart may stay black in Gallery until it is opened again | [video codecs](bringup-notes/video-codecs.md) |
 | Cameras | The three cameras, with autofocus on the rear one, over libcamera and its software ISP on the GPU, with stock's decoded tuning (see [the HAL](camera/hal/README.md)). Not tested on the tablet yet. Needs libcamera's checkout ([setup](camera/libcamera/README.md#setup)) | [cameras](bringup-notes/cameras.md) |
 | Sensors | Accelerometer, gyroscope, magnetometer, light, and the sensor core's virtual sensors, through this device's sensors sub-HAL and hexagonrpcd, with batching in the sensor core, direct channels for apps, and the lift gesture as Android's Lift to wake (off until turned on in Settings). The two grip sensors, as vendor sensors, through a sub-HAL of their own (to be tested) | [sensors](bringup-notes/sensors.md) |
@@ -327,6 +327,7 @@ with the files from the new run.
 | `ath10k/WCN3990/hw1.0/board.bin` | Samsung's `bdwlan.bin`, from the stock vendor partition (`extract-files.sh`): the board's WLAN RF data, for which linux-firmware's `board-2.bin` has no entry |
 | `qca/crbtfw21.tlv`, `qca/crnv21.bin` | Samsung's, from the stock vendor partition (`extract-files.sh`): the Bluetooth firmware and its NVM |
 | `cirrus/cs35l41-dsp1-spk-prot-samsung-gts6lwifi.wmfw`, `.bin` | Samsung's `cs35l41-dsp1-spk-prot.wmfw` and `.bin`, from the stock vendor partition (`extract-files.sh`): Cirrus's speaker protection for the amplifiers' DSPs, and its tuning for these speakers, named after the amplifiers' subsystem ID |
+| `cirrus/cs48l32-dsp1-ctrl.wmfw`, `.bin` | Samsung's, from the stock vendor partition (`extract-files.sh`): Cirrus's voice control for the microphone codec's DSP, which listens for a hotword, and its tuning |
 | `qcom/sm8150/samsung/gts6lwifi-sensors/*` | Samsung's sensor configuration (`/vendor/etc/sensors`), from the stock vendor partition (`extract-files.sh`): hexagonrpcd serves it the SLPI, with the registry stock generated from it, on the persist partition (mounted read-only) |
 | `fpga/pogo_gts5l.fw` | Samsung's, from the SM-T860 kernel source (`firmware/fpga/pogo_gts5l.fw.ihex`, GPL-2.0), in [`firmware/`](firmware): the image of the FPGA between the keyboard cover's pogo pins and the I2C bus |
 | `regulatory.db` | [wireless-regdb](https://git.kernel.org/pub/scm/linux/kernel/git/wens/wireless-regdb.git), in [`firmware/`](firmware) (with its license): the regulatory database for cfg80211 |
@@ -341,8 +342,6 @@ The rest of the stock vendor partition's `/vendor/firmware` isn't used:
   which this Wi-Fi only tablet doesn't use.
 * `CAMERA_ICP.elf`, the camera subsystem's image processor, which mainline's
   camera drivers don't use.
-* `cs48l32-dsp1-ctrl.wmfw` and `.bin`, the microphone codec's voice control
-  firmware, for wake words: recording doesn't need it.
 * `cs35l41-dsp1-spk-prot-calib.bin`, the speaker protection's tuning for
   measuring the speakers at the factory: their measurements are on the EFS
   partition.
@@ -519,6 +518,28 @@ effect itself is one of AOSP's that does nothing
 ([`audio_effects_config.xml`](audio/audio_effects_config.xml)). Bluetooth
 headsets have their own. `atest gts6lwifi_echo_canceller_test` checks it with a
 made-up room.
+
+### Hotwords
+
+The microphones' codec has a DSP of its own, which can listen for a hotword
+while the processor and the ADSP sleep, and wakes the tablet when it hears it.
+The HAL's service has Android's sound trigger HAL for it
+([`SoundTrigger.h`](audio/SoundTrigger.h), `ISoundTriggerHw/default`): it gives
+the DSP stock's firmware (Cirrus's voice control) and the app's hotword model,
+as stock's library does ([`HotwordDsp.h`](audio/HotwordDsp.h)). After a
+detection, the app reads what the DSP heard, the hotword included, from an input
+of its own (`hotword input`, 16 kHz mono). Unlike the audio path, none of this
+goes through the ADSP, so recordings and hotwords work side by side.
+
+It does nothing by itself: the hotword's model comes from an app that may manage
+sound triggers, and neither this build nor stock's vendor partition has one. The
+DSP takes one model, in Google's format for DSPs (vendor UUID
+`7038ddc8-30f2-11e6-b0ac-40a8f03d3f15`). Its firmware has a second detector, for
+Samsung's Bixby, which is left out, as there is no Bixby to use it.
+
+`dumpsys soundtrigger_middleware` shows the HAL and its models, and
+`atest gts6lwifi_hotword_dsp_test` checks how the DSP is driven, against a
+stand-in for it.
 
 ### Speaker tuning
 

@@ -27,7 +27,9 @@ package {
 // external display's speakers, over DisplayPort (StreamOutDisplayPort.cpp),
 // with music decoded by the ADSP (StreamOutDisplayPortOffload.cpp). Its
 // surround sound (SurroundSound.h) is for media on the speakers and for
-// Bluetooth, whose module is AOSP's but for that (BluetoothModule.cpp). The
+// Bluetooth, whose module is AOSP's but for that (BluetoothModule.cpp). It has
+// the sound trigger HAL as well (SoundTrigger.h): hotwords, which the
+// microphones' codec listens for by itself (HotwordDsp.h). The
 // other modules (USB, remote submix) are AOSP's. It runs in place of the
 // core service of AOSP's audio APEX (com.android.hardware.audio), which
 // provides the rest: the effects, their service, and the VINTF declarations
@@ -66,7 +68,9 @@ cc_binary {
         "latest_android_hardware_audio_core_ndk_shared",
         "latest_android_hardware_audio_effect_ndk_shared",
         "latest_android_hardware_bluetooth_audio_ndk_shared",
+        "latest_android_hardware_soundtrigger3_ndk_shared",
         "latest_android_media_audio_common_types_ndk_shared",
+        "latest_android_media_soundtrigger_types_ndk_shared",
     ],
     static_libs: [
         "absl_strings_string_view",
@@ -88,14 +92,17 @@ cc_binary {
         "CardMixer.cpp",
         "ChannelBed.cpp",
         "EchoCanceller.cpp",
+        "HotwordDsp.cpp",
         "MicInput.cpp",
         "MicTuning.cpp",
         "PrimaryModule.cpp",
+        "SoundTrigger.cpp",
         "SpeakerAmps.cpp",
         "SpeakerCalibration.cpp",
         "SpeakerDsp.cpp",
         "SpeakerRouting.cpp",
         "SpeakerTuning.cpp",
+        "StreamInHotword.cpp",
         "StreamInMics.cpp",
         "StreamOutDisplayPort.cpp",
         "StreamOutDisplayPortOffload.cpp",
@@ -214,6 +221,30 @@ cc_test {
         "-Wextra",
         "-Werror",
         "-Wno-unused-parameter", // WebRTC's headers
+        "-Wthread-safety",
+    ],
+}
+
+// The hotword's DSP: how it is started and stopped, what a stream reads after a
+// detection, and the sound card going away. The test has the functions of the
+// sound card's libraries itself.
+cc_test {
+    name: "gts6lwifi_hotword_dsp_test",
+    vendor: true,
+    srcs: [
+        "HotwordDsp.cpp",
+        "HotwordDspTest.cpp",
+        "MicInput.cpp",
+    ],
+    shared_libs: [
+        "libbase",
+        "liblog",
+        "libtinycompress",
+    ],
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
         "-Wthread-safety",
     ],
 }
