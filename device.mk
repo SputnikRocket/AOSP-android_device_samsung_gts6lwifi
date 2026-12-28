@@ -76,6 +76,7 @@ PRODUCT_VENDOR_PROPERTIES += \
 # system image (GSI) runs on it too: the framework's settings come from a
 # vendor overlay, not from overlays built into the system's framework.
 PRODUCT_PACKAGES += \
+    BluetoothOverlayGts6lwifi \
     FrameworkOverlayGts6lwifi \
     SettingsOverlayGts6lwifi \
     SettingsProviderOverlayGts6lwifi \
@@ -515,7 +516,9 @@ PRODUCT_COPY_FILES += \
 # server), and the class of device: networking, capturing and object
 # transfer services, computer, tablet. No LE Audio: the controller has no
 # isochronous channels, which it needs. The battery service client, which
-# shows LE devices' battery levels, isn't LE Audio: it's on.
+# shows LE devices' battery levels, isn't LE Audio: it's on. The user may add
+# the profiles of a speaker (init.gts6lwifi.rc), with which the tablet plays the
+# sound of the phones it is paired with.
 PRODUCT_VENDOR_PROPERTIES += \
     bluetooth.device.class_of_device=26,1,28 \
     bluetooth.profile.a2dp.source.enabled=true \
