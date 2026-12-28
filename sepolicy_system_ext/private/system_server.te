@@ -1,2 +1,5 @@
 # The sunlight boost, for the display service's plugin (display/plugin/)
 get_prop(system_server, gts6lwifi_settings_prop)
+
+# and whether an external display is on, which it tells init
+set_prop(system_server, gts6lwifi_display_prop)

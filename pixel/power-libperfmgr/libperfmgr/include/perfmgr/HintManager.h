@@ -83,10 +83,13 @@ struct Hint {
     Hint(const Hint &obj)
         : node_actions(obj.node_actions),
           hint_actions(obj.hint_actions),
+          dependent_hints(obj.dependent_hints),
           mask_requesters(obj.mask_requesters),
           status(obj.status) {}
     std::vector<NodeAction> node_actions;
     std::vector<HintAction> hint_actions;
+    // Hints with node actions that have this hint as their EnableHint or DisableHint
+    std::set<std::string> dependent_hints;
     mutable std::mutex hint_lock;
     std::set<std::string> mask_requesters GUARDED_BY(hint_lock);
     std::shared_ptr<HintStatus> status GUARDED_BY(hint_lock);
@@ -190,6 +193,8 @@ class HintManager {
             const std::string &json_doc, const std::vector<std::unique_ptr<Node>> &nodes);
     static std::vector<std::shared_ptr<AdpfConfig>> ParseAdpfConfigs(const std::string &json_doc);
     static OtherConfigs ParseOtherConfigs(const std::string &json_doc);
+    // Helper function to check the EnableHint and DisableHint of the parsed actions
+    static bool ParseHintConditions(std::unordered_map<std::string, Hint> *actions);
     static bool InitHintStatus(const std::unique_ptr<HintManager> &hm);
 
     static void Reload(bool start);
@@ -197,6 +202,15 @@ class HintManager {
     HintManager &operator=(HintManager const &) = delete;
 
     bool ValidateHint(const std::string& hint_type) const;
+    // Return true if the hint was requested without a timeout and has not ended.
+    bool IsHintHeld(const std::string &hint_type) const;
+    // Return true if the action's EnableHint and DisableHint let it apply now.
+    bool IsActionEnabled(const NodeAction &action) const;
+    // Helper function to request the given node actions of a hint, as far as they are enabled
+    bool RequestHint(const std::string &hint_type, const std::vector<NodeAction> &node_actions,
+                     std::chrono::milliseconds timeout_ms) REQUIRES(request_lock_);
+    // Helper function to request or cancel the node actions which depend on the given hint
+    void UpdateDependentHints(const std::string &hint_type) REQUIRES(request_lock_);
     // Helper function to update the HintStatus when DoHint
     void DoHintStatus(const std::string &hint_type, std::chrono::milliseconds timeout_ms);
     // Helper function to update the HintStatus when EndHint
@@ -209,6 +223,9 @@ class HintManager {
     void DumpOtherConfigs(int fd);
 
     sp<NodeLooperThread> nm_;
+    // Keeps the hints' states and the order of their requests consistent, as the
+    // node actions of one hint may depend on the state of another.
+    std::mutex request_lock_;
     std::unordered_map<std::string, Hint> actions_;
     std::vector<std::shared_ptr<AdpfConfig>> adpfs_;
     // TODO(jimmyshiu@): Need to be removed once all powerhint.json up-to-date.

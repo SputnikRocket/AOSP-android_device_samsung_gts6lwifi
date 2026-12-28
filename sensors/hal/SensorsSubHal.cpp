@@ -137,9 +137,17 @@ struct Mapping {
     bool wakeup;
     const char* permission = "";  // that a vendor sensor's apps need, if any
     float algorithm_rate = 0;     // one of stock's algorithms: the rate it runs at
+    // A vendor sensor's type, if not "com.qti.sensor.<data type>"
+    const char* type_name = nullptr;
+    int detection = -1;  // the persistent motion detector: what it detects
 };
 
 namespace {
+
+// Android has no type for the ambient light's colour temperature: one after
+// kVendor's, and before the other sub-HALs'
+constexpr SensorType kColorTemperatureType =
+        static_cast<SensorType>(static_cast<int32_t>(SensorType::DEVICE_PRIVATE_BASE) + 0x80);
 
 // The sensor core's data types that are Android's sensors. Where two data
 // types name one Android sensor (stock's names and Qualcomm's), the first
@@ -147,6 +155,9 @@ namespace {
 const Mapping kStandard[] = {
         {"accel", SensorType::ACCELEROMETER, "Accelerometer", Kind::kVec3, nullptr, kContinuous,
          false},
+        // The sensor core has no bias for it
+        {"accel", SensorType::ACCELEROMETER_UNCALIBRATED, "Accelerometer (uncalibrated)",
+         Kind::kVec3Uncalibrated, nullptr, kContinuous, false},
         {"gyro", SensorType::GYROSCOPE, "Gyroscope", Kind::kVec3Calibrated, "gyro_cal", kContinuous,
          false},
         {"gyro", SensorType::GYROSCOPE_UNCALIBRATED, "Gyroscope (uncalibrated)",
@@ -157,6 +168,10 @@ const Mapping kStandard[] = {
          Kind::kVec3Uncalibrated, "mag_cal", kContinuous, false},
         {"ambient_light", SensorType::LIGHT, "Ambient light", Kind::kScalar, nullptr, kOnChange,
          false},
+        // For the display's white balance (config_displayWhiteBalance* in the
+        // framework's overlay)
+        {"light_cct", kColorTemperatureType, "Ambient colour temperature", Kind::kColorTemperature,
+         nullptr, kOnChange, false, "", 0, "org.gts6lwifi.sensor.color_temperature"},
         {"proximity", SensorType::PROXIMITY, "Proximity", Kind::kProximity, nullptr, kOnChange,
          true},
         {"pressure", SensorType::PRESSURE, "Pressure", Kind::kScalar, nullptr, kContinuous, false},
@@ -182,6 +197,11 @@ const Mapping kStandard[] = {
          nullptr, kOneShot, true},
         {"smd", SensorType::SIGNIFICANT_MOTION, "Significant motion", Kind::kTrigger, nullptr,
          kOneShot, true},
+        // Not wake-up sensors, as these are the ones apps get by default
+        {"psmd", SensorType::STATIONARY_DETECT, "Stationary detector", Kind::kTrigger, nullptr,
+         kOneShot, false, "", 0, nullptr, 0},
+        {"psmd", SensorType::MOTION_DETECT, "Motion detector", Kind::kTrigger, nullptr, kOneShot,
+         false, "", 0, nullptr, 1},
         {"step_detect", SensorType::STEP_DETECTOR, "Step detector", Kind::kTrigger, nullptr,
          kSpecial, false},
         {"step_detector", SensorType::STEP_DETECTOR, "Step detector", Kind::kTrigger, nullptr,
@@ -243,7 +263,6 @@ const VendorSensor kVendor[] = {
         {"distance_bound"},
         {"offbody_detect"},
         {"pedometer_wrist", kActivityPermission},
-        {"psmd"},
         {"motion_detect"},
         // Stock's
         {"light_cct"},
@@ -440,12 +459,14 @@ void SensorsSubHal::Discover() {
 }
 
 void SensorsSubHal::BuildSensors(const std::vector<SscSensorInfo>& found) {
-    auto stream_for = [&](const SscSensorInfo* info) -> Stream* {
+    auto stream_for = [&](const SscSensorInfo* info, int detection = -1) -> Stream* {
         if (!info) return nullptr;
         for (auto& stream : streams_)
-            if (stream->info.suid == info->suid) return stream.get();
+            if (stream->info.suid == info->suid && stream->detection == detection)
+                return stream.get();
         streams_.push_back(std::make_unique<Stream>());
         streams_.back()->info = *info;
+        streams_.back()->detection = detection;
         return streams_.back().get();
     };
     const SscSensorInfo* accel = FindInfo(found, "accel");
@@ -455,13 +476,13 @@ void SensorsSubHal::BuildSensors(const std::vector<SscSensorInfo>& found) {
         const SscSensorInfo* info = FindInfo(found, m.data_type);
         if (!info || types.count(m.type)) continue;
         const SscSensorInfo* cal = FindInfo(found, m.calibration);
-        if (m.kind == Kind::kVec3Uncalibrated && !cal) continue;
+        if (m.kind == Kind::kVec3Uncalibrated && m.calibration && !cal) continue;
         if (!info->available) ALOGW("%s: the sensor core says it isn't available", m.data_type);
         types.insert(m.type);
 
         auto sensor = std::make_unique<Sensor>();
         sensor->mapping = &m;
-        sensor->stream = stream_for(info);
+        sensor->stream = stream_for(info, m.detection);
         sensor->calibration = stream_for(cal);
         sensor->stream->algorithm_rate = m.algorithm_rate;
 
@@ -501,6 +522,9 @@ void SensorsSubHal::BuildSensors(const std::vector<SscSensorInfo>& found) {
                     if (accel && accel->has_selected_range)
                         max_range = std::fabs(accel->selected_range.second);
                     break;
+                case Kind::kColorTemperature:
+                    max_range = 65535;
+                    break;
                 case Kind::kProximity:
                     max_range = 5;
                     break;
@@ -536,8 +560,10 @@ void SensorsSubHal::BuildSensors(const std::vector<SscSensorInfo>& found) {
         si.vendor = info->vendor.empty() ? "Qualcomm" : info->vendor;
         si.version = static_cast<int32_t>(std::clamp<int64_t>(info->version, 1, INT32_MAX));
         si.type = m.type;
-        bool vendor = m.kind == Kind::kRaw || m.kind == Kind::kBytes;
-        si.typeAsString = vendor ? std::string("com.qti.sensor.") + m.data_type : "";
+        bool vendor = m.type >= SensorType::DEVICE_PRIVATE_BASE;
+        si.typeAsString = m.type_name ? m.type_name
+                          : vendor    ? std::string("com.qti.sensor.") + m.data_type
+                                      : "";
         si.maxRange = max_range;
         si.resolution = resolution;
         float current_ua = info->active_current_ua + (cal ? cal->active_current_ua : 0);
@@ -686,6 +712,9 @@ void SensorsSubHal::UpdateStreamLocked(Stream* stream) {
     if (stream->algorithm_rate > 0) {
         request = ProtoWriter().Float(1, rate).data();
         msg_id = kMsgAlgorithmRequest;
+    } else if (stream->detection >= 0) {
+        request = ProtoWriter().Varint(1, stream->detection).data();
+        msg_id = kMsgDetectionRequest;
     } else if (stream->info.stream_type == kStreamContinuous) {
         request = ProtoWriter().Float(1, rate).data();
         msg_id = kMsgStreamRequest;
@@ -988,7 +1017,10 @@ void SensorsSubHal::Rediscover() {
         std::lock_guard<std::mutex> lock(mutex_);
         if (!rediscover_ || !service_up_) return;
         service = service_;
-        for (const auto& stream : streams_) types.push_back(stream->info.data_type);
+        // Two streams can be of one data type: the motion detector's
+        std::set<std::string> unique;
+        for (const auto& stream : streams_) unique.insert(stream->info.data_type);
+        types.assign(unique.begin(), unique.end());
     }
     std::vector<SscSensorInfo> found = DiscoverSensors(service, types, kDiscoveryTimeoutMs);
 
@@ -1260,6 +1292,12 @@ void SensorsSubHal::MakeEventLocked(Sensor* sensor, const SscEvent& event, const
             break;
         case Kind::kScalar:
             e.u.scalar = value(0);
+            break;
+        case Kind::kColorTemperature:
+            // { the illuminance, the colour temperature, the readings it is
+            // from }. Without light there is none.
+            if (value(1) <= 0) return;
+            e.u.scalar = value(1);
             break;
         case Kind::kProximity:
             // Near (1) at 0 cm, far (0) at the sensor's range

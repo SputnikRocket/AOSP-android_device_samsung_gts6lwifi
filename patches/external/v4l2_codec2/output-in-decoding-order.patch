@@ -1,0 +1,687 @@
+v4l2_codec2: Return frames as soon as they are decoded for a low latency
+
+A decoder holds frames back until it is certain that none is to be shown before
+them. Game streaming and video calls don't reorder frames, and want each one as
+soon as it can be had.
+
+If the client asks for a low latency, and the stream's parameter sets say that
+the decoding order is the display order, turn the driver's display delay off.
+The driver only takes that before it starts, so open it anew if the stream turns
+out to be another one than expected. Streams that may reorder their frames, and
+those of MPEG-2, are decoded as before.
+
+---
+diff --git a/common/H264NalParser.cpp b/common/H264NalParser.cpp
+index d2949c5..9b07ac9 100644
+--- a/common/H264NalParser.cpp
++++ b/common/H264NalParser.cpp
+@@ -16,6 +16,7 @@ namespace {
+ 
+ enum H264ProfileIDC {
+     kProfileIDCAVLC444 = 44,
++    kProfileIDCBaseline = 66,
+     kProfileIDScalableBaseline = 83,
+     kProfileIDScalableHigh = 86,
+     kProfileIDCHigh = 100,
+@@ -67,6 +68,23 @@ bool skipScalingMatrix(ABitReader* br, size_t numScalingLists) {
+     return true;
+ }
+ 
++// Skip the HRD parameters of the Video Usability Information (VUI) in the specified bitstream.
++bool skipHrdParameters(ABitReader* br) {
++    uint32_t unused;
++    uint32_t cpbCountMinus1;
++    if (!NalParser::parseUE(br, &cpbCountMinus1)) return false;  // cpb_cnt_minus1
++    if (cpbCountMinus1 > 31) return false;
++    br->skipBits(8);  // bit_rate_scale + cpb_size_scale
++    for (uint32_t i = 0; i <= cpbCountMinus1; ++i) {
++        NalParser::parseUE(br, &unused);  // bit_rate_value_minus1
++        NalParser::parseUE(br, &unused);  // cpb_size_value_minus1
++        br->skipBits(1);                  // cbr_flag
++    }
++    // initial_cpb_removal_delay_length_minus1, cpb_removal_delay_length_minus1,
++    // dpb_output_delay_length_minus1, time_offset_length
++    return br->skipBits(20);
++}
++
+ }  // namespace
+ 
+ H264NalParser::H264NalParser(const uint8_t* data, size_t length) : NalParser(data, length) {}
+@@ -99,18 +117,43 @@ uint8_t H264NalParser::type() const {
+ 
+ bool H264NalParser::findCodedColorAspects(ColorAspects* colorAspects) {
+     ALOG_ASSERT(colorAspects);
++
++    const SPS sps = parseSPS();
++    if (!sps.colorAspects) return false;
++    *colorAspects = *sps.colorAspects;
++    return true;
++}
++
++bool H264NalParser::isDecodeOrderDisplayOrder() {
++    const SPS sps = parseSPS();
++    // The Baseline profile has no B slices.
++    if (sps.profileIDC == kProfileIDCBaseline) return true;
++    // Type 2 takes the output order from the decoding order.
++    if (sps.pictureOrderCountType == 2) return true;
++    // Streams that don't say how many pictures they reorder may do so.
++    return sps.maxNumReorderFrames == 0;
++}
++
++H264NalParser::SPS H264NalParser::parseSPS() const {
+     ALOG_ASSERT(type() == kSPSType);
+ 
++    SPS sps;
++    // Skip first byte containing type.
++    NALBitReader br(mCurrNalDataPos + 1, length() - 1);
++    parseSPS(br, &sps);
++    return sps;
++}
++
++// static
++bool H264NalParser::parseSPS(ABitReader& br, SPS* sps) {
+     // Unfortunately we can't directly jump to the Video Usability Information (VUI) parameters that
+     // contain the color aspects. We need to parse the entire SPS header up until the values we
+     // need.
+ 
+-    // Skip first byte containing type.
+-    NALBitReader br(mCurrNalDataPos + 1, length() - 1);
+-
+     uint32_t unused;
+     uint32_t profileIDC;
+     if (!br.getBitsGraceful(8, &profileIDC)) return false;  // profile_idc
++    sps->profileIDC = profileIDC;
+     br.skipBits(16);        // constraint flags + reserved bits + level_idc
+     parseUE(&br, &unused);  // seq_parameter_set_id
+ 
+@@ -141,6 +184,7 @@ bool H264NalParser::findCodedColorAspects(ColorAspects* colorAspects) {
+     parseUE(&br, &unused);  // log2_max_frame_num_minus4
+     uint32_t pictureOrderCountType;
+     if (!parseUE(&br, &pictureOrderCountType)) return false;  // pic_order_cnt_type
++    sps->pictureOrderCountType = pictureOrderCountType;
+     if (pictureOrderCountType == 0) {
+         parseUE(&br, &unused);  // log2_max_pic_order_cnt_lsb_minus4
+     } else if (pictureOrderCountType == 1) {
+@@ -205,23 +249,63 @@ bool H264NalParser::findCodedColorAspects(ColorAspects* colorAspects) {
+             uint32_t videoFullRangeFlag;
+             if (!br.getBitsGraceful(1, &videoFullRangeFlag))
+                 return false;  // VUI videoFullRangeFlag
+-            colorAspects->fullRange = videoFullRangeFlag;
+             uint32_t color_description_present_flag;
+             if (!br.getBitsGraceful(1, &color_description_present_flag))
+                 return false;  // VUI color_description_present_flag
+             if (color_description_present_flag) {
+-                if (!br.getBitsGraceful(8, &colorAspects->primaries))
++                ColorAspects colorAspects;
++                colorAspects.fullRange = videoFullRangeFlag;
++                if (!br.getBitsGraceful(8, &colorAspects.primaries))
+                     return false;  // VUI colour_primaries
+-                if (!br.getBitsGraceful(8, &colorAspects->transfer))
++                if (!br.getBitsGraceful(8, &colorAspects.transfer))
+                     return false;  // VUI transfer_characteristics
+-                if (!br.getBitsGraceful(8, &colorAspects->coeffs))
++                if (!br.getBitsGraceful(8, &colorAspects.coeffs))
+                     return false;  // VUI matrix_coefficients
+-                return true;
++                sps->colorAspects = colorAspects;
+             }
+         }
++
++        uint32_t chromaLocInfoPresentFlag;
++        if (!br.getBitsGraceful(1, &chromaLocInfoPresentFlag))
++            return false;  // VUI chroma_loc_info_present_flag
++        if (chromaLocInfoPresentFlag) {
++            parseUE(&br, &unused);  // VUI chroma_sample_loc_type_top_field
++            parseUE(&br, &unused);  // VUI chroma_sample_loc_type_bottom_field
++        }
++        uint32_t timingInfoPresentFlag;
++        if (!br.getBitsGraceful(1, &timingInfoPresentFlag))
++            return false;  // VUI timing_info_present_flag
++        if (timingInfoPresentFlag) {
++            br.skipBits(65);  // VUI num_units_in_tick + time_scale + fixed_frame_rate_flag
++        }
++        uint32_t nalHrdParametersPresentFlag;
++        if (!br.getBitsGraceful(1, &nalHrdParametersPresentFlag))
++            return false;  // VUI nal_hrd_parameters_present_flag
++        if (nalHrdParametersPresentFlag && !skipHrdParameters(&br)) return false;
++        uint32_t vclHrdParametersPresentFlag;
++        if (!br.getBitsGraceful(1, &vclHrdParametersPresentFlag))
++            return false;  // VUI vcl_hrd_parameters_present_flag
++        if (vclHrdParametersPresentFlag && !skipHrdParameters(&br)) return false;
++        if (nalHrdParametersPresentFlag || vclHrdParametersPresentFlag) {
++            br.skipBits(1);  // VUI low_delay_hrd_flag
++        }
++        br.skipBits(1);  // VUI pic_struct_present_flag
++        uint32_t bitstreamRestrictionFlag;
++        if (!br.getBitsGraceful(1, &bitstreamRestrictionFlag))
++            return false;  // VUI bitstream_restriction_flag
++        if (bitstreamRestrictionFlag) {
++            br.skipBits(1);         // VUI motion_vectors_over_pic_boundaries_flag
++            parseUE(&br, &unused);  // VUI max_bytes_per_pic_denom
++            parseUE(&br, &unused);  // VUI max_bits_per_mb_denom
++            parseUE(&br, &unused);  // VUI log2_max_mv_length_horizontal
++            parseUE(&br, &unused);  // VUI log2_max_mv_length_vertical
++            uint32_t maxNumReorderFrames;
++            if (!parseUE(&br, &maxNumReorderFrames)) return false;  // VUI max_num_reorder_frames
++            sps->maxNumReorderFrames = maxNumReorderFrames;
++        }
+     }
+ 
+-    return false;  // The NAL unit doesn't contain color aspects info.
++    return true;
+ }
+ 
+ }  // namespace android
+diff --git a/common/HEVCNalParser.cpp b/common/HEVCNalParser.cpp
+index e8768c8..db2cbdd 100644
+--- a/common/HEVCNalParser.cpp
++++ b/common/HEVCNalParser.cpp
+@@ -229,6 +229,18 @@ bool HEVCNalParser::findCodedColorAspects(ColorAspects* colorAspects) {
+     return parseColorAspects(br, colorAspects);
+ }
+ 
++bool HEVCNalParser::isDecodeOrderDisplayOrder() {
++    ALOG_ASSERT(type() == kSPSType);
++
++    // Skip first 2 bytes for the NALU header.
++    if (length() <= 2) return false;
++    NALBitReader br(mCurrNalDataPos + 2, length() - 2);
++    ColorAspects unused;
++    std::optional<uint32_t> maxNumReorderPics;
++    parseColorAspects(br, &unused, &maxNumReorderPics);
++    return maxNumReorderPics == 0;
++}
++
+ // static
+ bool HEVCNalParser::setTransferCharacteristics(uint8_t* data, size_t length, uint8_t transfer) {
+     constexpr uint32_t kBT2020 = 9;  // both the primaries and the matrix
+@@ -268,7 +280,8 @@ bool HEVCNalParser::setTransferCharacteristics(uint8_t* data, size_t length, uin
+ }
+ 
+ // static
+-bool HEVCNalParser::parseColorAspects(ABitReader& br, ColorAspects* colorAspects) {
++bool HEVCNalParser::parseColorAspects(ABitReader& br, ColorAspects* colorAspects,
++                                      std::optional<uint32_t>* maxNumReorderPics) {
+     // Unfortunately we can't directly jump to the Video Usability Information (VUI) parameters that
+     // contain the color aspects. We need to parse the entire SPS header up until the values we
+     // need.
+@@ -302,12 +315,15 @@ bool HEVCNalParser::parseColorAspects(ABitReader& br, ColorAspects* colorAspects
+ 
+     uint32_t spsSubLayerOrderingInfoPresentFlag;
+     if (!br.getBitsGraceful(1, &spsSubLayerOrderingInfoPresentFlag)) return false;
++    uint32_t spsMaxNumReorderPics = 0;
+     for (uint32_t i = spsSubLayerOrderingInfoPresentFlag ? 0 : spsMaxSublayersMinus1;
+          i <= spsMaxSublayersMinus1; ++i) {
+         parseUE(&br, &unused);  // sps_max_dec_pic_buffering_minus1
+-        parseUE(&br, &unused);  // sps_max_num_reorder_pics
++        if (!parseUE(&br, &spsMaxNumReorderPics)) return false;  // sps_max_num_reorder_pics
+         parseUE(&br, &unused);  // sps_max_latency_increase_plus1
+     }
++    // The last ones are those of the whole stream.
++    if (maxNumReorderPics) *maxNumReorderPics = spsMaxNumReorderPics;
+     parseUE(&br, &unused);  // log2_min_luma_coding_block_size_minus3
+     parseUE(&br, &unused);  // log2_diff_max_min_luma_coding_block_size
+     parseUE(&br, &unused);  // log2_min_luma_transform_block_size_minus2
+diff --git a/common/include/v4l2_codec2/common/Common.h b/common/include/v4l2_codec2/common/Common.h
+index ab503c0..aaf02f8 100644
+--- a/common/include/v4l2_codec2/common/Common.h
++++ b/common/include/v4l2_codec2/common/Common.h
+@@ -54,6 +54,8 @@ struct SupportedCapabilities {
+     C2Config::level_t defaultLevel = C2Config::LEVEL_UNUSED;
+     // Whether an encoder can keep the quality constant rather than the bitrate.
+     bool supportsConstantQuality = false;
++    // Whether a decoder can return each frame as soon as it is decoded, in decoding order.
++    bool supportsLowLatency = false;
+ };
+ 
+ // Check whether |rect1| completely contains |rect2|.
+diff --git a/common/include/v4l2_codec2/common/H264NalParser.h b/common/include/v4l2_codec2/common/H264NalParser.h
+index 125efd8..2371faa 100644
+--- a/common/include/v4l2_codec2/common/H264NalParser.h
++++ b/common/include/v4l2_codec2/common/H264NalParser.h
+@@ -7,6 +7,8 @@
+ 
+ #include <stdint.h>
+ 
++#include <optional>
++
+ #include <v4l2_codec2/common/NalParser.h>
+ 
+ namespace android {
+@@ -33,6 +35,21 @@ public:
+ 
+     // Find the H.264 video's color aspects in the current SPS NAL.
+     bool findCodedColorAspects(ColorAspects* colorAspects) override;
++
++    bool isDecodeOrderDisplayOrder() override;
++
++private:
++    // The parts of an SPS that are of use here.
++    struct SPS {
++        uint32_t profileIDC = 0;
++        uint32_t pictureOrderCountType = 0;
++        std::optional<ColorAspects> colorAspects;
++        std::optional<uint32_t> maxNumReorderFrames;
++    };
++
++    // Read the current SPS NAL up to the end, or to the first error.
++    SPS parseSPS() const;
++    static bool parseSPS(ABitReader& br, SPS* sps);
+ };
+ 
+ }  // namespace android
+diff --git a/common/include/v4l2_codec2/common/HEVCNalParser.h b/common/include/v4l2_codec2/common/HEVCNalParser.h
+index 42a84f8..a4c8e4e 100644
+--- a/common/include/v4l2_codec2/common/HEVCNalParser.h
++++ b/common/include/v4l2_codec2/common/HEVCNalParser.h
+@@ -7,6 +7,8 @@
+ 
+ #include <stdint.h>
+ 
++#include <optional>
++
+ #include <v4l2_codec2/common/NalParser.h>
+ 
+ namespace android {
+@@ -54,6 +56,8 @@ public:
+     // Find the HEVC video's color aspects in the current SPS NAL.
+     bool findCodedColorAspects(ColorAspects* colorAspects) override;
+ 
++    bool isDecodeOrderDisplayOrder() override;
++
+     // Change the transfer characteristics that the sequence parameter set (SPS) |data| (without a
+     // start code) states, which has to have BT.2020's primaries and matrix. Returns false if it
+     // doesn't.
+@@ -67,8 +71,10 @@ private:
+     static constexpr uint8_t kFirstNonVCLType = 32;
+ 
+     // Read the color aspects from an SPS, after its NAL unit header. If there are any, |br| is left
+-    // right after them.
+-    static bool parseColorAspects(ABitReader& br, ColorAspects* colorAspects);
++    // right after them. |maxNumReorderPics| gets how many pictures may be ahead of another one in
++    // decoding order and after it in display order, if the SPS gets that far.
++    static bool parseColorAspects(ABitReader& br, ColorAspects* colorAspects,
++                                  std::optional<uint32_t>* maxNumReorderPics = nullptr);
+ 
+     // Read the static HDR metadata among the SEI messages of the current NAL.
+     bool parseHdrStaticInfo(HdrStaticInfo* info) const;
+diff --git a/common/include/v4l2_codec2/common/NalParser.h b/common/include/v4l2_codec2/common/NalParser.h
+index 50032d3..a242c98 100644
+--- a/common/include/v4l2_codec2/common/NalParser.h
++++ b/common/include/v4l2_codec2/common/NalParser.h
+@@ -49,6 +49,10 @@ public:
+     // Find the video's color aspects in the current SPS NAL.
+     virtual bool findCodedColorAspects(ColorAspects* colorAspects) = 0;
+ 
++    // Whether the current SPS NAL says that all pictures are shown in the order in which they are
++    // decoded.
++    virtual bool isDecodeOrderDisplayOrder() = 0;
++
+     // Read unsigned int encoded with exponential-golomb.
+     static bool parseUE(ABitReader* br, uint32_t* val);
+ 
+diff --git a/components/DecodeComponent.cpp b/components/DecodeComponent.cpp
+index 6d8e341..b158bc3 100644
+--- a/components/DecodeComponent.cpp
++++ b/components/DecodeComponent.cpp
+@@ -91,6 +91,28 @@ bool parseCodedColorAspects(const C2ConstLinearBlock& input, std::optional<Video
+     return true;
+ }
+ 
++// Whether a stream's decoding order is its display order, or nullopt if the input doesn't say.
++std::optional<bool> parseDecodeOrderIsDisplayOrder(const C2ConstLinearBlock& input,
++                                                   std::optional<VideoCodec> codec) {
++    // Parameter sets are ahead of the first slice. Don't search all of a slice for them.
++    constexpr uint32_t kMaxParsedSize = 4096;
++
++    C2ReadView view = input.map().get();
++    if (view.error() != C2_OK) return std::nullopt;
++
++    const uint32_t size = std::min(view.capacity(), kMaxParsedSize);
++    std::unique_ptr<NalParser> parser;
++    if (codec == VideoCodec::H264) {
++        parser = std::make_unique<H264NalParser>(view.data(), size);
++    } else if (codec == VideoCodec::HEVC) {
++        parser = std::make_unique<HEVCNalParser>(view.data(), size);
++    } else {
++        return std::nullopt;
++    }
++    if (!parser->locateSPS()) return std::nullopt;
++    return parser->isDecodeOrderDisplayOrder();
++}
++
+ bool parseHdrStaticInfo(const C2ConstLinearBlock& input, C2StreamHdrStaticInfo::output* hdrInfo) {
+     // The metadata is ahead of the first slice. Don't search all of a slice for what follows it.
+     constexpr uint32_t kMaxParsedSize = 4096;
+@@ -303,6 +325,7 @@ void DecodeComponent::releaseTask() {
+ 
+     mWeakThisFactory.InvalidateWeakPtrs();
+     mDecoder = nullptr;
++    mDecodeOrder = false;
+     mFrameRate = 0;
+ }
+ 
+@@ -436,6 +459,7 @@ void DecodeComponent::pumpPendingWorks() {
+             } else {
+                 processWork(bitstreamId, work);
+             }
++            if (!mDecoder) return;
+         }
+ 
+         if (isEOSWork) {
+@@ -491,7 +515,6 @@ void DecodeComponent::processWork(const int32_t bitstreamId, const C2Work* work)
+     C2ConstLinearBlock linearBlock = work->input.buffers.front()->data().linearBlocks().front();
+     ALOG_ASSERT(linearBlock.size() > 0u, "Input buffer of work(%d) is empty.", bitstreamId);
+ 
+-    updateFrameRate();
+     processWorkBuffer(bitstreamId, linearBlock);
+ }
+ 
+@@ -516,11 +539,43 @@ void DecodeComponent::processWorkBuffer(const int32_t bitstreamId,
+         reportError(C2_CORRUPTED);
+         return;
+     }
++    if (!updateOutputOrder(linearBlock)) {
++        reportError(C2_CORRUPTED);
++        return;
++    }
++    updateFrameRate();
+     updateHdrStaticInfo(bitstreamId, linearBlock);
+     mDecoder->decode(std::move(buffer),
+                      ::base::BindOnce(&DecodeComponent::onDecodeDone, mWeakThis, bitstreamId));
+ }
+ 
++bool DecodeComponent::prefersDecodeOrder() const {
++    // The parameter sets of protected streams may not be readable.
++    return mIntfImpl->isLowLatency() && !mIsSecure;
++}
++
++bool DecodeComponent::updateOutputOrder(const C2ConstLinearBlock& linearBlock) {
++    ALOG_ASSERT(mDecoderTaskRunner->RunsTasksInCurrentSequence());
++
++    if (!mDecodeOrder && !prefersDecodeOrder()) return true;
++
++    const auto isDisplayOrder =
++            parseDecodeOrderIsDisplayOrder(linearBlock, mIntfImpl->getVideoCodec());
++    if (!isDisplayOrder) return true;
++
++    const bool decodeOrder = *isDisplayOrder && prefersDecodeOrder();
++    if (decodeOrder == mDecodeOrder) return true;
++
++    // The device only takes the order before it starts. The only work here is the current one at
++    // the start of a stream, and after a flush.
++    if (mWorksAtDecoder.size() > 1u) {
++        ALOGW("Can't change the output order in the middle of a stream");
++        return true;
++    }
++    ALOGI("Taking the frames in %s order", decodeOrder ? "decoding" : "display");
++    return createDecoder(decodeOrder);
++}
++
+ void DecodeComponent::updateHdrStaticInfo(const int32_t bitstreamId,
+                                           const C2ConstLinearBlock& linearBlock) {
+     ALOG_ASSERT(mDecoderTaskRunner->RunsTasksInCurrentSequence());
+diff --git a/components/DecodeInterface.cpp b/components/DecodeInterface.cpp
+index 2415b07..1ad57d4 100644
+--- a/components/DecodeInterface.cpp
++++ b/components/DecodeInterface.cpp
+@@ -327,6 +327,14 @@ DecodeInterface::DecodeInterface(const std::string& name,
+                              .withSetter(Setter<decltype(*mPixelFormat)>::StrictValueWithNoDeps)
+                              .build());
+     }
++    // Nearly all MPEG-2 streams have B pictures, which come out of order.
++    if (caps.supportsLowLatency && mVideoCodec != VideoCodec::MPEG2) {
++        addParameter(DefineParam(mLowLatencyMode, C2_PARAMKEY_LOW_LATENCY_MODE)
++                             .withDefault(new C2GlobalLowLatencyModeTuning(C2_FALSE))
++                             .withFields({C2F(mLowLatencyMode, value).oneOf({C2_FALSE, C2_TRUE})})
++                             .withSetter(Setter<decltype(*mLowLatencyMode)>::StrictValueWithNoDeps)
++                             .build());
++    }
+     addParameter(
+             DefineParam(mOutputDelay, C2_PARAMKEY_OUTPUT_DELAY)
+                     .withConstValue(new C2PortDelayTuning::output(getOutputDelay(*mVideoCodec)))
+@@ -544,6 +552,13 @@ bool DecodeInterface::allows10BitOutput() const {
+     return pixelFormat.value != static_cast<uint32_t>(HalPixelFormat::YCBCR_420_888);
+ }
+ 
++bool DecodeInterface::isLowLatency() const {
++    C2GlobalLowLatencyModeTuning lowLatencyMode(C2_FALSE);
++    if (query({&lowLatencyMode}, {}, C2_DONT_BLOCK, nullptr) != C2_OK) return false;
++
++    return lowLatencyMode.value == C2_TRUE;
++}
++
+ uint32_t DecodeInterface::getOutputDelay(VideoCodec codec) {
+     switch (codec) {
+     case VideoCodec::H264:
+diff --git a/components/include/v4l2_codec2/components/DecodeComponent.h b/components/include/v4l2_codec2/components/DecodeComponent.h
+index 35070dd..d81276e 100644
+--- a/components/include/v4l2_codec2/components/DecodeComponent.h
++++ b/components/include/v4l2_codec2/components/DecodeComponent.h
+@@ -55,6 +55,9 @@ protected:
+ 
+     // Handle C2Component's public methods on |mDecoderTaskRunner|.
+     virtual void startTask(c2_status_t* status, ::base::WaitableEvent* done) = 0;
++    // Create |mDecoder|, in place of the one that there is. |decodeOrder| is whether it returns
++    // each frame as soon as it is decoded, rather than in display order.
++    virtual bool createDecoder(bool decodeOrder) = 0;
+     void stopTask();
+     void releaseTask();
+     void queueTask(std::unique_ptr<C2Work> work);
+@@ -69,6 +72,13 @@ protected:
+     void processWork(const int32_t bitstreamId, const C2Work* work);
+     void processWorkBuffer(const int32_t bitstreamId, const C2ConstLinearBlock& linearBlock);
+ 
++    // Whether the frames may come in decoding order, as far as is known before the stream is.
++    bool prefersDecodeOrder() const;
++    // For a low latency, take the frames in decoding order if the stream's is the display order,
++    // and in display order otherwise. Returns false if that needs a new |mDecoder|, and there is
++    // none.
++    bool updateOutputOrder(const C2ConstLinearBlock& linearBlock);
++
+     // Find the static HDR metadata of an HEVC stream in the input buffer |linearBlock|, for the
+     // frames from |bitstreamId| on.
+     void updateHdrStaticInfo(const int32_t bitstreamId, const C2ConstLinearBlock& linearBlock);
+@@ -110,6 +120,8 @@ protected:
+     std::shared_ptr<Listener> mListener;
+ 
+     std::unique_ptr<VideoDecoder> mDecoder;
++    // Whether |mDecoder| returns the frames in decoding order.
++    bool mDecodeOrder = false;
+     // The frame rate that |mDecoder| was told last, 0 for none.
+     uint32_t mFrameRate = 0;
+     // The queue of works that haven't processed and sent to |mDecoder|.
+@@ -118,7 +130,7 @@ protected:
+     // bitstream ID of work's input buffer.
+     std::map<int32_t, std::unique_ptr<C2Work>> mWorksAtDecoder;
+     // The bitstream ID of the works that output frames have been returned from |mDecoder|.
+-    // The order is display order.
++    // The order is display order, which may be the decoding order.
+     std::queue<int32_t> mOutputBitstreamIds;
+ 
+     // Set to true when decoding the protected playback.
+diff --git a/components/include/v4l2_codec2/components/DecodeInterface.h b/components/include/v4l2_codec2/components/DecodeInterface.h
+index 3ce2034..d298c23 100644
+--- a/components/include/v4l2_codec2/components/DecodeInterface.h
++++ b/components/include/v4l2_codec2/components/DecodeInterface.h
+@@ -41,6 +41,9 @@ public:
+     // Whether the client takes frames with 10 bits per sample, for streams that have them.
+     bool allows10BitOutput() const;
+ 
++    // Whether the client wants each frame as soon as it can have it.
++    bool isLowLatency() const;
++
+ private:
+     // Configurable parameter setters.
+     static C2R ProfileLevelSetter(bool mayBlock, C2P<C2StreamProfileLevelInfo::input>& info);
+@@ -75,6 +78,8 @@ private:
+     // The pixel format of the output frames; only used if the codec has a profile with 10 bits per
+     // sample.
+     std::shared_ptr<C2StreamPixelFormatInfo::output> mPixelFormat;
++    // Whether the client wants a low latency; only used if the device supports it.
++    std::shared_ptr<C2GlobalLowLatencyModeTuning> mLowLatencyMode;
+     // The number of additional output frames that might need to be generated before an output
+     // buffer can be released by the component; only used for H264 because H264 may reorder the
+     // output frames.
+diff --git a/v4l2/V4L2DecodeComponent.cpp b/v4l2/V4L2DecodeComponent.cpp
+index d9e00a9..70f74c3 100644
+--- a/v4l2/V4L2DecodeComponent.cpp
++++ b/v4l2/V4L2DecodeComponent.cpp
+@@ -94,31 +94,46 @@ void V4L2DecodeComponent::startTask(c2_status_t* status, ::base::WaitableEvent*
+         ALOGE("Failed to get video codec.");
+         return;
+     }
++    if (!createDecoder(prefersDecodeOrder())) return;
++
++    // Get default color aspects on start.
++    if (!mIsSecure && *codec == VideoCodec::H264) {
++        if (mIntfImpl->queryColorAspects(&mCurrentColorAspects) != C2_OK) return;
++        mPendingColorAspectsChange = false;
++    }
++
++    *status = C2_OK;
++}
++
++bool V4L2DecodeComponent::createDecoder(bool decodeOrder) {
++    ATRACE_CALL();
++    ALOGV("%s(decodeOrder=%d)", __func__, decodeOrder);
++    ALOG_ASSERT(mDecoderTaskRunner->RunsTasksInCurrentSequence());
++
++    const VideoCodec codec = *mIntfImpl->getVideoCodec();
+     const size_t inputBufferSize = mIntfImpl->getInputBufferSize();
+-    const size_t minNumOutputBuffers = getMinNumOutputBuffers(*codec);
++    const size_t minNumOutputBuffers = getMinNumOutputBuffers(codec);
+ 
++    // The old decoder gives the device's resources back first.
++    mDecoder = nullptr;
+     // ::base::Unretained(this) is safe here because |mDecoder| is always destroyed before
+     // |mDecoderThread| is stopped, so |*this| is always valid during |mDecoder|'s lifetime.
+-    mDecoder = V4L2Decoder::Create(mDebugStreamId, *codec, inputBufferSize, minNumOutputBuffers,
++    mDecoder = V4L2Decoder::Create(mDebugStreamId, codec, inputBufferSize, minNumOutputBuffers,
+                                    ::base::BindRepeating(&V4L2DecodeComponent::getVideoFramePool,
+                                                          ::base::Unretained(this)),
+                                    ::base::BindRepeating(&V4L2DecodeComponent::onOutputFrameReady,
+                                                          ::base::Unretained(this)),
+                                    ::base::BindRepeating(&V4L2DecodeComponent::reportError,
+                                                          ::base::Unretained(this), C2_CORRUPTED),
+-                                   mDecoderTaskRunner, mIsSecure, mIntfImpl->allows10BitOutput());
++                                   mDecoderTaskRunner, mIsSecure, mIntfImpl->allows10BitOutput(),
++                                   decodeOrder);
+     if (!mDecoder) {
+-        ALOGE("Failed to create V4L2Decoder for %s", VideoCodecToString(*codec));
+-        return;
++        ALOGE("Failed to create V4L2Decoder for %s", VideoCodecToString(codec));
++        return false;
+     }
+-
+-    // Get default color aspects on start.
+-    if (!mIsSecure && *codec == VideoCodec::H264) {
+-        if (mIntfImpl->queryColorAspects(&mCurrentColorAspects) != C2_OK) return;
+-        mPendingColorAspectsChange = false;
+-    }
+-
+-    *status = C2_OK;
++    mDecodeOrder = decodeOrder;
++    mFrameRate = 0;
++    return true;
+ }
+ 
+ }  // namespace android
+diff --git a/v4l2/V4L2Decoder.cpp b/v4l2/V4L2Decoder.cpp
+index 0c9f8a5..b7c81ee 100644
+--- a/v4l2/V4L2Decoder.cpp
++++ b/v4l2/V4L2Decoder.cpp
+@@ -74,12 +74,13 @@ bool waitForDRC(const C2ConstLinearBlock& input, std::optional<VideoCodec> codec
+ std::unique_ptr<VideoDecoder> V4L2Decoder::Create(
+         uint32_t debugStreamId, const VideoCodec& codec, const size_t inputBufferSize,
+         const size_t minNumOutputBuffers, GetPoolCB getPoolCb, OutputCB outputCb, ErrorCB errorCb,
+-        scoped_refptr<::base::SequencedTaskRunner> taskRunner, bool isSecure,
+-        bool allow10BitOutput) {
++        scoped_refptr<::base::SequencedTaskRunner> taskRunner, bool isSecure, bool allow10BitOutput,
++        bool decodeOrder) {
+     std::unique_ptr<V4L2Decoder> decoder =
+             ::base::WrapUnique<V4L2Decoder>(new V4L2Decoder(debugStreamId, taskRunner));
+     if (!decoder->start(codec, inputBufferSize, minNumOutputBuffers, std::move(getPoolCb),
+-                        std::move(outputCb), std::move(errorCb), isSecure, allow10BitOutput)) {
++                        std::move(outputCb), std::move(errorCb), isSecure, allow10BitOutput,
++                        decodeOrder)) {
+         return nullptr;
+     }
+     return decoder;
+@@ -121,7 +122,7 @@ V4L2Decoder::~V4L2Decoder() {
+ 
+ bool V4L2Decoder::start(const VideoCodec& codec, const size_t inputBufferSize,
+                         const size_t minNumOutputBuffers, GetPoolCB getPoolCb, OutputCB outputCb,
+-                        ErrorCB errorCb, bool isSecure, bool allow10BitOutput) {
++                        ErrorCB errorCb, bool isSecure, bool allow10BitOutput, bool decodeOrder) {
+     ATRACE_CALL();
+     ALOGV("%s(codec=%s, inputBufferSize=%zu, minNumOutputBuffers=%zu)", __func__,
+           VideoCodecToString(codec), inputBufferSize, minNumOutputBuffers);
+@@ -167,6 +168,14 @@ bool V4L2Decoder::start(const VideoCodec& codec, const size_t inputBufferSize,
+         return false;
+     }
+ 
++    if (decodeOrder &&
++        !mDevice->setExtCtrls(V4L2_CTRL_CLASS_MPEG,
++                              {V4L2ExtCtrl(V4L2_CID_MPEG_VIDEO_DEC_DISPLAY_DELAY, 0),
++                               V4L2ExtCtrl(V4L2_CID_MPEG_VIDEO_DEC_DISPLAY_DELAY_ENABLE, 1)})) {
++        // The order is the same without it, but the frames come later.
++        ALOGW("Failed to turn the display delay off");
++    }
++
+     // Create Input/Output V4L2Queue, and setup input queue.
+     mInputQueue = mDevice->getQueue(V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE);
+     mOutputQueue = mDevice->getQueue(V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE);
+diff --git a/v4l2/V4L2Device.cpp b/v4l2/V4L2Device.cpp
+index f73ebab..e4ab8b7 100644
+--- a/v4l2/V4L2Device.cpp
++++ b/v4l2/V4L2Device.cpp
+@@ -2374,6 +2374,14 @@ SupportedCapabilities V4L2Device::queryDecodingCapabilities(VideoCodec codec) {
+             V4L2Device::Type::kDecoder, {V4L2Device::videoCodecToPixFmt(codec)});
+     caps.defaultLevel = V4L2Device::getDefaultLevel(codec);
+ 
++    scoped_refptr<V4L2Device> device = V4L2Device::create();
++    if (!caps.supportedProfiles.empty() &&
++        device->open(Type::kDecoder, V4L2Device::videoCodecToPixFmt(codec))) {
++        caps.supportsLowLatency =
++                device->isCtrlExposed(V4L2_CID_MPEG_VIDEO_DEC_DISPLAY_DELAY) &&
++                device->isCtrlExposed(V4L2_CID_MPEG_VIDEO_DEC_DISPLAY_DELAY_ENABLE);
++        device->closeDevice();
++    }
+     return caps;
+ }
+ 
+diff --git a/v4l2/include/v4l2_codec2/v4l2/V4L2DecodeComponent.h b/v4l2/include/v4l2_codec2/v4l2/V4L2DecodeComponent.h
+index dbb607f..7baa4f1 100644
+--- a/v4l2/include/v4l2_codec2/v4l2/V4L2DecodeComponent.h
++++ b/v4l2/include/v4l2_codec2/v4l2/V4L2DecodeComponent.h
+@@ -17,6 +17,7 @@ public:
+     ~V4L2DecodeComponent() override;
+ 
+     void startTask(c2_status_t* status, ::base::WaitableEvent* done) override;
++    bool createDecoder(bool decodeOrder) override;
+ 
+ private:
+     static std::atomic<int32_t> sConcurrentInstances;
+diff --git a/v4l2/include/v4l2_codec2/v4l2/V4L2Decoder.h b/v4l2/include/v4l2_codec2/v4l2/V4L2Decoder.h
+index 9903f21..33c49be 100644
+--- a/v4l2/include/v4l2_codec2/v4l2/V4L2Decoder.h
++++ b/v4l2/include/v4l2_codec2/v4l2/V4L2Decoder.h
+@@ -41,7 +41,7 @@ public:
+             uint32_t debugStreamId, const VideoCodec& codec, const size_t inputBufferSize,
+             const size_t minNumOutputBuffers, GetPoolCB getPoolCB, OutputCB outputCb,
+             ErrorCB errorCb, scoped_refptr<::base::SequencedTaskRunner> taskRunner, bool isSecure,
+-            bool allow10BitOutput);
++            bool allow10BitOutput, bool decodeOrder);
+     ~V4L2Decoder() override;
+ 
+     void decode(std::unique_ptr<ConstBitstreamBuffer> buffer, DecodeCB decodeCb) override;
+@@ -73,7 +73,7 @@ private:
+     V4L2Decoder(uint32_t debugStreamId, scoped_refptr<::base::SequencedTaskRunner> taskRunner);
+     bool start(const VideoCodec& codec, const size_t inputBufferSize,
+                const size_t minNumOutputBuffers, GetPoolCB getPoolCb, OutputCB outputCb,
+-               ErrorCB errorCb, bool isSecure, bool allow10BitOutput);
++               ErrorCB errorCb, bool isSecure, bool allow10BitOutput, bool decodeOrder);
+     bool setupInputFormat(const uint32_t inputPixelFormat, const size_t inputBufferSize);
+ 
+     // Sets minimal resolution and allocates minimal amount of output buffers for

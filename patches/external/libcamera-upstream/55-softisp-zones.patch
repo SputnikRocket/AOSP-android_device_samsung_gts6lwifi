@@ -1,0 +1,986 @@
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 07:37:33 +0000
+Subject: [PATCH] ipa: softisp: Measure exposure and focus in regions
+
+The software ISP's statistics have the brightness of the whole image, and the
+contrast in the middle of it. Applications can neither focus on nor expose
+for a part of the picture.
+
+Collect the brightness and the contrast of the green pixels in 16x12 zones
+over the image, in place of the contrast in the middle. With the zones that
+the regions overlap, each weighted by how much of it does:
+
+- Af implements AfMetering and AfWindows. Without windows it focuses on the
+  middle third of the image in each direction, as before.
+- Agc implements AeMeteringMode, with the matrix mode as before, and the
+  custom mode with the regions of a new draft control, AeWindows. Windows
+  outside of the image fall back to the matrix mode.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ .../internal/software_isp/swisp_stats.h       | 25 ++++--
+ .../internal/software_isp/swstats_cpu.h       | 23 +++--
+ include/libcamera/ipa/softisp.mojom           |  1 +
+ src/ipa/softisp/algorithms/af.cpp             | 66 ++++++++++++--
+ src/ipa/softisp/algorithms/af.h               | 11 +++
+ src/ipa/softisp/algorithms/agc.cpp            | 80 ++++++++++++++++-
+ src/ipa/softisp/algorithms/agc.h              | 12 +++
+ src/ipa/softisp/ipa_context.h                 |  4 +
+ src/ipa/softisp/meson.build                   |  1 +
+ src/ipa/softisp/softisp.cpp                   |  8 ++
+ src/ipa/softisp/zones.cpp                     | 73 ++++++++++++++++
+ src/ipa/softisp/zones.h                       | 27 ++++++
+ src/libcamera/control_ids_draft.yaml          | 12 +++
+ src/libcamera/pipeline/simple/simple.cpp      |  1 +
+ src/libcamera/software_isp/swstats_cpu.cpp    | 85 ++++++++++---------
+ test/ipa/meson.build                          |  1 +
+ test/ipa/softisp/meson.build                  | 10 +++
+ test/ipa/softisp/zones.cpp                    | 78 +++++++++++++++++
+ 18 files changed, 453 insertions(+), 65 deletions(-)
+ create mode 100644 src/ipa/softisp/zones.cpp
+ create mode 100644 src/ipa/softisp/zones.h
+ create mode 100644 test/ipa/softisp/meson.build
+ create mode 100644 test/ipa/softisp/zones.cpp
+
+diff --git a/include/libcamera/internal/software_isp/swisp_stats.h b/include/libcamera/internal/software_isp/swisp_stats.h
+index cb94db0..81acf51 100644
+--- a/include/libcamera/internal/software_isp/swisp_stats.h
++++ b/include/libcamera/internal/software_isp/swisp_stats.h
+@@ -27,8 +27,9 @@ namespace libcamera {
+  * - The histogram groups pixels in bins based on their luminance and counts
+  *   the number of pixels in each bin. Saturated pixels are included.
+  *
+- * - The focus statistics measure the contrast between neighbouring green pixels
+- *   in the centre of the image.
++ * - The zones divide the image in a grid. Each has the sum of its green pixels,
++ *   as a measure of its brightness, and their contrast, for autofocus. Saturated
++ *   pixels are included.
+  *
+  * The value types are large enough to not overflow. Should they still overflow
+  * for some reason, no check is performed and they wrap around.
+@@ -60,9 +61,21 @@ struct SwIspStats {
+ 	 */
+ 	Histogram yHistogram;
+ 	/**
+-	 * \brief Contrast statistics for autofocus, on an 8-bit scale
++	 * \brief Number of columns of zones
+ 	 */
+-	struct Focus {
++	static constexpr unsigned int kZonesX = 16;
++	/**
++	 * \brief Number of rows of zones
++	 */
++	static constexpr unsigned int kZonesY = 12;
++	/**
++	 * \brief Number of zones
++	 */
++	static constexpr unsigned int kNumZones = kZonesX * kZonesY;
++	/**
++	 * \brief Statistics of the green pixels in a zone, on an 8-bit scale
++	 */
++	struct Zone {
+ 		/**
+ 		 * \brief Sum of the pixels
+ 		 */
+@@ -79,9 +92,9 @@ struct SwIspStats {
+ 		uint64_t count;
+ 	};
+ 	/**
+-	 * \brief Contrast in the centre of the image
++	 * \brief The zones, row by row
+ 	 */
+-	Focus focus;
++	std::array<Zone, kNumZones> zones;
+ };
+ 
+ } /* namespace libcamera */
+diff --git a/include/libcamera/internal/software_isp/swstats_cpu.h b/include/libcamera/internal/software_isp/swstats_cpu.h
+index 8b772f0..708615a 100644
+--- a/include/libcamera/internal/software_isp/swstats_cpu.h
++++ b/include/libcamera/internal/software_isp/swstats_cpu.h
+@@ -87,14 +87,15 @@ public:
+ 
+ private:
+ 	using statsProcessFn = void (SwStatsCpu::*)(const uint8_t *src[], SwIspStats &stats);
++	using zonesProcessFn = void (SwStatsCpu::*)(const uint8_t *src[], SwIspStats::Zone *zones);
+ 	using processFrameFn = void (SwStatsCpu::*)(MappedFrameBuffer &in);
+ 
+ 	void processStats0(unsigned int y, const uint8_t *src[], SwIspStats &stats)
+ 	{
+ 		(this->*stats0_)(src, stats);
+ 
+-		if (y >= focusTop_ && y < focusBottom_)
+-			(this->*focus0_)(src, stats);
++		const unsigned int row = (y - window_.y) * SwIspStats::kZonesY / window_.height;
++		(this->*zones0_)(src, &stats.zones[row * SwIspStats::kZonesX]);
+ 	}
+ 
+ 	int setupStandardBayerOrder(BayerFormat::Order order);
+@@ -111,9 +112,9 @@ private:
+ 	void statsBGGR12PLine0(const uint8_t *src[], SwIspStats &stats);
+ 	void statsGBRG12PLine0(const uint8_t *src[], SwIspStats &stats);
+ 
+-	/* Contrast between green pixels, for all formats */
++	/* Brightness and contrast of green pixels, for all formats */
+ 	template<typename T>
+-	void focusLine0(const uint8_t *src[], SwIspStats &stats);
++	void zonesLine0(const uint8_t *src[], SwIspStats::Zone *zones);
+ 
+ 	void processBayerFrame2(MappedFrameBuffer &in);
+ 
+@@ -122,20 +123,18 @@ private:
+ 	/* Variables set by configure(), used every line */
+ 	statsProcessFn stats0_;
+ 	statsProcessFn stats2_;
+-	statsProcessFn focus0_;
++	zonesProcessFn zones0_;
+ 	bool swapLines_;
+ 
+ 	unsigned int ySkipMask_;
+ 
+ 	Rectangle window_;
+ 
+-	/* The focus window, in lines, and in samples of a line's data type */
+-	unsigned int focusTop_;
+-	unsigned int focusBottom_;
+-	unsigned int focusOffset_;
+-	unsigned int focusStep_;
+-	unsigned int focusCount_;
+-	unsigned int focusGreen_;
++	/* The zones' pixels in a line, in elements of its data type */
++	unsigned int zonesOffset_;
++	unsigned int zonesStep_;
++	unsigned int zonesCount_;
++	unsigned int zonesGreen_;
+ 
+ 	Size patternSize_;
+ 
+diff --git a/include/libcamera/ipa/softisp.mojom b/include/libcamera/ipa/softisp.mojom
+index ee98cb1..d8882a8 100644
+--- a/include/libcamera/ipa/softisp.mojom
++++ b/include/libcamera/ipa/softisp.mojom
+@@ -10,6 +10,7 @@ import "include/libcamera/ipa/core.mojom";
+ 
+ struct IPAConfigInfo {
+ 	libcamera.IPACameraSensorInfo sensorInfo;
++	libcamera.Size outputSize;
+ 	libcamera.ControlInfoMap sensorControls;
+ };
+ 
+diff --git a/src/ipa/softisp/algorithms/af.cpp b/src/ipa/softisp/algorithms/af.cpp
+index 72a8ed0..a9d3144 100644
+--- a/src/ipa/softisp/algorithms/af.cpp
++++ b/src/ipa/softisp/algorithms/af.cpp
+@@ -30,19 +30,35 @@ constexpr double kStableExposureRatio = 0.1;
+ constexpr unsigned int kMaxUnstable = 8;
+ 
+ /*
+- * The contrast in the focus window: the mean square of the differences between
++ * The contrast in the focus windows: the mean square of the differences between
+  * neighbouring samples, relative to the square of the mean level, so that it
+  * doesn't depend on the exposure.
+  */
+-double contrast(const SwIspStats::Focus &focus, uint8_t blackLevel)
++double contrast(const SwIspStats &stats, const ZoneWeights &weights, uint8_t blackLevel)
+ {
+-	if (!focus.count)
++	double sum = 0;
++	double sumSquares = 0;
++	double count = 0;
++
++	for (unsigned int i = 0; i < SwIspStats::kNumZones; i++) {
++		sum += weights[i] * stats.zones[i].sum;
++		sumSquares += weights[i] * stats.zones[i].sumSquares;
++		count += weights[i] * stats.zones[i].count;
++	}
++
++	if (count <= 0)
+ 		return 0;
+ 
+-	const double count = focus.count;
+-	const double level = std::max(focus.sum / count - blackLevel, 1.0);
++	const double level = std::max(sum / count - blackLevel, 1.0);
+ 
+-	return focus.sumSquares / count / (level * level);
++	return sumSquares / count / (level * level);
++}
++
++/* The middle third of the image in each direction, without focus windows */
++Rectangle defaultWindow(const Rectangle &image)
++{
++	return Size(image.width / 3, image.height / 3)
++		.centeredTo(image.center());
+ }
+ 
+ } /* namespace */
+@@ -65,7 +81,6 @@ int Af::init(IPAContext &context, const ValueNode &tuningData)
+ 	 * LensPosition is in dioptres, which needs a calibrated lens.
+ 	 *
+ 	 * \todo Support it with a map from dioptres in the tuning data.
+-	 * \todo Support AfWindows.
+ 	 */
+ 	context.ctrlMap[&controls::AfMode] =
+ 		ControlInfo(controls::AfModeValues, controls::AfModeManual);
+@@ -73,6 +88,10 @@ int Af::init(IPAContext &context, const ValueNode &tuningData)
+ 		ControlInfo(controls::AfTriggerValues);
+ 	context.ctrlMap[&controls::AfPause] =
+ 		ControlInfo(controls::AfPauseValues);
++	context.ctrlMap[&controls::AfMetering] =
++		ControlInfo(controls::AfMeteringValues, controls::AfMeteringAuto);
++	context.ctrlMap[&controls::AfWindows] =
++		ControlInfo(Rectangle{}, Rectangle(65535, 65535, 65535, 65535), Rectangle{});
+ 
+ 	context.activeState.lensPosition = af_.position();
+ 
+@@ -88,6 +107,10 @@ int Af::configure(IPAContext &context,
+ 	af_.reset();
+ 	context.activeState.lensPosition = af_.position();
+ 
++	metering_ = controls::AfMeteringAuto;
++	windows_.clear();
++	updateWeights(context);
++
+ 	lastExposure_ = 0;
+ 	unstable_ = 0;
+ 
+@@ -101,6 +124,16 @@ void Af::queueRequest(IPAContext &context, [[maybe_unused]] const uint32_t frame
+ 	if (context.lensControls.empty())
+ 		return;
+ 
++	/* The windows first: a scan that starts with them uses them. */
++	const auto &metering = controls.get(controls::AfMetering);
++	const auto &windows = controls.get(controls::AfWindows);
++	if (metering)
++		metering_ = static_cast<controls::AfMeteringEnum>(*metering);
++	if (windows)
++		windows_.assign(windows->begin(), windows->end());
++	if (metering || windows)
++		updateWeights(context);
++
+ 	const auto &mode = controls.get(controls::AfMode);
+ 	if (mode) {
+ 		switch (*mode) {
+@@ -150,10 +183,14 @@ void Af::process(IPAContext &context, [[maybe_unused]] const uint32_t frame,
+ 		return;
+ 
+ 	if (stats->valid && exposureStable(frameContext)) {
+-		af_.process(contrast(stats->focus, context.activeState.blc.level));
++		af_.process(contrast(*stats, weights_, context.activeState.blc.level));
+ 		context.activeState.lensPosition = af_.position();
+ 	}
+ 
++	metadata.set(controls::AfMetering, metering_);
++	if (metering_ == controls::AfMeteringWindows)
++		metadata.set(controls::AfWindows, windows_);
++
+ 	switch (af_.mode()) {
+ 	case AfContrast::Mode::Manual:
+ 		metadata.set(controls::AfMode, controls::AfModeManual);
+@@ -194,6 +231,19 @@ void Af::process(IPAContext &context, [[maybe_unused]] const uint32_t frame,
+ 	}
+ }
+ 
++void Af::updateWeights(const IPAContext &context)
++{
++	const Rectangle &image = context.configuration.imageArea;
++
++	if (metering_ == controls::AfMeteringWindows) {
++		weights_ = zoneWeights(windows_, image);
++		if (!isEmpty(weights_))
++			return;
++	}
++
++	weights_ = zoneWeights({ { defaultWindow(image) } }, image);
++}
++
+ bool Af::exposureStable(const IPAFrameContext &frameContext)
+ {
+ 	const double exposure = frameContext.sensor.exposure *
+diff --git a/src/ipa/softisp/algorithms/af.h b/src/ipa/softisp/algorithms/af.h
+index 08eda48..fbda002 100644
+--- a/src/ipa/softisp/algorithms/af.h
++++ b/src/ipa/softisp/algorithms/af.h
+@@ -5,9 +5,15 @@
+ 
+ #pragma once
+ 
++#include <vector>
++
++#include <libcamera/control_ids.h>
++#include <libcamera/geometry.h>
++
+ #include <libipa/af_contrast.h>
+ 
+ #include "algorithm.h"
++#include "zones.h"
+ 
+ namespace libcamera {
+ 
+@@ -29,10 +35,15 @@ public:
+ 		     ControlList &metadata) override;
+ 
+ private:
++	void updateWeights(const IPAContext &context);
+ 	bool exposureStable(const IPAFrameContext &frameContext);
+ 
+ 	AfContrast af_;
+ 
++	controls::AfMeteringEnum metering_ = controls::AfMeteringAuto;
++	std::vector<Rectangle> windows_;
++	ZoneWeights weights_ = {};
++
+ 	double lastExposure_ = 0;
+ 	unsigned int unstable_ = 0;
+ };
+diff --git a/src/ipa/softisp/algorithms/agc.cpp b/src/ipa/softisp/algorithms/agc.cpp
+index ea234bc..52d3033 100644
+--- a/src/ipa/softisp/algorithms/agc.cpp
++++ b/src/ipa/softisp/algorithms/agc.cpp
+@@ -7,6 +7,9 @@
+ 
+ #include "agc.h"
+ 
++#include <algorithm>
++#include <array>
++
+ #include <libcamera/base/log.h>
+ 
+ #include <libipa/histogram.h>
+@@ -45,10 +48,55 @@ private:
+ 	const Histogram &yHist_;
+ };
+ 
++/* The luminance in the metering windows, from the zones they cover */
++class AgcWindowsTraits : public AgcMeanLuminance::Traits
++{
++public:
++	AgcWindowsTraits(const SwIspStats &stats, const ZoneWeights &weights,
++			 uint8_t blackLevel)
++		: stats_(stats), weights_(weights), blackLevel_(blackLevel)
++	{
++	}
++
++	double estimateLuminance(double gain) const override
++	{
++		double sum = 0;
++		double total = 0;
++
++		for (unsigned int i = 0; i < SwIspStats::kNumZones; i++) {
++			const SwIspStats::Zone &zone = stats_.zones[i];
++			if (weights_[i] <= 0 || !zone.count)
++				continue;
++
++			const double level = static_cast<double>(zone.sum) / zone.count;
++			const double luminance = std::max(level - blackLevel_, 0.0) /
++						 (255 - blackLevel_);
++			sum += weights_[i] * std::min(luminance * gain, 1.0);
++			total += weights_[i];
++		}
++
++		return total > 0 ? sum / total : 0;
++	}
++
++private:
++	const SwIspStats &stats_;
++	const ZoneWeights &weights_;
++	const double blackLevel_;
++};
++
+ } /* namespace */
+ 
+ int Agc::init(IPAContext &context, const ValueNode &tuningData)
+ {
++	/* Without a sensor helper, the algorithm only takes the histogram. */
++	if (context.camHelper) {
++		context.ctrlMap[&controls::AeMeteringMode] = ControlInfo(
++			std::array{ ControlValue(controls::AeMeteringModeMatrix),
++				    ControlValue(controls::AeMeteringModeCustom) });
++		context.ctrlMap[&controls::draft::AeWindows] =
++			ControlInfo(Rectangle{}, Rectangle(65535, 65535, 65535, 65535), Rectangle{});
++	}
++
+ 	return agc_.init(tuningData, context.camHelper.get(), {
+ 		.sensorInfo = context.sensorInfo,
+ 		.sensorControls = context.sensorControls,
+@@ -58,6 +106,10 @@ int Agc::init(IPAContext &context, const ValueNode &tuningData)
+ 
+ int Agc::configure(IPAContext &context, [[maybe_unused]] const IPAConfigInfo &configInfo)
+ {
++	meteringMode_ = controls::AeMeteringModeMatrix;
++	windows_.clear();
++	weights_.reset();
++
+ 	return agc_.configure(context.configuration.agc, context.activeState.agc, {
+ 		.sensorInfo = context.sensorInfo,
+ 		.sensorControls = context.sensorControls,
+@@ -68,6 +120,20 @@ int Agc::configure(IPAContext &context, [[maybe_unused]] const IPAConfigInfo &co
+ void Agc::queueRequest(IPAContext &context, [[maybe_unused]] const uint32_t frame,
+ 		       IPAFrameContext &frameContext, const ControlList &controls)
+ {
++	const auto &mode = controls.get(controls::AeMeteringMode);
++	const auto &windows = controls.get(controls::draft::AeWindows);
++	if (mode)
++		meteringMode_ = static_cast<controls::AeMeteringModeEnum>(*mode);
++	if (windows)
++		windows_.assign(windows->begin(), windows->end());
++	if (mode || windows) {
++		weights_.reset();
++		if (meteringMode_ == controls::AeMeteringModeCustom)
++			weights_ = zoneWeights(windows_, context.configuration.imageArea);
++		if (weights_ && isEmpty(*weights_))
++			weights_.reset();
++	}
++
+ 	agc_.queueRequest(context.configuration.agc, context.activeState.agc, frameContext.agc, controls);
+ }
+ 
+@@ -94,8 +160,14 @@ void Agc::process(IPAContext &context,
+ 
+ 		Histogram yHist({ histogram.begin() + blackLevelHistIdx, histogram.end() });
+ 
++		const AgcTraits imageTraits(yHist);
++		std::optional<AgcWindowsTraits> windowsTraits;
++		if (weights_)
++			windowsTraits.emplace(*stats, *weights_, context.activeState.blc.level);
++
+ 		agc_.process(context.configuration.agc, context.activeState.agc, frameContext.agc, {{
+-			.traits = AgcTraits(yHist),
++			.traits = windowsTraits ? static_cast<const AgcMeanLuminance::Traits &>(*windowsTraits)
++						: imageTraits,
+ 			.yHist = yHist,
+ 			.exposure = frameContext.sensor.exposure,
+ 			.gain = frameContext.sensor.gain,
+@@ -103,6 +175,12 @@ void Agc::process(IPAContext &context,
+ 	} else {
+ 		agc_.process(context.configuration.agc, context.activeState.agc, frameContext.agc, {}, metadata);
+ 	}
++
++	if (context.camHelper) {
++		metadata.set(controls::AeMeteringMode, meteringMode_);
++		if (meteringMode_ == controls::AeMeteringModeCustom)
++			metadata.set(controls::draft::AeWindows, windows_);
++	}
+ }
+ 
+ REGISTER_IPA_ALGORITHM(Agc, "Agc")
+diff --git a/src/ipa/softisp/algorithms/agc.h b/src/ipa/softisp/algorithms/agc.h
+index 10484cb..3be9cf1 100644
+--- a/src/ipa/softisp/algorithms/agc.h
++++ b/src/ipa/softisp/algorithms/agc.h
+@@ -7,9 +7,16 @@
+ 
+ #pragma once
+ 
++#include <optional>
++#include <vector>
++
++#include <libcamera/control_ids.h>
++#include <libcamera/geometry.h>
++
+ #include <libipa/agc.h>
+ 
+ #include "algorithm.h"
++#include "zones.h"
+ 
+ namespace libcamera {
+ 
+@@ -35,6 +42,11 @@ public:
+ 
+ private:
+ 	AgcAlgorithm agc_;
++
++	controls::AeMeteringModeEnum meteringMode_ = controls::AeMeteringModeMatrix;
++	std::vector<Rectangle> windows_;
++	/* Not set to measure the whole image */
++	std::optional<ZoneWeights> weights_;
+ };
+ 
+ } /* namespace ipa::softisp::algorithms */
+diff --git a/src/ipa/softisp/ipa_context.h b/src/ipa/softisp/ipa_context.h
+index 3b016b9..05e2cd2 100644
+--- a/src/ipa/softisp/ipa_context.h
++++ b/src/ipa/softisp/ipa_context.h
+@@ -13,6 +13,7 @@
+ #include <stdint.h>
+ 
+ #include <libcamera/controls.h>
++#include <libcamera/geometry.h>
+ 
+ #include "libcamera/internal/matrix.h"
+ #include "libcamera/internal/vector.h"
+@@ -35,6 +36,9 @@ struct IPASessionConfiguration {
+ 	struct {
+ 		std::optional<uint8_t> level;
+ 	} black;
++
++	/* The part of the pixel array that is in the images */
++	Rectangle imageArea;
+ };
+ 
+ struct IPAActiveState {
+diff --git a/src/ipa/softisp/meson.build b/src/ipa/softisp/meson.build
+index 755b7ea..ee3ec79 100644
+--- a/src/ipa/softisp/meson.build
++++ b/src/ipa/softisp/meson.build
+@@ -8,6 +8,7 @@ ipa_name = 'ipa_softisp'
+ softisp_sources = files([
+     'ipa_context.cpp',
+     'softisp.cpp',
++    'zones.cpp',
+ ])
+ 
+ softisp_sources += softisp_ipa_algorithms
+diff --git a/src/ipa/softisp/softisp.cpp b/src/ipa/softisp/softisp.cpp
+index d70d33a..ac095e2 100644
+--- a/src/ipa/softisp/softisp.cpp
++++ b/src/ipa/softisp/softisp.cpp
+@@ -207,6 +207,14 @@ int IPASoftIsp::configure(const IPAConfigInfo &configInfo, ControlInfoMap *ipaCo
+ 	context_.activeState = {};
+ 	context_.frameContexts.clear();
+ 
++	/* The images are from the middle of the sensor's output. */
++	const Rectangle &analogCrop = context_.sensorInfo.analogCrop;
++	const Size &sensorSize = context_.sensorInfo.outputSize;
++	context_.configuration.imageArea =
++		configInfo.outputSize.centeredTo(Rectangle(sensorSize).center())
++			.scaledBy(analogCrop.size(), sensorSize)
++			.translatedBy(analogCrop.topLeft());
++
+ 	for (const auto &algo : algorithms()) {
+ 		int ret = algo->configure(context_, configInfo);
+ 		if (ret)
+diff --git a/src/ipa/softisp/zones.cpp b/src/ipa/softisp/zones.cpp
+new file mode 100644
+index 0000000..4dcc723
+--- /dev/null
++++ b/src/ipa/softisp/zones.cpp
+@@ -0,0 +1,73 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++/*
++ * Weights of the statistics' zones
++ */
++
++#include "zones.h"
++
++#include <algorithm>
++
++namespace libcamera {
++
++namespace ipa::softisp {
++
++/**
++ * \brief Compute how much of each of the statistics' zones windows cover
++ * \param[in] windows The windows, any number of them
++ * \param[in] image The part of the pixel array that the zones divide, in the
++ * same units as the \a windows
++ *
++ * Parts of the windows that are outside of the \a image don't count. Where
++ * windows overlap, all of them do.
++ *
++ * \return The weights of the zones, in the order of SwIspStats::zones
++ */
++ZoneWeights zoneWeights(std::span<const Rectangle> windows, const Rectangle &image)
++{
++	ZoneWeights weights = {};
++
++	if (!image.width || !image.height)
++		return weights;
++
++	/* The length of a window's side in a zone, relative to the zone's */
++	const auto overlap = [](unsigned int zone, double start, double length) {
++		const double end = std::min<double>(start + length, zone + 1);
++		return std::max(end - std::max<double>(start, zone), 0.0);
++	};
++
++	const double zoneWidth = static_cast<double>(image.width) / SwIspStats::kZonesX;
++	const double zoneHeight = static_cast<double>(image.height) / SwIspStats::kZonesY;
++
++	for (const Rectangle &window : windows) {
++		/* The window, in zones */
++		const double x = (window.x - image.x) / zoneWidth;
++		const double y = (window.y - image.y) / zoneHeight;
++		const double width = window.width / zoneWidth;
++		const double height = window.height / zoneHeight;
++
++		for (unsigned int row = 0; row < SwIspStats::kZonesY; row++) {
++			const double rowOverlap = overlap(row, y, height);
++
++			for (unsigned int column = 0; column < SwIspStats::kZonesX; column++)
++				weights[row * SwIspStats::kZonesX + column] +=
++					rowOverlap * overlap(column, x, width);
++		}
++	}
++
++	return weights;
++}
++
++/**
++ * \brief Check if no zone has a weight
++ * \param[in] weights The weights
++ * \return True if all of the \a weights are zero
++ */
++bool isEmpty(const ZoneWeights &weights)
++{
++	return std::all_of(weights.begin(), weights.end(),
++			   [](double weight) { return weight <= 0; });
++}
++
++} /* namespace ipa::softisp */
++
++} /* namespace libcamera */
+diff --git a/src/ipa/softisp/zones.h b/src/ipa/softisp/zones.h
+new file mode 100644
+index 0000000..172593d
+--- /dev/null
++++ b/src/ipa/softisp/zones.h
+@@ -0,0 +1,27 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++/*
++ * Weights of the statistics' zones
++ */
++
++#pragma once
++
++#include <array>
++#include <span>
++
++#include <libcamera/geometry.h>
++
++#include "libcamera/internal/software_isp/swisp_stats.h"
++
++namespace libcamera {
++
++namespace ipa::softisp {
++
++/* How much of each zone is within a set of windows, from 0 to 1 */
++using ZoneWeights = std::array<double, SwIspStats::kNumZones>;
++
++ZoneWeights zoneWeights(std::span<const Rectangle> windows, const Rectangle &image);
++bool isEmpty(const ZoneWeights &weights);
++
++} /* namespace ipa::softisp */
++
++} /* namespace libcamera */
+diff --git a/src/libcamera/control_ids_draft.yaml b/src/libcamera/control_ids_draft.yaml
+index c726759..4255ff8 100644
+--- a/src/libcamera/control_ids_draft.yaml
++++ b/src/libcamera/control_ids_draft.yaml
+@@ -30,6 +30,18 @@ controls:
+             The camera will cancel any active or completed metering sequence.
+             The AE algorithm is reset to its initial state.
+ 
++  - AeWindows:
++      type: Rectangle
++      direction: inout
++      description: |
++        The windows that the AE algorithm measures the brightness in when
++        AeMeteringMode is set to AeMeteringModeCustom.
++
++        As for AfWindows, the units used are pixels within the rectangle
++        returned by the ScalerCropMaximum property, and windows outside of it
++        are ignored. If all of them are, the whole image is measured.
++      size: [n]
++
+   - NoiseReductionMode:
+       type: int32_t
+       direction: inout
+diff --git a/src/libcamera/pipeline/simple/simple.cpp b/src/libcamera/pipeline/simple/simple.cpp
+index 9d35c0f..42be354 100644
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -1675,6 +1675,7 @@ int SimplePipelineHandler::configure(Camera *camera, CameraConfiguration *c)
+ 	} else {
+ 		ipa::softisp::IPAConfigInfo configInfo;
+ 		configInfo.sensorInfo = sensorInfo;
++		configInfo.outputSize = outputCfgs[0].get().size;
+ 		configInfo.sensorControls = data->sensor_->controls();
+ 		return data->swIsp_->configure(inputCfg, outputCfgs, configInfo, &data->controlInfo_);
+ 	}
+diff --git a/src/libcamera/software_isp/swstats_cpu.cpp b/src/libcamera/software_isp/swstats_cpu.cpp
+index aa5e91f..e8c6bb6 100644
+--- a/src/libcamera/software_isp/swstats_cpu.cpp
++++ b/src/libcamera/software_isp/swstats_cpu.cpp
+@@ -11,6 +11,8 @@
+ 
+ #include "libcamera/internal/software_isp/swstats_cpu.h"
+ 
++#include <algorithm>
++
+ #include <libcamera/base/log.h>
+ 
+ #include <libcamera/stream.h>
+@@ -158,15 +160,15 @@ namespace libcamera {
+  */
+ 
+ /**
+- * \var unsigned int SwStatsCpu::focusStep_
+- * \brief The distance between the samples of the focus statistics
++ * \var unsigned int SwStatsCpu::zonesStep_
++ * \brief The distance between the pixels that the zones' statistics take
+  *
+  * This is 4 pixels, for which all formats have a whole number of samples of
+  * their data type.
+  */
+ 
+ /**
+- * \var unsigned int SwStatsCpu::focusGreen_
++ * \var unsigned int SwStatsCpu::zonesGreen_
+  * \brief The offset of the first green pixel in line 0, after swapLines_
+  */
+ 
+@@ -404,26 +406,32 @@ void SwStatsCpu::statsGBRG12PLine0(const uint8_t *src[], SwIspStats &stats)
+ }
+ 
+ template<typename T>
+-void SwStatsCpu::focusLine0(const uint8_t *src[], SwIspStats &stats)
++void SwStatsCpu::zonesLine0(const uint8_t *src[], SwIspStats::Zone *zones)
+ {
+ 	const T *line = reinterpret_cast<const T *>(src[swapLines_ ? 2 : 1]) +
+-			focusOffset_;
++			zonesOffset_;
+ 	int32_t previous = line[0];
+-	uint64_t sum = 0;
+-	uint64_t sumSquares = 0;
++	unsigned int i = 0;
+ 
+-	for (unsigned int i = 1; i <= focusCount_; i++) {
+-		const int32_t value = line[i * focusStep_];
+-		const int32_t difference = value - previous;
++	for (unsigned int zone = 0; zone < SwIspStats::kZonesX; zone++) {
++		const unsigned int end = zonesCount_ * (zone + 1) / SwIspStats::kZonesX;
++		const unsigned int count = end - i;
++		uint64_t sum = 0;
++		uint64_t sumSquares = 0;
+ 
+-		sum += value;
+-		sumSquares += static_cast<uint32_t>(difference * difference);
+-		previous = value;
+-	}
++		for (; i < end; i++) {
++			const int32_t value = line[(i + 1) * zonesStep_];
++			const int32_t difference = value - previous;
++
++			sum += value;
++			sumSquares += static_cast<uint32_t>(difference * difference);
++			previous = value;
++		}
+ 
+-	stats.focus.sum += sum;
+-	stats.focus.sumSquares += sumSquares;
+-	stats.focus.count += focusCount_;
++		zones[zone].sum += sum;
++		zones[zone].sumSquares += sumSquares;
++		zones[zone].count += count;
++	}
+ }
+ 
+ /**
+@@ -444,7 +452,7 @@ void SwStatsCpu::startFrame(uint32_t frame)
+ 		s.sum_ = RGB<uint64_t>({ 0, 0, 0 });
+ 		s.numPixels_ = 0;
+ 		s.yHistogram.fill(0);
+-		s.focus = {};
++		s.zones.fill({});
+ 	}
+ }
+ 
+@@ -463,20 +471,24 @@ void SwStatsCpu::finishFrame(uint32_t frame, uint32_t bufferId)
+ 		sharedStats_->sum_ = RGB<uint64_t>({ 0, 0, 0 });
+ 		sharedStats_->numPixels_ = 0;
+ 		sharedStats_->yHistogram.fill(0);
+-		sharedStats_->focus = {};
++		sharedStats_->zones.fill({});
+ 		for (const auto &s : stats_) {
+ 			sharedStats_->sum_ += s.sum_;
+ 			sharedStats_->numPixels_ += s.numPixels_;
+ 			for (unsigned int j = 0; j < SwIspStats::kYHistogramSize; j++)
+ 				sharedStats_->yHistogram[j] += s.yHistogram[j];
+-			sharedStats_->focus.sum += s.focus.sum;
+-			sharedStats_->focus.sumSquares += s.focus.sumSquares;
+-			sharedStats_->focus.count += s.focus.count;
++			for (unsigned int j = 0; j < SwIspStats::kNumZones; j++) {
++				sharedStats_->zones[j].sum += s.zones[j].sum;
++				sharedStats_->zones[j].sumSquares += s.zones[j].sumSquares;
++				sharedStats_->zones[j].count += s.zones[j].count;
++			}
+ 		}
+ 
+ 		sharedStats_->sum_ >>= sumShift_;
+-		sharedStats_->focus.sum >>= sumShift_;
+-		sharedStats_->focus.sumSquares >>= 2 * sumShift_;
++		for (SwIspStats::Zone &zone : sharedStats_->zones) {
++			zone.sum >>= sumShift_;
++			zone.sumSquares >>= 2 * sumShift_;
++		}
+ 	}
+ 
+ 	sharedStats_->valid = valid;
+@@ -551,10 +563,10 @@ int SwStatsCpu::configure(const StreamConfiguration &inputCfg, unsigned int stat
+ 	if (bayerFormat.packing == BayerFormat::Packing::None &&
+ 	    setupStandardBayerOrder(bayerFormat.order) == 0) {
+ 		processFrame_ = &SwStatsCpu::processBayerFrame2;
+-		focus0_ = bayerFormat.bitDepth == 8 ? &SwStatsCpu::focusLine0<uint8_t>
+-						    : &SwStatsCpu::focusLine0<uint16_t>;
+-		focusStep_ = 4;
+-		focusGreen_ = 1;
++		zones0_ = bayerFormat.bitDepth == 8 ? &SwStatsCpu::zonesLine0<uint8_t>
++						    : &SwStatsCpu::zonesLine0<uint16_t>;
++		zonesStep_ = 4;
++		zonesGreen_ = 1;
+ 		switch (bayerFormat.bitDepth) {
+ 		case 8:
+ 			stats0_ = &SwStatsCpu::statsBGGR8Line0;
+@@ -587,21 +599,21 @@ int SwStatsCpu::configure(const StreamConfiguration &inputCfg, unsigned int stat
+ 		xShift_ = 0;
+ 		sumShift_ = 0;
+ 		processFrame_ = &SwStatsCpu::processBayerFrame2;
+-		focus0_ = &SwStatsCpu::focusLine0<uint8_t>;
+-		focusStep_ = 4 * bitDepth / 8;
++		zones0_ = &SwStatsCpu::zonesLine0<uint8_t>;
++		zonesStep_ = 4 * bitDepth / 8;
+ 
+ 		switch (bayerFormat.order) {
+ 		case BayerFormat::BGGR:
+ 		case BayerFormat::GRBG:
+ 			stats0_ = (bitDepth == 10) ? &SwStatsCpu::statsBGGR10PLine0 : &SwStatsCpu::statsBGGR12PLine0;
+ 			swapLines_ = bayerFormat.order == BayerFormat::GRBG;
+-			focusGreen_ = 1;
++			zonesGreen_ = 1;
+ 			return 0;
+ 		case BayerFormat::GBRG:
+ 		case BayerFormat::RGGB:
+ 			stats0_ = (bitDepth == 10) ? &SwStatsCpu::statsGBRG10PLine0 : &SwStatsCpu::statsGBRG12PLine0;
+ 			swapLines_ = bayerFormat.order == BayerFormat::RGGB;
+-			focusGreen_ = 0;
++			zonesGreen_ = 0;
+ 			return 0;
+ 		default:
+ 			break;
+@@ -654,12 +666,9 @@ void SwStatsCpu::setWindow(const Rectangle &window)
+ 	window_.width &= ~(patternSize_.width - 1);
+ 	window_.height &= ~(patternSize_.height - 1);
+ 
+-	/* Focus on the middle third of the window in each direction */
+-	focusTop_ = window_.y + window_.height / 3;
+-	focusBottom_ = window_.y + window_.height * 2 / 3;
+-	focusOffset_ = window_.x * focusStep_ / 4 +
+-		       window_.width / 12 * focusStep_ + focusGreen_;
+-	focusCount_ = window_.width / 12;
++	/* The first pixel only gives the second one a neighbour */
++	zonesOffset_ = window_.x * zonesStep_ / 4 + zonesGreen_;
++	zonesCount_ = std::max(window_.width / 4, 1U) - 1;
+ }
+ 
+ void SwStatsCpu::processBayerFrame2(MappedFrameBuffer &in)
+diff --git a/test/ipa/meson.build b/test/ipa/meson.build
+index ceed15b..f249091 100644
+--- a/test/ipa/meson.build
++++ b/test/ipa/meson.build
+@@ -1,6 +1,7 @@
+ # SPDX-License-Identifier: CC0-1.0
+ 
+ subdir('libipa')
++subdir('softisp')
+ 
+ ipa_test = [
+     {'name': 'ipa_module_test', 'sources': ['ipa_module_test.cpp']},
+diff --git a/test/ipa/softisp/meson.build b/test/ipa/softisp/meson.build
+new file mode 100644
+index 0000000..4ffa4cf
+--- /dev/null
++++ b/test/ipa/softisp/meson.build
+@@ -0,0 +1,10 @@
++# SPDX-License-Identifier: CC0-1.0
++
++exe = executable('softisp_zones',
++                 ['zones.cpp', '../../../src/ipa/softisp/zones.cpp'],
++                 dependencies : [libcamera_private],
++                 link_with : [test_libraries],
++                 include_directories : [test_includes_internal,
++                                        '../../../src/ipa/softisp/'])
++
++test('softisp_zones', exe, suite : 'ipa')
+diff --git a/test/ipa/softisp/zones.cpp b/test/ipa/softisp/zones.cpp
+new file mode 100644
+index 0000000..b836cce
+--- /dev/null
++++ b/test/ipa/softisp/zones.cpp
+@@ -0,0 +1,78 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++/*
++ * Software ISP zone weights tests
++ */
++
++#include "zones.h"
++
++#include <cmath>
++#include <iostream>
++#include <numeric>
++
++#include "test.h"
++
++using namespace std;
++using namespace libcamera;
++using namespace libcamera::ipa::softisp;
++
++#define ASSERT_EQ(a, b)                                                   \
++	if (std::abs((a) - (b)) > 1e-9) {                                 \
++		std::cout << __LINE__ << ": " #a " is " << (a)            \
++			  << ", expected " << (b) << std::endl;           \
++		return TestFail;                                          \
++	}
++
++class ZonesTest : public Test
++{
++protected:
++	/* Zones of 100x100 pixels, not at the origin */
++	const Rectangle image_{ 50, 20, 1600, 1200 };
++
++	double sum(const ZoneWeights &weights)
++	{
++		return std::accumulate(weights.begin(), weights.end(), 0.0);
++	}
++
++	int run() override
++	{
++		const Rectangle whole[] = { image_ };
++		ZoneWeights weights = zoneWeights(whole, image_);
++		for (double weight : weights)
++			ASSERT_EQ(weight, 1.0);
++
++		/* One zone: the second one of the third row */
++		const Rectangle zone[] = { { 150, 220, 100, 100 } };
++		weights = zoneWeights(zone, image_);
++		ASSERT_EQ(weights[2 * SwIspStats::kZonesX + 1], 1.0);
++		ASSERT_EQ(sum(weights), 1.0);
++
++		/* Smaller than a zone, across the corner of four of them */
++		const Rectangle corner[] = { { 140, 100, 40, 40 } };
++		weights = zoneWeights(corner, image_);
++		ASSERT_EQ(weights[0], 0.1 * 0.2);
++		ASSERT_EQ(weights[1], 0.3 * 0.2);
++		ASSERT_EQ(weights[SwIspStats::kZonesX], 0.1 * 0.2);
++		ASSERT_EQ(weights[SwIspStats::kZonesX + 1], 0.3 * 0.2);
++		ASSERT_EQ(sum(weights), 0.16);
++
++		/* Partly outside of the image, and two windows */
++		const Rectangle two[] = { { 0, 0, 100, 70 }, { 1550, 1120, 1000, 1000 } };
++		weights = zoneWeights(two, image_);
++		ASSERT_EQ(weights.front(), 0.25);
++		ASSERT_EQ(weights.back(), 1.0);
++		ASSERT_EQ(sum(weights), 1.25);
++		if (isEmpty(weights))
++			return TestFail;
++
++		/* Nothing to measure */
++		const Rectangle outside[] = { { 0, 0, 50, 1000 }, { 500, 500, 0, 0 } };
++		if (!isEmpty(zoneWeights(outside, image_)) ||
++		    !isEmpty(zoneWeights({}, image_)) ||
++		    !isEmpty(zoneWeights(whole, {})))
++			return TestFail;
++
++		return TestPass;
++	}
++};
++
++TEST_REGISTER(ZonesTest)

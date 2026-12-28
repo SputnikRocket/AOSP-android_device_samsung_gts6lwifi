@@ -1,0 +1,1894 @@
+drm_hwcomposer: Convert the colors of SDR displays' layers in their planes
+
+The composer leaves layers to the client that a display without HDR signals or a
+CRTC degamma LUT can't show as they are: HDR video, SDR layers next to it, which
+are dimmed, and layers with another gamut than the display's. The GPU then draws
+the whole screen for each frame of a video.
+
+Let the planes do that, if the display controller has color pipelines for it. The
+existing support for color pipelines sends linear colors to the CRTC, and needs a
+gamma LUT there and in all planes. This takes the pipelines one by one instead:
+
+ - matrix, 1D LUT, 3D LUT for YUV and HDR layers. The matrix converts YUV, as KMS
+   hides COLOR_ENCODING and COLOR_RANGE from clients that know color pipelines.
+   The LUTs tonemap with the client's own curves, from libtonemap.
+ - 1D LUT, matrix, 1D LUT for the gamut and brightness of other layers.
+
+A layer falls back to the client if there is no plane left that has what it
+needs, as with any other limit of the display controller.
+
+Off by default, see Properties::ConvertLayerColors().
+
+Test: drm_hwcomposer_unittests
+
+---
+diff --git a/Android.bp b/Android.bp
+index 3295389..de587ad 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -42,6 +42,11 @@ cc_library_headers {
+ cc_defaults {
+     name: "hwcomposer.drm_defaults",
+ 
++    defaults: [
++        "android.hardware.graphics.common-ndk_shared",
++        "android.hardware.graphics.composer3-ndk_shared",
++    ],
++
+     shared_libs: [
+         "drm_hwcomposer_atom_reporter",
+ 
+@@ -52,6 +57,7 @@ cc_defaults {
+         "libhidlbase",
+         "liblog",
+         "liblz4",
++        "libnativewindow",
+         "libsync",
+         "libui",
+         "libutils",
+@@ -61,10 +67,12 @@ cc_defaults {
+         "libaidlcommonsupport",
+         "libdisplay_info",
+         "libmath",
++        "libtonemap",
+     ],
+ 
+     header_libs: [
+         "drm_hwcomposer_headers",
++        "libtonemap_headers",
+     ],
+ 
+     cflags: [
+@@ -122,6 +130,7 @@ filegroup {
+         "drm/DrmEncoder.cpp",
+         "drm/DrmFbImporter.cpp",
+         "drm/DrmHwc.cpp",
++        "drm/DrmLayerColorPipelines.cpp",
+         "drm/DrmMode.cpp",
+         "drm/DrmPlane.cpp",
+         "drm/DrmProperty.cpp",
+@@ -146,9 +155,11 @@ filegroup {
+ 
+         "utils/BacklightController.cpp",
+         "utils/ColorUtil.cpp",
++        "utils/LayerColorConversion.cpp",
+         "utils/LibdisplayEdidWrapper.cpp",
+         "utils/PanelColorController.cpp",
+         "utils/SysfsBacklightController.cpp",
++        "utils/Tonemapping.cpp",
+         "utils/fd.cpp",
+         "utils/properties.cpp",
+     ],
+@@ -353,6 +364,7 @@ cc_test_host {
+         "drm/DrmDisplayPipelineTest.cpp",
+         "drm/DrmEncoder.cpp",
+         "drm/DrmFbImporter.cpp",
++        "drm/DrmLayerColorPipelines.cpp",
+         "drm/DrmMode.cpp",
+         "drm/DrmPlane.cpp",
+         "drm/DrmProperty.cpp",
+@@ -371,6 +383,8 @@ cc_test_host {
+         "utils/BacklightControllerTest.cpp",
+         "utils/ColorUtil.cpp",
+         "utils/ColorUtilTest.cpp",
++        "utils/LayerColorConversion.cpp",
++        "utils/LayerColorConversionTest.cpp",
+         "utils/PanelColorController.cpp",
+         "utils/PanelColorControllerTest.cpp",
+         "utils/SlruCacheTest.cpp",
+diff --git a/compositor/CompositorTestUtils.h b/compositor/CompositorTestUtils.h
+index 741843d..7416f09 100644
+--- a/compositor/CompositorTestUtils.h
++++ b/compositor/CompositorTestUtils.h
+@@ -58,6 +58,7 @@ class MockCompositorDisplay : public ICompositorDisplay {
+   MOCK_METHOD(bool, CtmByGpu, (), (const));
+   MOCK_METHOD(bool, ForcedScalingWithGpu, (), (const));
+   MOCK_METHOD(bool, UseColorPipeline, (), (const));
++  MOCK_METHOD(bool, ConvertsLayerColors, (), (const));
+   MOCK_METHOD((std::pair<uint32_t, uint32_t>), GetSize, (), (const));
+   MOCK_METHOD(const HwcLayer&, GetClientLayer, (), (const));
+   MOCK_METHOD((std::shared_ptr<const HalColorTransformMatrix>),
+diff --git a/compositor/GenericCompositionPlanner.cpp b/compositor/GenericCompositionPlanner.cpp
+index 805409b..17e45a4 100644
+--- a/compositor/GenericCompositionPlanner.cpp
++++ b/compositor/GenericCompositionPlanner.cpp
+@@ -68,7 +68,7 @@ auto GenericCompositionPlanner::ValidateDisplay(
+   }
+ 
+   if (CompositionPlanner::LayersUseDifferentColorGamuts(layers) &&
+-      !display->UseColorPipeline()) {
++      !display->UseColorPipeline() && !display->ConvertsLayerColors()) {
+     return {.composition = GetFlattenedComposition(
+                 layers, FlattenReason::kNoPerPlaneColorspaceSupport),
+             .short_circuited = false};
+diff --git a/compositor/GenericLayerMapperCompositionPlanner.cpp b/compositor/GenericLayerMapperCompositionPlanner.cpp
+index 94d44b0..54f13a6 100644
+--- a/compositor/GenericLayerMapperCompositionPlanner.cpp
++++ b/compositor/GenericLayerMapperCompositionPlanner.cpp
+@@ -199,7 +199,7 @@ GenericLayerMapperCompositionPlanner::ValidateDisplay(
+   }
+ 
+   if (CompositionPlanner::LayersUseDifferentColorGamuts(layers) &&
+-      !display->UseColorPipeline()) {
++      !display->UseColorPipeline() && !display->ConvertsLayerColors()) {
+     return {.composition = CreateFlattenedComposition(
+                 layers, FlattenReason::kNoPerPlaneColorspaceSupport),
+             .short_circuited = false};
+diff --git a/compositor/ICompositorDisplay.h b/compositor/ICompositorDisplay.h
+index e0b176a..9fc91b7 100644
+--- a/compositor/ICompositorDisplay.h
++++ b/compositor/ICompositorDisplay.h
+@@ -60,6 +60,8 @@ class ICompositorDisplay {
+   virtual bool CtmByGpu() const = 0;
+   virtual bool ForcedScalingWithGpu() const = 0;
+   virtual bool UseColorPipeline() const = 0;
++  // Whether the planes convert the colors of their layers one by one.
++  virtual bool ConvertsLayerColors() const = 0;
+ 
+   // Returns the currently configured display resolution as {width, height}.
+   virtual std::pair<uint32_t, uint32_t> GetSize() const = 0;
+diff --git a/drm/AtomicStateManager.h b/drm/AtomicStateManager.h
+index 9b41734..548cc39 100644
+--- a/drm/AtomicStateManager.h
++++ b/drm/AtomicStateManager.h
+@@ -25,6 +25,7 @@
+ 
+ #include "compositor/DisplayInfo.h"
+ #include "drm/DrmMode.h"
++#include "utils/LayerColorConversion.h"
+ #include "utils/fd.h"
+ 
+ namespace android::drm_hwcomposer {
+@@ -54,6 +55,8 @@ struct AtomicCommitArgs {
+   std::shared_ptr<const HalColorTransformMatrix> color_matrix;
+   std::optional<HwcColorspace> colorspace;
+   std::optional<TransferFunction> transfer_func;
++  // What the planes convert their layers to, if they do.
++  std::optional<LayerColorTarget> layer_color_target;
+   std::optional<ContentType> content_type;
+   std::shared_ptr<hdr_output_metadata> hdr_metadata;
+   std::optional<HdcpContentType> hdcp_content_type;
+diff --git a/drm/DrmAtomicStateManager.cpp b/drm/DrmAtomicStateManager.cpp
+index 0afce71..c5ad3f2 100644
+--- a/drm/DrmAtomicStateManager.cpp
++++ b/drm/DrmAtomicStateManager.cpp
+@@ -50,9 +50,11 @@
+ #include "drm/DrmDevice.h"
+ #include "drm/DrmDisplayPipeline.h"
+ #include "drm/DrmFbImporter.h"
++#include "drm/DrmLayerColorPipelines.h"
+ #include "drm/DrmPlane.h"
+ #include "drm/DrmUnique.h"
+ #include "utils/ColorUtil.h"
++#include "utils/LayerColorConversion.h"
+ #include "utils/fd.h"
+ #include "utils/log.h"
+ #include "utils/properties.h"
+@@ -300,7 +302,10 @@ bool DrmAtomicStateManager::SetCtmIfNeeded(const AtomicCommitArgs &args,
+     return crtc->GetCtmProperty().AtomicSet(*request.property_set, 0);
+   }
+   HwcColorspace colorspace = HwcColorspace::kDefault;
+-  if (!args.composition || args.composition->plan.empty()) {
++  if (args.layer_color_target) {
++    // The planes have converted their layers already.
++    colorspace = *args.colorspace;
++  } else if (!args.composition || args.composition->plan.empty()) {
+     ALOGW(
+         "Composition plan is empty; using default colorspace as src for gamut "
+         "adjustment.");
+@@ -535,6 +540,44 @@ bool DrmAtomicStateManager::SetMinBpcIfNeeded(const AtomicCommitArgs &args,
+                                                   min_bpc_val);
+ }
+ 
++bool DrmAtomicStateManager::SetLayerColors(const DrmPlane &plane,
++                                           const LayerData &layer,
++                                           const LayerColorTarget &target,
++                                           DrmAtomicRequest &request) {
++  const auto conversion = LayerColorConversion::Create(layer, target);
++  if (!conversion) {
++    return false;
++  }
++
++  const auto lut_sizes = plane.GetLayerColorPipelines()->GetLutSizes(
++      conversion->GetPipeline());
++  if (!lut_sizes) {
++    return false;
++  }
++
++  DrmLayerColorPipelines::BlobIds blob_ids{};
++  const auto &ops = conversion->GetOps();
++  for (size_t i = 0; i < ops.size(); ++i) {
++    if (std::holds_alternative<BypassOp>(ops[i])) {
++      continue;
++    }
++
++    const LayerColorBlobKey key{.op = ops[i], .size = (*lut_sizes)[i]};
++    auto blob = GetOrCreateBlob(key, [&key] {
++      return LayerColorConversion::CreateBlobData(key.op, key.size);
++    });
++    if (!blob) {
++      ALOGE("Failed to create blob for a layer's colors");
++      return false;
++    }
++    blob_ids[i] = GetBlobId(blob);
++    request.used_kms_objects.cached_blobs.emplace_back(std::move(blob));
++  }
++
++  return plane.AtomicSetLayerColors(*request.property_set,
++                                    conversion->GetPipeline(), blob_ids);
++}
++
+ bool DrmAtomicStateManager::SetCompositionIfNeeded(const AtomicCommitArgs &args,
+                                                    DrmAtomicRequest &request) {
+   if (!args.composition) {
+@@ -574,6 +617,11 @@ bool DrmAtomicStateManager::SetCompositionIfNeeded(const AtomicCommitArgs &args,
+     }
+     request.used_kms_objects.blobs.emplace_back(std::move(damage_blob));
+ 
++    if (args.layer_color_target && plane->GetLayerColorPipelines() &&
++        !SetLayerColors(*plane, layer, *args.layer_color_target, request)) {
++      return false;
++    }
++
+     if (use_color_pipeline_ && plane->HasColorPipeline()) {
+       uint32_t ctm_3x4_blob_id = 0;
+       HwcColorspace dest_colorspace = args.colorspace.value_or(
+diff --git a/drm/DrmAtomicStateManager.h b/drm/DrmAtomicStateManager.h
+index d605431..a1201cf 100644
+--- a/drm/DrmAtomicStateManager.h
++++ b/drm/DrmAtomicStateManager.h
+@@ -36,6 +36,7 @@
+ #include "drm/AtomicStateManager.h"
+ #include "drm/DrmDisplayPipeline.h"
+ #include "drm/DrmUnique.h"
++#include "utils/LayerColorConversion.h"
+ #include "utils/SlruCache.h"
+ #include "utils/fd.h"
+ 
+@@ -152,6 +153,9 @@ class DrmAtomicStateManager : public AtomicStateManager {
+                          DrmAtomicRequest &request);
+   bool SetCompositionIfNeeded(const AtomicCommitArgs &args,
+                               DrmAtomicRequest &request);
++  bool SetLayerColors(const DrmPlane &plane, const LayerData &layer,
++                      const LayerColorTarget &target,
++                      DrmAtomicRequest &request);
+ 
+   void CheckDoubleSettingState(AtomicCommitArgs &args) const;
+ 
+@@ -227,8 +231,16 @@ class DrmAtomicStateManager : public AtomicStateManager {
+     // NOLINTEND(cppcoreguidelines-pro-type-union-access)
+   };
+ 
++  struct LayerColorBlobKey {
++    LayerColorOp op;
++    uint64_t size;
++    bool operator<(const LayerColorBlobKey &o) const {
++      return std::tie(op, size) < std::tie(o.op, o.size);
++    }
++  };
++
+   using BlobKey = std::variant<DegammaBlobKey, GammaBlobKey, CtmBlobKey,
+-                               HdrMetadataBlobKey>;
++                               HdrMetadataBlobKey, LayerColorBlobKey>;
+ 
+   static constexpr size_t kMaxProbationaryBlobs = 16;
+   static constexpr size_t kMaxProtectedBlobs = 48;
+diff --git a/drm/DrmDevice.cpp b/drm/DrmDevice.cpp
+index 81e6f11..552cdcd 100644
+--- a/drm/DrmDevice.cpp
++++ b/drm/DrmDevice.cpp
+@@ -118,7 +118,7 @@ auto DrmDevice::Init(const char *path) -> int {
+   }
+ #endif
+ 
+-  if (res_man_->UseColorPipeline()) {
++  if (res_man_->UseColorPipeline() || Properties::ConvertLayerColors()) {
+     ret = drmSetClientCap(*GetFd(), DRM_CLIENT_CAP_PLANE_COLOR_PIPELINE, 1);
+     ALOGW_IF(ret != 0, "Failed to set color pipeline cap %d", ret);
+   }
+diff --git a/drm/DrmLayerColorPipelines.cpp b/drm/DrmLayerColorPipelines.cpp
+new file mode 100644
+index 0000000..2f88da0
+--- /dev/null
++++ b/drm/DrmLayerColorPipelines.cpp
+@@ -0,0 +1,162 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#include "drm/DrmLayerColorPipelines.h"
++
++#include <xf86drmMode.h>
++
++#include <algorithm>
++#include <array>
++#include <cstddef>
++#include <cstdint>
++#include <memory>
++#include <optional>
++#include <string>
++#include <utility>
++#include <vector>
++
++#include "drm/DrmColorOp.h"
++#include "drm/DrmProperty.h"
++#include "utils/LayerColorConversion.h"
++#include "utils/log.h"
++
++namespace android::drm_hwcomposer {
++
++namespace {
++
++constexpr size_t kNumOps = LayerColorConversion::kNumOps;
++
++constexpr char kMatrix[] = "3x4 Matrix";
++constexpr char kLut1d[] = "1D LUT";
++constexpr char kLut3d[] = "3D LUT";
++
++struct PipelineOps {
++  LayerColorConversion::Pipeline pipeline;
++  std::array<const char *, kNumOps> types;
++};
++
++constexpr std::array kPipelines = {
++    PipelineOps{.pipeline = LayerColorConversion::Pipeline::kMatrixLut1dLut3d,
++                .types = {kMatrix, kLut1d, kLut3d}},
++    PipelineOps{.pipeline = LayerColorConversion::Pipeline::kLut1dMatrixLut1d,
++                .types = {kLut1d, kMatrix, kLut1d}},
++};
++
++auto GetType(const DrmColorOp &op) -> std::string {
++  const auto &type = op.GetTypeProperty();
++  return type.GetEnumNameFromValue(type.GetValue().value_or(0)).value_or("");
++}
++
++auto GetOps(DrmDevice &dev, uint64_t first_op_id)
++    -> std::vector<std::unique_ptr<DrmColorOp>> {
++  std::vector<std::unique_ptr<DrmColorOp>> ops;
++  uint64_t op_id = first_op_id;
++  while (op_id != 0) {
++    auto op = DrmColorOp::CreateInstance(dev, op_id, ops.size());
++    if (!op) {
++      return {};
++    }
++    op_id = op->GetNextProperty().GetValue().value_or(0);
++    ops.emplace_back(std::move(op));
++  }
++  return ops;
++}
++
++}  // namespace
++
++auto DrmLayerColorPipelines::Create(DrmDevice &dev,
++                                    const DrmProperty &color_pipeline)
++    -> std::unique_ptr<DrmLayerColorPipelines> {
++  auto pipelines = std::unique_ptr<DrmLayerColorPipelines>(
++      new DrmLayerColorPipelines());
++
++  for (const uint64_t first_op_id : color_pipeline.GetEnumValues()) {
++    auto ops = GetOps(dev, first_op_id);
++    const auto
++        *match = std::find_if(kPipelines.begin(), kPipelines.end(),
++                              [&ops](const auto &candidate) {
++                                return std::equal(ops.begin(), ops.end(),
++                                                  candidate.types.begin(),
++                                                  candidate.types.end(),
++                                                  [](const auto &op,
++                                                     const char *type) {
++                                                    return GetType(*op) == type;
++                                                  });
++                              });
++    if (match == kPipelines.end() || pipelines->Find(match->pipeline)) {
++      continue;
++    }
++
++    Entry entry{.pipeline = match->pipeline, .ops = std::move(ops)};
++    for (size_t i = 0; i < kNumOps; ++i) {
++      const auto &size = entry.ops[i]->GetSizeProperty();
++      if (size) {
++        entry.lut_sizes[i] = size.GetValue().value_or(0);
++      }
++    }
++    pipelines->entries_.emplace_back(std::move(entry));
++  }
++
++  // KMS hides the properties that tell how to convert YUV without a pipeline.
++  if (!pipelines->Find(Pipeline::kMatrixLut1dLut3d)) {
++    return nullptr;
++  }
++  return pipelines;
++}
++
++auto DrmLayerColorPipelines::Find(Pipeline pipeline) const -> const Entry * {
++  const auto it = std::find_if(entries_.begin(), entries_.end(),
++                               [pipeline](const auto &entry) {
++                                 return entry.pipeline == pipeline;
++                               });
++  return it == entries_.end() ? nullptr : &*it;
++}
++
++auto DrmLayerColorPipelines::GetLutSizes(Pipeline pipeline) const
++    -> std::optional<BlobIds> {
++  if (pipeline == Pipeline::kNone) {
++    return BlobIds{};
++  }
++  const auto *entry = Find(pipeline);
++  return entry ? std::make_optional(entry->lut_sizes) : std::nullopt;
++}
++
++auto DrmLayerColorPipelines::AtomicSet(drmModeAtomicReq &pset,
++                                       const DrmProperty &color_pipeline,
++                                       Pipeline pipeline,
++                                       const BlobIds &blob_ids) const -> bool {
++  if (pipeline == Pipeline::kNone) {
++    return color_pipeline.AtomicSet(pset, 0);
++  }
++
++  const auto *entry = Find(pipeline);
++  if (entry == nullptr ||
++      !color_pipeline.AtomicSet(pset, entry->ops.front()->GetId())) {
++    return false;
++  }
++
++  for (size_t i = 0; i < kNumOps; ++i) {
++    const auto &op = entry->ops[i];
++    if (!op->SetBypassValue(pset, blob_ids[i] == 0) ||
++        !op->GetDataProperty().AtomicSet(pset, blob_ids[i])) {
++      ALOGE("Failed to set %s", op->DumpState().c_str());
++      return false;
++    }
++  }
++  return true;
++}
++
++}  // namespace android::drm_hwcomposer
+diff --git a/drm/DrmLayerColorPipelines.h b/drm/DrmLayerColorPipelines.h
+new file mode 100644
+index 0000000..8157571
+--- /dev/null
++++ b/drm/DrmLayerColorPipelines.h
+@@ -0,0 +1,69 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#pragma once
++
++#include <xf86drmMode.h>
++
++#include <array>
++#include <cstdint>
++#include <memory>
++#include <optional>
++#include <vector>
++
++#include "drm/DrmColorOp.h"
++#include "drm/DrmProperty.h"
++#include "utils/LayerColorConversion.h"
++
++namespace android::drm_hwcomposer {
++
++class DrmDevice;
++
++// Those color pipelines of a plane that can carry out a LayerColorConversion.
++class DrmLayerColorPipelines {
++ public:
++  using Pipeline = LayerColorConversion::Pipeline;
++  using BlobIds = std::array<uint32_t, LayerColorConversion::kNumOps>;
++
++  // Finds the pipelines among the values of a plane's COLOR_PIPELINE property.
++  // Returns nullptr if there is none that is needed for YUV layers.
++  static auto Create(DrmDevice &dev, const DrmProperty &color_pipeline)
++      -> std::unique_ptr<DrmLayerColorPipelines>;
++
++  // Returns the size of the LUTs of each operation in |pipeline|, 0 for those
++  // that have none, or nullopt if the plane doesn't have this pipeline.
++  auto GetLutSizes(Pipeline pipeline) const -> std::optional<BlobIds>;
++
++  // Has the plane convert its colors with |pipeline|. The operations take their
++  // data from |blob_ids|, and are bypassed where that is 0.
++  auto AtomicSet(drmModeAtomicReq &pset, const DrmProperty &color_pipeline,
++                 Pipeline pipeline, const BlobIds &blob_ids) const -> bool;
++
++ private:
++  struct Entry {
++    Pipeline pipeline;
++    std::vector<std::unique_ptr<DrmColorOp>> ops;
++    BlobIds lut_sizes{};
++  };
++
++  DrmLayerColorPipelines() = default;
++
++  auto Find(Pipeline pipeline) const -> const Entry *;
++
++  std::vector<Entry> entries_;
++};
++
++}  // namespace android::drm_hwcomposer
+diff --git a/drm/DrmPlane.cpp b/drm/DrmPlane.cpp
+index e7efaba..ed29655 100644
+--- a/drm/DrmPlane.cpp
++++ b/drm/DrmPlane.cpp
+@@ -38,7 +38,9 @@
+ #include "drm/DrmCrtc.h"
+ #include "drm/DrmDevice.h"
+ #include "drm/DrmFbImporter.h"
++#include "drm/DrmLayerColorPipelines.h"
+ #include "drm/DrmUnique.h"
++#include "utils/LayerColorConversion.h"
+ #include "utils/log.h"
+ #include "utils/properties.h"
+ 
+@@ -286,6 +288,13 @@ int DrmPlane::Init() {
+     }
+   }
+ 
++  if (Properties::ConvertLayerColors() &&
++      GetPlaneProperty("COLOR_PIPELINE", color_pipeline_property_,
++                       Presence::kOptional)) {
++    layer_color_pipelines_ = DrmLayerColorPipelines::
++        Create(*drm_, color_pipeline_property_);
++  }
++
+   if (type_ == DRM_PLANE_TYPE_CURSOR &&
+       GetPlaneProperty("SIZE_HINTS", size_hints_property_,
+                        Presence::kOptional)) {
+@@ -687,6 +696,14 @@ auto DrmPlane::AtomicSetColorPipeline(drmModeAtomicReq &pset,
+   return 0;
+ }
+ 
++auto DrmPlane::AtomicSetLayerColors(
++    drmModeAtomicReq &pset, LayerColorConversion::Pipeline pipeline,
++    const DrmLayerColorPipelines::BlobIds &blob_ids) const -> bool {
++  return layer_color_pipelines_ &&
++         layer_color_pipelines_->AtomicSet(pset, color_pipeline_property_,
++                                           pipeline, blob_ids);
++}
++
+ auto DrmPlane::GetPlaneProperty(const char *prop_name, DrmProperty &property,
+                                 Presence presence) -> bool {
+   auto err = drm_->GetProperty(GetId(), DRM_MODE_OBJECT_PLANE, prop_name,
+diff --git a/drm/DrmPlane.h b/drm/DrmPlane.h
+index 3c8a686..672d748 100644
+--- a/drm/DrmPlane.h
++++ b/drm/DrmPlane.h
+@@ -30,8 +30,10 @@
+ #include "drm/DrmColorOp.h"
+ #include "drm/DrmCrtc.h"
+ #include "drm/DrmDisplayPipeline.h"
++#include "drm/DrmLayerColorPipelines.h"
+ #include "drm/DrmProperty.h"
+ #include "drm/DrmUnique.h"
++#include "utils/LayerColorConversion.h"
+ 
+ namespace android::drm_hwcomposer {
+ 
+@@ -104,6 +106,15 @@ class DrmPlane : public PipelineBindable<DrmPlane> {
+     return color_pipeline_.gamma_lut_size;
+   }
+ 
++  // The color pipelines for ConvertLayerColors, or nullptr. If there are any,
++  // AtomicSetLayerColors has to be called along with AtomicSetState.
++  auto GetLayerColorPipelines() const -> const DrmLayerColorPipelines * {
++    return layer_color_pipelines_.get();
++  }
++  auto AtomicSetLayerColors(
++      drmModeAtomicReq &pset, LayerColorConversion::Pipeline pipeline,
++      const DrmLayerColorPipelines::BlobIds &blob_ids) const -> bool;
++
+  private:
+   DrmPlane(DrmDevice &dev, DrmModePlaneUnique plane)
+       : drm_(&dev), plane_(std::move(plane)){};
+@@ -147,6 +158,7 @@ class DrmPlane : public PipelineBindable<DrmPlane> {
+   std::map<uint64_t, ColorOpType> color_op_type_enum_map_;
+ 
+   DrmColorPipeline color_pipeline_;
++  std::unique_ptr<DrmLayerColorPipelines> layer_color_pipelines_;
+ 
+   uint64_t transform_enum_mask_ = DRM_MODE_ROTATE_0;
+   std::vector<drm_plane_size_hint_local> size_hints_;
+diff --git a/drm/meson.build b/drm/meson.build
+index 8996820..22870b2 100644
+--- a/drm/meson.build
++++ b/drm/meson.build
+@@ -9,6 +9,7 @@ src_common += files(
+     'DrmEncoder.cpp',
+     'DrmFbImporter.cpp',
+     'DrmHwc.cpp',
++    'DrmLayerColorPipelines.cpp',
+     'DrmMode.cpp',
+     'DrmPlane.cpp',
+     'DrmProperty.cpp',
+diff --git a/hwc/HwcDisplay.cpp b/hwc/HwcDisplay.cpp
+index 53ddad2..615b41d 100644
+--- a/hwc/HwcDisplay.cpp
++++ b/hwc/HwcDisplay.cpp
+@@ -74,6 +74,7 @@
+ #include "stats/Stats.h"
+ #include "utils/ColorUtil.h"
+ #include "utils/EdidWrapper.h"
++#include "utils/LayerColorConversion.h"
+ #include "utils/SysfsBacklightController.h"
+ #include "utils/fd.h"
+ #include "utils/log.h"
+@@ -837,6 +838,7 @@ void HwcDisplay::InitForcedColorMode() {
+ void HwcDisplay::InitUseColorPipeline() {
+   if (IsInHeadlessMode()) {
+     use_color_pipeline_ = false;
++    converts_layer_colors_ = false;
+     return;
+   }
+ 
+@@ -844,6 +846,25 @@ void HwcDisplay::InitUseColorPipeline() {
+                         GetPipe().primary_plane &&
+                         GetPipe().primary_plane->Get() &&
+                         GetPipe().primary_plane->Get()->HasColorPipeline();
++  converts_layer_colors_ = GetPipe().primary_plane &&
++                           GetPipe().primary_plane->Get() &&
++                           GetPipe()
++                               .primary_plane->Get()
++                               ->GetLayerColorPipelines();
++}
++
++auto HwcDisplay::GetLayerColorTarget() const
++    -> std::optional<LayerColorTarget> {
++  if (!converts_layer_colors_) {
++    return std::nullopt;
++  }
++
++  LayerColorTarget target{.colorspace = colorspace_,
++                          .current_luminance = brightness_nits_};
++  if (panel_color_controller_ && panel_color_controller_->GetHdrLuminance()) {
++    target.max_luminance = panel_color_controller_->GetHdrLuminance()->max;
++  }
++  return target;
+ }
+ 
+ void HwcDisplay::InitWcgSupported() {
+@@ -1285,6 +1306,7 @@ AtomicCommitArgs HwcDisplay::CreateModesetCommit(
+   args.content_type = content_type_;
+   args.colorspace = colorspace_;
+   args.transfer_func = transfer_func_;
++  args.layer_color_target = GetLayerColorTarget();
+   args.hdr_metadata = hdr_metadata_;
+   args.min_bpc = min_bpc_;
+   args.hdr_headroom = hdr_headroom_;
+@@ -1443,6 +1465,7 @@ std::optional<AtomicCommitArgs> HwcDisplay::CreateFrameUpdateCommit(
+   a_args.content_type = content_type_;
+   a_args.colorspace = colorspace_;
+   a_args.transfer_func = transfer_func_;
++  a_args.layer_color_target = GetLayerColorTarget();
+   a_args.hdr_metadata = hdr_metadata_;
+   a_args.min_bpc = min_bpc_;
+   a_args.hdr_headroom = hdr_headroom_;
+@@ -1926,7 +1949,9 @@ std::pair<uint32_t, uint32_t> HwcDisplay::GetSize() const {
+                         config->mode.GetRawMode().vdisplay);
+ }
+ 
+-auto HwcDisplay::SetBrightness(float brightness) -> bool {
++auto HwcDisplay::SetBrightness(float brightness, std::optional<float> nits)
++    -> bool {
++  brightness_nits_ = nits;
+   if (brightness >= 0.0F && GetPipe().connector->Get()->IsInternal()) {
+     brightness_ = ColorUtil::ScaleBrightnessIfNeeded(brightness);
+     if (HasBacklight()) {
+@@ -2069,6 +2094,9 @@ void HwcDisplay::LogConfigResult(const AtomicCommitArgs &args, bool is_success,
+ }
+ 
+ bool HwcDisplay::LayerNeedsClientColorConversion(const HwcLayer &layer) const {
++  if (const auto target = GetLayerColorTarget()) {
++    return !LayerColorConversion::Create(layer.GetLayerData(), *target);
++  }
+   return !UseColorPipeline() &&
+          ColorUtil::NeedsColorPipeline(layer.GetLayerData(), colorspace_);
+ }
+diff --git a/hwc/HwcDisplay.h b/hwc/HwcDisplay.h
+index 0d727b3..4838109 100644
+--- a/hwc/HwcDisplay.h
++++ b/hwc/HwcDisplay.h
+@@ -38,6 +38,7 @@
+ #include "hwc/HwcLayer.h"
+ #include "utils/BacklightController.h"
+ #include "utils/EdidWrapper.h"
++#include "utils/LayerColorConversion.h"
+ #include "utils/PanelColorController.h"
+ #include "utils/fd.h"
+ 
+@@ -215,7 +216,8 @@ class HwcDisplay : public ICompositorDisplay {
+     return backlight_controller_ != nullptr;
+   }
+ 
+-  auto SetBrightness(float brightness) -> bool;
++  // |nits| is the display's luminance at |brightness|, if known.
++  auto SetBrightness(float brightness, std::optional<float> nits) -> bool;
+ 
+   auto SetContentType(ContentType content_type) {
+     content_type_ = content_type;
+@@ -300,6 +302,10 @@ class HwcDisplay : public ICompositorDisplay {
+     return use_color_pipeline_;
+   };
+ 
++  bool ConvertsLayerColors() const override {
++    return converts_layer_colors_;
++  }
++
+   bool HasHardwareColorTransform() const;
+ 
+   const std::map<CompositionAttributes, CompositionStats> &comp_stats() const {
+@@ -365,6 +371,7 @@ class HwcDisplay : public ICompositorDisplay {
+   bool IsSuspendSupported() const;
+ 
+   void InitUseColorPipeline();
++  auto GetLayerColorTarget() const -> std::optional<LayerColorTarget>;
+   void InitWcgSupported();
+   void InitHdrSupported();
+   void InitForcedColorMode();
+@@ -467,11 +474,13 @@ class HwcDisplay : public ICompositorDisplay {
+   int32_t min_bpc_{};
+   std::shared_ptr<hdr_output_metadata> hdr_metadata_;
+   float brightness_ = kBrightnessUnset;
++  std::optional<float> brightness_nits_;
+   float hdr_headroom_{};
+ 
+   bool has_wcg_support_ = false;
+   bool has_hdr_support_ = false;
+   bool use_color_pipeline_ = false;
++  bool converts_layer_colors_ = false;
+   std::optional<ColorMode> forced_color_mode_;
+ 
+   // Most recent result of ValidateStagedComposition. Must be kept alive until
+diff --git a/hwc3/ComposerClientUtils.cpp b/hwc3/ComposerClientUtils.cpp
+index 3abf700..723dbd0 100644
+--- a/hwc3/ComposerClientUtils.cpp
++++ b/hwc3/ComposerClientUtils.cpp
+@@ -560,7 +560,10 @@ void ExecuteSetDisplayBrightness(DrmHwc& hwc, int64_t display_handle,
+     return;
+   }
+ 
+-  if (!display->SetBrightness(brightness.brightness)) {
++  const auto nits = brightness.brightnessNits > 0.F
++                        ? std::make_optional(brightness.brightnessNits)
++                        : std::nullopt;
++  if (!display->SetBrightness(brightness.brightness, nits)) {
+     cmd_result_writer.AddError(hwc3::Error::kBadParameter);
+   }
+ }
+diff --git a/meson.build b/meson.build
+index a432fa1..6024cfc 100644
+--- a/meson.build
++++ b/meson.build
+@@ -44,9 +44,11 @@ src_common = files(
+     'utils/BacklightController.cpp',
+     'utils/ColorUtil.cpp',
+     'utils/fd.cpp',
++    'utils/LayerColorConversion.cpp',
+     'utils/LibdisplayEdidWrapper.cpp',
+     'utils/PanelColorController.cpp',
+     'utils/SysfsBacklightController.cpp',
++    'utils/Tonemapping.cpp',
+     'utils/properties.cpp',
+     'early_animation/EarlyBootAnimation.cpp',
+ )
+diff --git a/utils/ColorUtil.cpp b/utils/ColorUtil.cpp
+index dd0013e..21190bb 100644
+--- a/utils/ColorUtil.cpp
++++ b/utils/ColorUtil.cpp
+@@ -272,6 +272,14 @@ double ColorUtil::EvaluateHlgOetf(double l) {
+   return (kHlg.a * log(l - kHlg.b)) + kHlg.c;
+ }
+ 
++double ColorUtil::ToLinear(TransferFunction tf, double signal) {
++  return EvaluateEotf(tf, signal);
++}
++
++double ColorUtil::FromLinear(TransferFunction tf, double linear) {
++  return EvaluateOetf(tf, linear);
++}
++
+ // Converts a double into DRM fixed point format (S31.32 sign-magnitude):
+ // Bit 63: Sign bit (0 for positive, 1 for negative)
+ // Bits 62-32: 31-bit integer magnitude
+diff --git a/utils/ColorUtil.h b/utils/ColorUtil.h
+index c67f708..90b0e7a 100644
+--- a/utils/ColorUtil.h
++++ b/utils/ColorUtil.h
+@@ -65,6 +65,12 @@ class ColorUtil {
+    */
+   static double EvaluateHlgOetf(double l);
+ 
++  // Converts between linear values and those that |tf| encodes, both from 0 to
++  // 1. For HDR transfer functions, linear values are relative to their maximum:
++  // 10000 cd/m2 for PQ, 1000 cd/m2 for HLG.
++  static double ToLinear(TransferFunction tf, double signal);
++  static double FromLinear(TransferFunction tf, double linear);
++
+   /* HAL provides a transposed 4x4 float type matrix:
+    * | 0  1  2  3|
+    * | 4  5  6  7|
+diff --git a/utils/LayerColorConversion.cpp b/utils/LayerColorConversion.cpp
+new file mode 100644
+index 0000000..35b768b
+--- /dev/null
++++ b/utils/LayerColorConversion.cpp
+@@ -0,0 +1,455 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#include "utils/LayerColorConversion.h"
++
++#include <drm/drm_fourcc.h>
++#include <drm/drm_mode.h>
++#include <math/mat3.h>
++#include <math/vec3.h>
++#include <ui/ColorSpace.h>
++
++#include <algorithm>
++#include <cmath>
++#include <cstddef>
++#include <cstdint>
++#include <cstring>
++#include <iterator>
++#include <optional>
++#include <utility>
++#include <variant>
++#include <vector>
++
++#include "bufferinfo/BufferInfo.h"
++#include "compositor/DisplayInfo.h"
++#include "compositor/LayerData.h"
++#include "utils/ColorUtil.h"
++#include "utils/Tonemapping.h"
++
++namespace android::drm_hwcomposer {
++
++namespace {
++
++using Lut = std::vector<drm_color_lut32>;
++
++// Luminance of the largest values of each transfer function, in cd/m2.
++constexpr float kMaxPqLuminance = 10000.F;
++constexpr float kMaxHlgLuminance = 1000.F;
++
++// The client tonemaps HLG in the same way for all displays below this
++// luminance, and PQ for all displays.
++constexpr float kMinHlgDisplayLuminance = 500.F;
++
++auto IsYuvFormat(uint32_t format) -> bool {
++  switch (format) {
++    case DRM_FORMAT_NV12:
++    case DRM_FORMAT_NV21:
++    case DRM_FORMAT_NV16:
++    case DRM_FORMAT_NV61:
++    case DRM_FORMAT_P010:
++    case DRM_FORMAT_YUV420:
++    case DRM_FORMAT_YVU420:
++    case DRM_FORMAT_YUYV:
++    case DRM_FORMAT_YVYU:
++    case DRM_FORMAT_UYVY:
++    case DRM_FORMAT_VYUY:
++      return true;
++    default:
++      return false;
++  }
++}
++
++template <typename T>
++auto ToBytes(const T *data, size_t count) -> std::vector<uint8_t> {
++  std::vector<uint8_t> bytes(count * sizeof(T));
++  std::memcpy(bytes.data(), data, bytes.size());
++  return bytes;
++}
++
++auto ToBytes(const Lut &lut) -> std::vector<uint8_t> {
++  return ToBytes(lut.data(), lut.size());
++}
++
++auto ToLutEntry(const double3 &color) -> drm_color_lut32 {
++  auto to_uint32 = [](double value) {
++    return static_cast<uint32_t>(
++        std::lround(std::clamp(value, kSignalMin, kSignalMax) *
++                    static_cast<double>(UINT32_MAX)));
++  };
++  return {.red = to_uint32(color.r),
++          .green = to_uint32(color.g),
++          .blue = to_uint32(color.b),
++          .reserved = 0};
++}
++
++auto IndexToSignal(size_t index, size_t lut_size) -> double {
++  return static_cast<double>(index) / static_cast<double>(lut_size - 1);
++}
++
++// Returns the colors in the order of the entries of a 3D LUT.
++auto GetLut3dColors(size_t lut_size) -> std::vector<double3> {
++  std::vector<double3> colors;
++  colors.reserve(lut_size * lut_size * lut_size);
++  for (size_t b = 0; b < lut_size; ++b) {
++    for (size_t g = 0; g < lut_size; ++g) {
++      for (size_t r = 0; r < lut_size; ++r) {
++        colors.emplace_back(IndexToSignal(r, lut_size),
++                            IndexToSignal(g, lut_size),
++                            IndexToSignal(b, lut_size));
++      }
++    }
++  }
++  return colors;
++}
++
++auto ToLinear(TransferFunction tf, const double3 &color) -> double3 {
++  return {ColorUtil::ToLinear(tf, color.r), ColorUtil::ToLinear(tf, color.g),
++          ColorUtil::ToLinear(tf, color.b)};
++}
++
++auto EncodeSrgb(double linear) -> double {
++  return ColorUtil::FromLinear(TransferFunction::kSrgb,
++                               std::clamp(linear, kSignalMin, kSignalMax));
++}
++
++auto EncodeSrgb(const double3 &color) -> double3 {
++  return {EncodeSrgb(color.r), EncodeSrgb(color.g), EncodeSrgb(color.b)};
++}
++
++// Unlike ColorUtil, this takes P3 for Display P3, with the white point of the
++// other color spaces: the client renders for that.
++auto GetGamutMatrix(HwcColorspace src, HwcColorspace dest) -> mat3d {
++  auto to_color_space = [](HwcColorspace colorspace) {
++    return colorspace == HwcColorspace::kDciP3
++               ? ::android::ColorSpace::DisplayP3()
++               : ColorUtil::ToColorGamut(colorspace);
++  };
++  return mat3d(
++      ::android::ColorSpaceConnector(to_color_space(src), to_color_space(dest))
++          .getTransform());
++}
++
++auto CreateMatrixData(const mat3d &matrix, const double3 &offset)
++    -> std::vector<uint8_t> {
++  constexpr size_t kRows = 3;
++  constexpr size_t kColumns = 4;
++  drm_color_ctm_3x4 ctm{};
++  for (size_t row = 0; row < kRows; ++row) {
++    for (size_t column = 0; column < kRows; ++column) {
++      ctm.matrix[(row * kColumns) + column] = ColorUtil::To3132FixPt(
++          matrix[column][row]);
++    }
++    ctm.matrix[(row * kColumns) + kRows] = ColorUtil::To3132FixPt(offset[row]);
++  }
++  return ToBytes(&ctm, 1);
++}
++
++// Returns the scaled colors that the client tonemaps |colors| to, both linear.
++// |colors| are relative to the transfer function's maximum luminance, and the
++// result to that of the display.
++auto TonemapLinear(const Tonemap &tonemap, std::vector<double3> colors)
++    -> std::vector<double3> {
++  const double src_luminance = tonemap.transfer_func == TransferFunction::kHlg
++                                   ? kMaxHlgLuminance
++                                   : kMaxPqLuminance;
++  std::vector<float3> absolute_colors;
++  absolute_colors.reserve(colors.size());
++  for (const auto &color : colors) {
++    absolute_colors.emplace_back(color * src_luminance);
++  }
++
++  const auto gains = GetTonemapGains(tonemap.transfer_func, absolute_colors,
++                                     tonemap.max_luminance,
++                                     tonemap.current_luminance);
++  for (size_t i = 0; i < colors.size(); ++i) {
++    colors[i] *= gains[i] * src_luminance / tonemap.max_luminance;
++  }
++  return colors;
++}
++
++// Returns |size| samples of what the client tonemaps grays to, encoded.
++auto TonemapGrays(const Tonemap &tonemap, size_t size) -> std::vector<double> {
++  std::vector<double3> grays;
++  grays.reserve(size);
++  for (size_t i = 0; i < size; ++i) {
++    grays.emplace_back(
++        ColorUtil::ToLinear(tonemap.transfer_func, IndexToSignal(i, size)));
++  }
++
++  std::vector<double> samples;
++  samples.reserve(size);
++  for (const auto &gray : TonemapLinear(tonemap, std::move(grays))) {
++    samples.emplace_back(EncodeSrgb(gray.r));
++  }
++  return samples;
++}
++
++// Returns the signal in [0, 1] at which the monotonic |curve| has |value|.
++auto InvertCurve(const std::vector<double> &curve, double value) -> double {
++  const auto upper = std::lower_bound(curve.begin(), curve.end(), value);
++  if (upper == curve.begin()) {
++    return kSignalMin;
++  }
++  if (upper == curve.end()) {
++    return kSignalMax;
++  }
++  const auto lower = std::prev(upper);
++  const auto index = static_cast<double>(std::distance(curve.begin(), lower));
++  return (index + ((value - *lower) / (*upper - *lower))) /
++         static_cast<double>(curve.size() - 1);
++}
++
++// Returns |size| samples of the curve of TonemapCurveOp.
++auto GetTonemapCurve(const Tonemap &tonemap, size_t size)
++    -> std::vector<double> {
++  std::vector<double> curve = TonemapGrays(tonemap, size);
++  if (tonemap.transfer_func != TransferFunction::kPq) {
++    return curve;
++  }
++
++  // The client leaves PQ as it is up to 65% of the display's luminance, and
++  // squeezes the highlights into what remains, with another bend at 90%. The 3D
++  // LUT needs more entries for them, and some right at the bends to get those
++  // right.
++  // NOLINTBEGIN(readability-magic-numbers)
++  constexpr size_t kFineSize = 4096;
++  constexpr double kFirstBend = 11.0 / 16.0;
++  constexpr double kSecondBend = 14.0 / 16.0;
++  const auto fine_curve = TonemapGrays(tonemap, kFineSize);
++  const double first_output = EncodeSrgb(0.65);
++  const double first_input = InvertCurve(fine_curve, first_output);
++  const double second_input = InvertCurve(fine_curve, EncodeSrgb(0.9));
++  const double last_input = InvertCurve(fine_curve, kSignalMax);
++  // NOLINTEND(readability-magic-numbers)
++
++  for (size_t i = 0; i < size; ++i) {
++    const double input = IndexToSignal(i, size);
++    if (input < first_input) {
++      curve[i] *= kFirstBend / first_output;
++    } else if (input < second_input) {
++      curve[i] = std::lerp(kFirstBend, kSecondBend,
++                           (input - first_input) /
++                               (second_input - first_input));
++    } else if (input < last_input) {
++      curve[i] = std::lerp(kSecondBend, kSignalMax,
++                           (input - second_input) /
++                               (last_input - second_input));
++    } else {
++      curve[i] = kSignalMax;
++    }
++  }
++  return curve;
++}
++
++auto CreateData(const BypassOp & /*op*/, size_t /*lut_size*/)
++    -> std::vector<uint8_t> {
++  return {};
++}
++
++auto CreateData(const YuvToRgbOp &op, size_t /*lut_size*/)
++    -> std::vector<uint8_t> {
++  // NOLINTBEGIN(readability-magic-numbers)
++  double kr = 0.299;
++  double kb = 0.114;
++  if (op.encoding == BufferColorEncoding::kItuRec709) {
++    kr = 0.2126;
++    kb = 0.0722;
++  } else if (op.encoding == BufferColorEncoding::kItuRec2020) {
++    kr = 0.2627;
++    kb = 0.0593;
++  }
++  const double kg = 1.0 - kr - kb;
++
++  // The levels are those of 10 bit samples, which 8 bit ones are shifted to.
++  constexpr double kMax = 1023.0;
++  const bool full_range = op.range == BufferSampleRange::kFullRange;
++  const double luma_min = full_range ? 0.0 : 64.0 / kMax;
++  const double luma_scale = full_range ? 1.0 : kMax / 876.0;
++  const double chroma_zero = 512.0 / kMax;
++  const double chroma_scale = full_range ? 1.0 : kMax / 896.0;
++
++  const double3 cr = double3(2.0 * (1.0 - kr), -2.0 * kr * (1.0 - kr) / kg,
++                             0.0) *
++                     chroma_scale;
++  const double3 y = double3(luma_scale);
++  const double3 cb = double3(0.0, -2.0 * kb * (1.0 - kb) / kg,
++                             2.0 * (1.0 - kb)) *
++                     chroma_scale;
++  // NOLINTEND(readability-magic-numbers)
++
++  return CreateMatrixData(mat3d(cr, y, cb),
++                          -(y * luma_min) - ((cr + cb) * chroma_zero));
++}
++
++auto CreateData(const GamutMatrixOp &op, size_t /*lut_size*/)
++    -> std::vector<uint8_t> {
++  return CreateMatrixData(GetGamutMatrix(op.src, op.dest), double3(0.0));
++}
++
++auto CreateData(const CurveOp &op, size_t lut_size) -> std::vector<uint8_t> {
++  Lut lut;
++  lut.reserve(lut_size);
++  for (size_t i = 0; i < lut_size; ++i) {
++    double value = IndexToSignal(i, lut_size);
++    if (op.kind != CurveOp::Kind::kEncode) {
++      value = ColorUtil::ToLinear(op.transfer_func, value) * op.scale;
++    }
++    if (op.kind != CurveOp::Kind::kDecode) {
++      value = EncodeSrgb(value);
++    }
++    lut.emplace_back(ToLutEntry(double3(value)));
++  }
++  return ToBytes(lut);
++}
++
++auto CreateData(const GamutLutOp &op, size_t lut_size) -> std::vector<uint8_t> {
++  const mat3d matrix = GetGamutMatrix(op.src, op.dest);
++  Lut lut;
++  for (const auto &color : GetLut3dColors(lut_size)) {
++    lut.emplace_back(ToLutEntry(
++        EncodeSrgb(matrix * ToLinear(TransferFunction::kSrgb, color))));
++  }
++  return ToBytes(lut);
++}
++
++auto CreateData(const TonemapCurveOp &op, size_t lut_size)
++    -> std::vector<uint8_t> {
++  Lut lut;
++  lut.reserve(lut_size);
++  for (const double value : GetTonemapCurve(op.tonemap, lut_size)) {
++    lut.emplace_back(ToLutEntry(double3(value)));
++  }
++  return ToBytes(lut);
++}
++
++auto CreateData(const TonemapLutOp &op, size_t lut_size)
++    -> std::vector<uint8_t> {
++  // Fine enough to invert the curve that TonemapCurveOp has a few samples of.
++  constexpr size_t kCurveSize = 4096;
++  const auto curve = GetTonemapCurve(op.tonemap, kCurveSize);
++  std::vector<double> inputs;
++  inputs.reserve(lut_size);
++  for (size_t i = 0; i < lut_size; ++i) {
++    inputs.emplace_back(
++        ColorUtil::ToLinear(op.tonemap.transfer_func,
++                            InvertCurve(curve, IndexToSignal(i, lut_size))));
++  }
++
++  std::vector<double3> colors;
++  colors.reserve(lut_size * lut_size * lut_size);
++  for (const double b : inputs) {
++    for (const double g : inputs) {
++      for (const double r : inputs) {
++        colors.emplace_back(r, g, b);
++      }
++    }
++  }
++
++  const mat3d matrix = GetGamutMatrix(op.src, op.dest);
++  Lut lut;
++  lut.reserve(colors.size());
++  for (const auto &color : TonemapLinear(op.tonemap, std::move(colors))) {
++    lut.emplace_back(ToLutEntry(EncodeSrgb(matrix * color)));
++  }
++  return ToBytes(lut);
++}
++
++}  // namespace
++
++auto LayerColorConversion::Create(const LayerData &layer,
++                                  const LayerColorTarget &target)
++    -> std::optional<LayerColorConversion> {
++  if (!layer.bi) {
++    return std::nullopt;
++  }
++
++  LayerColorConversion conversion;
++  const bool is_hdr = ColorUtil::NeedsTonemapping(layer.transfer_func);
++  const bool needs_gamut = !ColorUtil::HasSameGamut(layer.colorspace,
++                                                    target.colorspace);
++  const float brightness = std::min(layer.brightness.value_or(kMaxBrightness),
++                                    kMaxBrightness);
++  const bool needs_dimming = brightness < kMaxBrightness;
++
++  LayerColorOp matrix = BypassOp{};
++  if (IsYuvFormat(layer.bi->format)) {
++    matrix = YuvToRgbOp{.encoding = layer.bi->color_encoding,
++                        .range = layer.bi->sample_range};
++  }
++
++  if (is_hdr) {
++    // The client doesn't dim HDR layers. If the display's gamut isn't known,
++    // neither is what it wants them to be mapped to.
++    if (!target.max_luminance || needs_dimming ||
++        target.colorspace == HwcColorspace::kDefault) {
++      return std::nullopt;
++    }
++    Tonemap tonemap{.transfer_func = layer.transfer_func,
++                    .max_luminance = *target.max_luminance,
++                    .current_luminance = kMinHlgDisplayLuminance};
++    if (layer.transfer_func == TransferFunction::kHlg) {
++      tonemap.current_luminance = std::max(target.current_luminance.value_or(
++                                               *target.max_luminance),
++                                           kMinHlgDisplayLuminance);
++    }
++    conversion.pipeline_ = Pipeline::kMatrixLut1dLut3d;
++    conversion.ops_ = {matrix, TonemapCurveOp{tonemap},
++                       TonemapLutOp{.tonemap = tonemap,
++                                    .src = layer.colorspace,
++                                    .dest = target.colorspace}};
++    return conversion;
++  }
++
++  const CurveOp recode{.kind = CurveOp::Kind::kRecode,
++                       .transfer_func = layer.transfer_func,
++                       .scale = brightness};
++  if (!std::holds_alternative<BypassOp>(matrix)) {
++    conversion.pipeline_ = Pipeline::kMatrixLut1dLut3d;
++    conversion.ops_ = {matrix, BypassOp{}, BypassOp{}};
++    if (needs_gamut || needs_dimming) {
++      conversion.ops_[1] = recode;
++    }
++    if (needs_gamut) {
++      conversion.ops_[2] = GamutLutOp{.src = layer.colorspace,
++                                      .dest = target.colorspace};
++    }
++  } else if (needs_gamut) {
++    conversion.pipeline_ = Pipeline::kLut1dMatrixLut1d;
++    conversion.ops_ = {CurveOp{.kind = CurveOp::Kind::kDecode,
++                               .transfer_func = layer.transfer_func,
++                               .scale = brightness},
++                       GamutMatrixOp{.src = layer.colorspace,
++                                     .dest = target.colorspace},
++                       CurveOp{.kind = CurveOp::Kind::kEncode,
++                               .transfer_func = TransferFunction::kSrgb,
++                               .scale = kMaxBrightness}};
++  } else if (needs_dimming) {
++    conversion.pipeline_ = Pipeline::kLut1dMatrixLut1d;
++    conversion.ops_ = {recode, BypassOp{}, BypassOp{}};
++  }
++
++  return conversion;
++}
++
++auto LayerColorConversion::CreateBlobData(const LayerColorOp &op,
++                                          size_t lut_size)
++    -> std::vector<uint8_t> {
++  return std::visit([lut_size](
++                        const auto &o) { return CreateData(o, lut_size); },
++                    op);
++}
++
++}  // namespace android::drm_hwcomposer
+diff --git a/utils/LayerColorConversion.h b/utils/LayerColorConversion.h
+new file mode 100644
+index 0000000..bf4d5a6
+--- /dev/null
++++ b/utils/LayerColorConversion.h
+@@ -0,0 +1,175 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#pragma once
++
++#include <cstddef>
++#include <cstdint>
++#include <optional>
++#include <tuple>
++#include <variant>
++#include <vector>
++
++#include "bufferinfo/BufferInfo.h"
++#include "compositor/DisplayInfo.h"
++#include "compositor/LayerData.h"
++
++namespace android::drm_hwcomposer {
++
++// The operations on a layer's colors that a plane's color pipeline is made of.
++// Matrices are applied to colors in [0, 1], and the output of each operation is
++// clamped to that range.
++
++struct BypassOp {
++  bool operator<(const BypassOp & /*o*/) const {
++    return false;
++  }
++};
++
++// 3x4 matrix that converts the colors of a YUV buffer, which KMS drivers take
++// for Cr, Y and Cb in the place of R, G and B.
++struct YuvToRgbOp {
++  BufferColorEncoding encoding;
++  BufferSampleRange range;
++
++  bool operator<(const YuvToRgbOp &o) const {
++    return std::tie(encoding, range) < std::tie(o.encoding, o.range);
++  }
++};
++
++// 3x4 matrix that maps linear colors to another gamut.
++struct GamutMatrixOp {
++  HwcColorspace src;
++  HwcColorspace dest;
++
++  bool operator<(const GamutMatrixOp &o) const {
++    return std::tie(src, dest) < std::tie(o.src, o.dest);
++  }
++};
++
++// 1D LUT that all color channels share.
++struct CurveOp {
++  enum class Kind {
++    kDecode,  // Make |transfer_func|'s values linear and scale them.
++    kEncode,  // Encode linear values with sRGB's transfer function.
++    kRecode,  // Both of the above, one after the other.
++  } kind;
++  TransferFunction transfer_func;
++  float scale;
++
++  bool operator<(const CurveOp &o) const {
++    return std::tie(kind, transfer_func, scale) <
++           std::tie(o.kind, o.transfer_func, o.scale);
++  }
++};
++
++// 3D LUT that maps colors with sRGB's transfer function to another gamut.
++struct GamutLutOp {
++  HwcColorspace src;
++  HwcColorspace dest;
++
++  bool operator<(const GamutLutOp &o) const {
++    return std::tie(src, dest) < std::tie(o.src, o.dest);
++  }
++};
++
++// How to map the luminance of HDR colors to a display that shows between 0 and
++// |max_luminance|, and |current_luminance| at its current brightness.
++struct Tonemap {
++  TransferFunction transfer_func;
++  float max_luminance;
++  float current_luminance;
++
++  bool operator<(const Tonemap &o) const {
++    return std::tie(transfer_func, max_luminance, current_luminance) <
++           std::tie(o.transfer_func, o.max_luminance, o.current_luminance);
++  }
++};
++
++// 1D LUT that spreads the colors over the entries of the 3D LUT below, by about
++// what they are tonemapped to.
++struct TonemapCurveOp {
++  Tonemap tonemap;
++
++  bool operator<(const TonemapCurveOp &o) const {
++    return tonemap < o.tonemap;
++  }
++};
++
++// 3D LUT that tonemaps the colors from TonemapCurveOp, and maps them to another
++// gamut.
++struct TonemapLutOp {
++  Tonemap tonemap;
++  HwcColorspace src;
++  HwcColorspace dest;
++
++  bool operator<(const TonemapLutOp &o) const {
++    return std::tie(tonemap, src, dest) < std::tie(o.tonemap, o.src, o.dest);
++  }
++};
++
++using LayerColorOp = std::variant<BypassOp, YuvToRgbOp, GamutMatrixOp, CurveOp,
++                                  GamutLutOp, TonemapCurveOp, TonemapLutOp>;
++
++// What layers are converted to: SDR colors with sRGB's transfer function.
++struct LayerColorTarget {
++  HwcColorspace colorspace{};
++  // Luminance of the display at its brightest, if it is meant to show HDR
++  // layers, and at its current brightness, if known. In cd/m2.
++  std::optional<float> max_luminance;
++  std::optional<float> current_luminance;
++};
++
++// The conversion of a layer's colors by the plane that it is scanned out from.
++// The result is the same as if the client had composed the layer.
++class LayerColorConversion {
++ public:
++  // The color pipelines that a conversion can take. The names are those of the
++  // operations' types.
++  enum class Pipeline {
++    kNone,
++    kMatrixLut1dLut3d,
++    kLut1dMatrixLut1d,
++  };
++
++  static constexpr size_t kNumOps = 3;
++
++  // Returns nullopt if only the client can convert |layer| to |target|.
++  static auto Create(const LayerData &layer, const LayerColorTarget &target)
++      -> std::optional<LayerColorConversion>;
++
++  auto GetPipeline() const -> Pipeline {
++    return pipeline_;
++  }
++
++  auto GetOps() const -> const std::vector<LayerColorOp> & {
++    return ops_;
++  }
++
++  // Returns the contents of the KMS property blob for |op|: a drm_color_ctm_3x4
++  // or an array of drm_color_lut32. |lut_size| is the number of a LUT's entries
++  // along each of its dimensions. Empty if |op| doesn't need any.
++  static auto CreateBlobData(const LayerColorOp &op, size_t lut_size)
++      -> std::vector<uint8_t>;
++
++ private:
++  LayerColorConversion() = default;
++
++  Pipeline pipeline_ = Pipeline::kNone;
++  std::vector<LayerColorOp> ops_;
++};
++
++}  // namespace android::drm_hwcomposer
+diff --git a/utils/LayerColorConversionTest.cpp b/utils/LayerColorConversionTest.cpp
+new file mode 100644
+index 0000000..264ea65
+--- /dev/null
++++ b/utils/LayerColorConversionTest.cpp
+@@ -0,0 +1,259 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#include "utils/LayerColorConversion.h"
++
++#include <gtest/gtest.h>
++
++#include <drm/drm_fourcc.h>
++#include <drm/drm_mode.h>
++#include <math/vec3.h>
++
++#include <cstddef>
++#include <cstdint>
++#include <cstring>
++#include <limits>
++#include <optional>
++#include <utility>
++#include <variant>
++#include <vector>
++
++#include "bufferinfo/BufferInfo.h"
++#include "compositor/DisplayInfo.h"
++#include "compositor/LayerData.h"
++#include "utils/Tonemapping.h"
++
++namespace android::drm_hwcomposer {
++
++// The real function takes a library that isn't built for the host. This one
++// clips each channel at the display's luminance.
++auto GetTonemapGains(TransferFunction /*transfer_func*/,
++                     const std::vector<float3> &colors, float max_luminance,
++                     float /*current_luminance*/) -> std::vector<double> {
++  std::vector<double> gains;
++  gains.reserve(colors.size());
++  for (const auto &color : colors) {
++    const float highest = max(color);
++    gains.emplace_back(highest > max_luminance ? max_luminance / highest : 1.0);
++  }
++  return gains;
++}
++
++namespace {
++
++// NOLINTBEGIN(readability-magic-numbers)
++
++using Pipeline = LayerColorConversion::Pipeline;
++
++constexpr size_t kLut1dSize = 256;
++constexpr size_t kLut3dSize = 17;
++constexpr double kMax = std::numeric_limits<uint32_t>::max();
++
++auto CreateLayer(uint32_t format, HwcColorspace colorspace, TransferFunction tf)
++    -> LayerData {
++  LayerData layer;
++  layer.bi = BufferInfo{};
++  layer.bi->format = format;
++  layer.bi->color_encoding = BufferColorEncoding::kItuRec709;
++  layer.bi->sample_range = BufferSampleRange::kLimitedRange;
++  layer.colorspace = colorspace;
++  layer.transfer_func = tf;
++  return layer;
++}
++
++auto GetLut(const LayerColorOp &op, size_t size)
++    -> std::vector<drm_color_lut32> {
++  const auto data = LayerColorConversion::CreateBlobData(op, size);
++  std::vector<drm_color_lut32> lut(data.size() / sizeof(drm_color_lut32));
++  std::memcpy(lut.data(), data.data(), data.size());
++  return lut;
++}
++
++auto ApplyMatrix(const LayerColorOp &op, const double3 &in) -> double3 {
++  const auto data = LayerColorConversion::CreateBlobData(op, 0);
++  drm_color_ctm_3x4 ctm{};
++  EXPECT_EQ(data.size(), sizeof(ctm));
++  std::memcpy(&ctm, data.data(), sizeof(ctm));
++
++  auto get = [&ctm](size_t row, size_t column) {
++    const uint64_t value = ctm.matrix[(row * 4) + column];
++    const double magnitude = static_cast<double>(value & ~(1ULL << 63)) /
++                             static_cast<double>(1ULL << 32);
++    return (value >> 63) != 0 ? -magnitude : magnitude;
++  };
++  double3 out;
++  for (size_t row = 0; row < 3; ++row) {
++    out[row] = (get(row, 0) * in[0]) + (get(row, 1) * in[1]) +
++               (get(row, 2) * in[2]) + get(row, 3);
++  }
++  return out;
++}
++
++TEST(LayerColorConversionTest, SameColorsNeedNoPipeline) {
++  const auto layer = CreateLayer(DRM_FORMAT_ABGR8888, HwcColorspace::kDefault,
++                                 TransferFunction::kSrgb);
++  const auto conversion = LayerColorConversion::
++      Create(layer, {.colorspace = HwcColorspace::kBt709});
++  ASSERT_TRUE(conversion);
++  EXPECT_EQ(conversion->GetPipeline(), Pipeline::kNone);
++  EXPECT_TRUE(conversion->GetOps().empty());
++}
++
++TEST(LayerColorConversionTest, YuvIsAlwaysConverted) {
++  const auto layer = CreateLayer(DRM_FORMAT_NV12, HwcColorspace::kBt709,
++                                 TransferFunction::kSmpte170M);
++  const auto conversion = LayerColorConversion::
++      Create(layer, {.colorspace = HwcColorspace::kBt709});
++  ASSERT_TRUE(conversion);
++  EXPECT_EQ(conversion->GetPipeline(), Pipeline::kMatrixLut1dLut3d);
++  ASSERT_EQ(conversion->GetOps().size(), LayerColorConversion::kNumOps);
++  EXPECT_TRUE(std::holds_alternative<YuvToRgbOp>(conversion->GetOps()[0]));
++  EXPECT_TRUE(std::holds_alternative<BypassOp>(conversion->GetOps()[1]));
++  EXPECT_TRUE(std::holds_alternative<BypassOp>(conversion->GetOps()[2]));
++}
++
++TEST(LayerColorConversionTest, YuvMatrix) {
++  // Cr, Y and Cb of black, white and, for BT.709, red.
++  const YuvToRgbOp limited{.encoding = BufferColorEncoding::kItuRec709,
++                           .range = BufferSampleRange::kLimitedRange};
++  const YuvToRgbOp full{.encoding = BufferColorEncoding::kItuRec709,
++                        .range = BufferSampleRange::kFullRange};
++  const std::vector<std::pair<double3, double3>> kLimitedColors = {
++      {{512, 64, 512}, {0, 0, 0}},
++      {{512, 940, 512}, {1, 1, 1}},
++      {{960, 64 + (876 * 0.2126), 512 - (896 * 0.2126 / 1.8556)}, {1, 0, 0}},
++  };
++  for (const auto &[yuv, rgb] : kLimitedColors) {
++    const auto out = ApplyMatrix(limited, yuv / 1023.0);
++    for (size_t i = 0; i < 3; ++i) {
++      EXPECT_NEAR(out[i], rgb[i], 1e-6);
++    }
++  }
++  EXPECT_NEAR(ApplyMatrix(full, double3(512, 0, 512) / 1023.0).g, 0.0, 1e-6);
++  EXPECT_NEAR(ApplyMatrix(full, double3(512, 1023, 512) / 1023.0).g, 1.0, 1e-6);
++}
++
++TEST(LayerColorConversionTest, DimmedLayer) {
++  auto layer = CreateLayer(DRM_FORMAT_ABGR8888, HwcColorspace::kBt709,
++                           TransferFunction::kSrgb);
++  layer.brightness = 0.5F;
++  const auto conversion = LayerColorConversion::
++      Create(layer, {.colorspace = HwcColorspace::kBt709});
++  ASSERT_TRUE(conversion);
++  EXPECT_EQ(conversion->GetPipeline(), Pipeline::kLut1dMatrixLut1d);
++
++  const auto lut = GetLut(conversion->GetOps()[0], kLut1dSize);
++  ASSERT_EQ(lut.size(), kLut1dSize);
++  EXPECT_EQ(lut.front().red, 0U);
++  // sRGB's encoding of 0.5.
++  EXPECT_NEAR(lut.back().red / kMax, 0.7354, 1e-3);
++  EXPECT_EQ(lut.back().red, lut.back().green);
++  EXPECT_EQ(lut.back().red, lut.back().blue);
++}
++
++TEST(LayerColorConversionTest, GamutKeepsWhite) {
++  const LayerColorTarget target{.colorspace = HwcColorspace::kDciP3};
++
++  const auto
++      rgb = LayerColorConversion::Create(CreateLayer(DRM_FORMAT_ABGR8888,
++                                                     HwcColorspace::kBt709,
++                                                     TransferFunction::kSrgb),
++                                         target);
++  ASSERT_TRUE(rgb);
++  EXPECT_EQ(rgb->GetPipeline(), Pipeline::kLut1dMatrixLut1d);
++  const auto white = ApplyMatrix(rgb->GetOps()[1], double3(1.0));
++  const auto red = ApplyMatrix(rgb->GetOps()[1], double3(1.0, 0.0, 0.0));
++  for (size_t i = 0; i < 3; ++i) {
++    EXPECT_NEAR(white[i], 1.0, 1e-3);
++  }
++  EXPECT_NEAR(red.r, 0.8225, 1e-3);
++  EXPECT_NEAR(red.g, 0.0332, 1e-3);
++
++  const auto yuv = LayerColorConversion::
++      Create(CreateLayer(DRM_FORMAT_NV12, HwcColorspace::kBt709,
++                         TransferFunction::kSmpte170M),
++             target);
++  ASSERT_TRUE(yuv);
++  EXPECT_EQ(yuv->GetPipeline(), Pipeline::kMatrixLut1dLut3d);
++  const auto lut = GetLut(yuv->GetOps()[2], kLut3dSize);
++  ASSERT_EQ(lut.size(), kLut3dSize * kLut3dSize * kLut3dSize);
++  EXPECT_NEAR(lut.back().green / kMax, 1.0, 1e-3);
++  // Red comes first, and stays the largest channel.
++  EXPECT_GT(lut[kLut3dSize - 1].red, lut[kLut3dSize - 1].green);
++  EXPECT_GT(lut[kLut3dSize - 1].green, 0U);
++}
++
++TEST(LayerColorConversionTest, HdrNeedsLuminanceAndGamutOfDisplay) {
++  const auto layer = CreateLayer(DRM_FORMAT_P010, HwcColorspace::kBt2020,
++                                 TransferFunction::kPq);
++  EXPECT_FALSE(
++      LayerColorConversion::Create(layer,
++                                   {.colorspace = HwcColorspace::kDciP3}));
++  EXPECT_FALSE(
++      LayerColorConversion::Create(layer,
++                                   {.colorspace = HwcColorspace::kDefault,
++                                    .max_luminance = 500.F}));
++}
++
++TEST(LayerColorConversionTest, HdrGrays) {
++  for (const auto tf : {TransferFunction::kPq, TransferFunction::kHlg}) {
++    const auto conversion = LayerColorConversion::
++        Create(CreateLayer(DRM_FORMAT_P010, HwcColorspace::kBt2020, tf),
++               {.colorspace = HwcColorspace::kDciP3, .max_luminance = 500.F});
++    ASSERT_TRUE(conversion);
++    EXPECT_EQ(conversion->GetPipeline(), Pipeline::kMatrixLut1dLut3d);
++
++    const auto curve = GetLut(conversion->GetOps()[1], kLut1dSize);
++    for (size_t i = 1; i < curve.size(); ++i) {
++      EXPECT_GE(curve[i].red, curve[i - 1].red);
++    }
++    EXPECT_EQ(curve.front().red, 0U);
++    EXPECT_NEAR(curve.back().red / kMax, 1.0, 1e-6);
++
++    const auto lut = GetLut(conversion->GetOps()[2], kLut3dSize);
++    constexpr size_t kGrayStep = 1 + kLut3dSize + (kLut3dSize * kLut3dSize);
++    for (size_t i = 0; i < kLut3dSize; ++i) {
++      const auto &gray = lut[i * kGrayStep];
++      EXPECT_NEAR(gray.red / kMax, gray.green / kMax, 2e-3);
++      EXPECT_NEAR(gray.red / kMax, gray.blue / kMax, 2e-3);
++    }
++    EXPECT_NEAR(lut.back().red / kMax, 1.0, 1e-3);
++  }
++}
++
++TEST(LayerColorConversionTest, OnlyHlgFollowsBrightDisplays) {
++  auto get_curve = [](TransferFunction tf, std::optional<float> luminance) {
++    const auto conversion = LayerColorConversion::
++        Create(CreateLayer(DRM_FORMAT_P010, HwcColorspace::kBt2020, tf),
++               {.colorspace = HwcColorspace::kDciP3,
++                .max_luminance = 600.F,
++                .current_luminance = luminance});
++    return std::get<TonemapCurveOp>(conversion->GetOps()[1])
++        .tonemap.current_luminance;
++  };
++  EXPECT_EQ(get_curve(TransferFunction::kPq, 100.F),
++            get_curve(TransferFunction::kPq, 600.F));
++  EXPECT_EQ(get_curve(TransferFunction::kHlg, 100.F),
++            get_curve(TransferFunction::kHlg, 400.F));
++  EXPECT_FLOAT_EQ(get_curve(TransferFunction::kHlg, 550.F), 550.F);
++  EXPECT_FLOAT_EQ(get_curve(TransferFunction::kHlg, std::nullopt), 600.F);
++}
++
++// NOLINTEND(readability-magic-numbers)
++
++}  // namespace
++
++}  // namespace android::drm_hwcomposer
+diff --git a/utils/Tonemapping.cpp b/utils/Tonemapping.cpp
+new file mode 100644
+index 0000000..af4ac59
+--- /dev/null
++++ b/utils/Tonemapping.cpp
+@@ -0,0 +1,54 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#include "utils/Tonemapping.h"
++
++#include <aidl/android/hardware/graphics/common/Dataspace.h>
++#include <math/mat3.h>
++#include <math/vec3.h>
++#include <tonemap/tonemap.h>
++#include <ui/ColorSpace.h>
++
++#include <vector>
++
++#include "compositor/LayerData.h"
++
++namespace android::drm_hwcomposer {
++
++using ::aidl::android::hardware::graphics::common::Dataspace;
++
++auto GetTonemapGains(TransferFunction transfer_func,
++                     const std::vector<float3> &colors, float max_luminance,
++                     float current_luminance) -> std::vector<double> {
++  // HDR content is BT.2020.
++  const mat3 rgb_to_xyz = ColorSpace::BT2020().getRGBtoXYZ();
++  std::vector<tonemap::Color> tonemap_colors;
++  tonemap_colors.reserve(colors.size());
++  for (const auto &color : colors) {
++    tonemap_colors.push_back({.linearRGB = color, .xyz = rgb_to_xyz * color});
++  }
++
++  return tonemap::getToneMapper()
++      ->lookupTonemapGain(transfer_func == TransferFunction::kHlg
++                              ? Dataspace::BT2020_HLG
++                              : Dataspace::BT2020_PQ,
++                          Dataspace::DISPLAY_P3, tonemap_colors,
++                          {.displayMaxLuminance = max_luminance,
++                           .contentMaxLuminance = max_luminance,
++                           .currentDisplayLuminance = current_luminance});
++}
++
++}  // namespace android::drm_hwcomposer
+diff --git a/utils/Tonemapping.h b/utils/Tonemapping.h
+new file mode 100644
+index 0000000..b95f0b5
+--- /dev/null
++++ b/utils/Tonemapping.h
+@@ -0,0 +1,37 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#pragma once
++
++#include <math/vec3.h>
++
++#include <vector>
++
++#include "compositor/LayerData.h"
++
++namespace android::drm_hwcomposer {
++
++// Returns the factors that the client scales HDR colors with to show them on an
++// SDR output.
++//
++// |colors| are linear, in cd/m2, and in the gamut of the content.
++// |max_luminance| and |current_luminance| are those of the display at its
++// brightest and right now, also in cd/m2.
++auto GetTonemapGains(TransferFunction transfer_func,
++                     const std::vector<float3> &colors, float max_luminance,
++                     float current_luminance) -> std::vector<double>;
++
++}  // namespace android::drm_hwcomposer
+diff --git a/utils/properties.cpp b/utils/properties.cpp
+index abf1cfb..2a563d1 100644
+--- a/utils/properties.cpp
++++ b/utils/properties.cpp
+@@ -146,6 +146,16 @@ auto Properties::UseColorPipeline() -> bool {
+   return (property_get_bool("vendor.hwc.drm.enable_color_pipeline", 0) != 0);
+ }
+ 
++/**
++ * Have the planes convert the colors of each layer to those of the display,
++ * with whichever color pipelines they have, and tonemap HDR layers. This is for
++ * displays that take SDR signals. Has no effect along with UseColorPipeline().
++ */
++auto Properties::ConvertLayerColors() -> bool {
++  return !UseColorPipeline() &&
++         (property_get_bool("ro.vendor.hwc.drm.convert_layer_colors", 0) != 0);
++}
++
+ auto Properties::PersistentHdrEnabled() -> bool {
+   return (property_get_bool("vendor.hwc.drm.persistent_hdr", 0) != 0);
+ }
+diff --git a/utils/properties.h b/utils/properties.h
+index 91e6576..7cb3fea 100644
+--- a/utils/properties.h
++++ b/utils/properties.h
+@@ -40,6 +40,7 @@ class Properties {
+   static auto GetBackendOverride() -> std::string;
+   static auto GetDevicePath() -> std::string;
+   static auto UseColorPipeline() -> bool;
++  static auto ConvertLayerColors() -> bool;
+   static auto DropDrmMasterAfterInit() -> bool;
+   static auto ForcedHolePunchingEnabled() -> bool;
+   static auto ForceDisableMrr() -> bool;

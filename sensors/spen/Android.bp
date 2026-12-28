@@ -1,0 +1,58 @@
+//
+// Copyright (C) 2026 The Android Open Source Project
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+
+package {
+    default_applicable_licenses: ["device_samsung_gts6lwifi_license"],
+}
+
+// The S Pen's sensors, as a sub-HAL of AOSP's sensors multi-HAL
+// (android.hardware.sensors-service.multihal), which loads it as
+// ../hal/hals.conf lists it: see SPenSubHal.cpp
+cc_library_shared {
+    name: "sensors.spen.gts6lwifi",
+    vendor: true,
+    srcs: [
+        "SPen.cpp",
+        "SPenSubHal.cpp",
+    ],
+    vintf_fragment_modules: ["sensors.spen.gts6lwifi.xml"],
+    header_libs: [
+        "android.hardware.sensors@2.X-multihal.header",
+    ],
+    shared_libs: [
+        "android.hardware.sensors@1.0",
+        "android.hardware.sensors@2.0",
+        "android.hardware.sensors@2.0-ScopedWakelock",
+        "android.hardware.sensors@2.1",
+        "libbase",
+        "libbinder_ndk",
+        "libhidlbase",
+        "liblog",
+        "libutils",
+        "vendor.gts6lwifi.spen-V1-ndk",
+    ],
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+}
+
+vintf_fragment {
+    name: "sensors.spen.gts6lwifi.xml",
+    src: "sensors.spen.gts6lwifi.xml",
+    vendor: true,
+}

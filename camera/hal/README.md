@@ -18,8 +18,8 @@ Android's streams, and the software ISP has one RGB stream.
    the controls that `ControlTranslator` makes of its settings.
 2. The GPU draws each stream's NV12 picture straight from libcamera's RGB
    frame into the app's, screen's or video encoder's buffer (`GpuProcessor`):
-   cropped, zoomed and scaled, with noise reduction and sharpening. No
-   picture is copied. Up to three streams of any of the sizes, and a photo,
+   cropped, zoomed and scaled, with noise reduction, sharpening, and the
+   app's tone curve if it has one. No picture is copied. Up to three streams of any of the sizes, and a photo,
    come from the same frame.
 3. Photos are compressed on a thread of their own (`JpegEncoder`), with Exif
    data and a thumbnail, and come back on their own: the preview goes on
@@ -33,19 +33,34 @@ use.
 
 ## What it can do
 
-It is a `LIMITED` device:
+It is a `LIMITED` device, with the `MANUAL_SENSOR`, `READ_SENSOR_SETTINGS`
+and `MANUAL_POST_PROCESSING` capabilities:
 
-* exposure: automatic, with a lock, compensation of 2 stops either way, 15 to
-  30 frames per second, and against the flicker of lamps;
-* white balance: automatic, with a lock, or for four kinds of light;
-* focus (rear): continuous, or on a trigger, in the middle of the picture;
+* exposure: automatic, for all of the picture or a region, with a lock,
+  compensation of 2 stops either way, 15 to 30 frames per second, and against
+  the flicker of lamps; or the app's exposure time, sensitivity and frame
+  duration;
+* white balance: automatic, with a lock, for four kinds of light, or the app's
+  gains and colour matrix;
+* focus (rear): continuous, or on a trigger, in the middle of the picture or in
+  a region; or at the app's distance;
+* the app's tone curve; the lens shading's correction on or off, and its map;
 * zoom up to 4 times, in the middle; noise reduction and sharpening, off, fast
   or in high quality.
 
-There is no flash: the tablet has none. Not yet: manual exposure and focus,
-raw and reprocessing streams, regions for metering and focusing, faces, video
-stabilisation, and video in 4K, for which the frames are ready but not made
-fast enough, probably.
+The distances come from the lens positions in the rear camera's EEPROM
+([`../README.md`](../README.md)). Without them, it has no manual focus and so
+no `MANUAL_SENSOR`. They are `APPROXIMATE`: the positions are the factory's, but
+the lens also moves with the tablet's tilt and temperature. The focus range that
+results report is a calculated depth of field.
+
+A sensitivity of 100 stands for the sensors' lowest gain: theirs isn't
+published. libcamera's frames have a gamma of 2.2, in 8 bits, which a tone curve
+of an app takes back first: one that lifts the shadows a lot shows steps in them.
+
+There is no flash: the tablet has none. Not yet: raw and reprocessing streams,
+faces, video stabilisation, and video in 4K, for which the frames are ready but
+not made fast enough, probably.
 
 Automatic flicker avoidance takes 50 Hz mains, unless
 `persist.vendor.gts6lwifi.mains_hz` is 60.
@@ -55,8 +70,8 @@ Automatic flicker avoidance takes 50 Hz mains, unless
 On the tablet:
 
 * `VtsAidlHalCameraProvider_TargetTest`, Android's test of camera HALs;
-* `gts6lwifi_camera_hal_test`, the geometry, and the GPU's processing against
-  its formula, with its time.
+* `gts6lwifi_camera_hal_test`, the geometry, the tone curves, and the GPU's
+  processing against its formula, with its time.
 
 The HAL itself has only run on a PC so far, where the same Android test passes
 with simulated cameras. Whether the pictures are upright, in the right

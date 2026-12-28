@@ -1,31 +1,36 @@
 # Display
 
 drm_hwcomposer on the kernel's display, with stock's brightness curve over
-Samsung's levels (from the second darkest on, 3 nits: drm_hwcomposer doesn't
-set the darkest, 2 nits), the high brightness mode in bright light and as a
-manual sunlight boost in Settings, Android's colour modes (Natural, Boosted,
-Saturated) on Samsung's, and the display's own configuration
-(display_port_0.xml). A display over USB-C can be a desktop of its own:
-desktop windowing on external displays, with freeform windows. On the tablet's
-own display, apps open full screen, and can go into windows, too. With a
-display as a desktop, or a keyboard and a touchpad, Android opens them in
-windows there.
+Samsung's levels, down to the darkest, 2 nits (a patch to drm_hwcomposer), the
+high brightness mode in bright light and as a manual sunlight boost in
+Settings, Android's colour modes (Natural, Boosted, Saturated) on Samsung's,
+and the display's own configuration (display_port_0.xml). A display over USB-C
+can be a desktop of its own: desktop windowing on external displays, with
+freeform windows. On the tablet's own display, apps open full screen, and can
+go into windows, too. With a display as a desktop, or a keyboard and a
+touchpad, Android opens them in windows there.
 
 HDR10 and HLG, and wide-gamut content in Display P3. The panel takes no HDR
 signal: its link has 8 bits per colour, and stock's HDR modes of the panel's
 colour engine leave the gamut as the panel has it, as its Vivid does. Stock
-tone-maps before that, in Qualcomm's display processor, whose lookup tables the
-mainline driver doesn't set up. Here SurfaceFlinger does, on the GPU, with
-dithering. The composer (patched) tells Android the panel's luminance range,
-stock's, and switches the panel between the stock calibration's sRGB and its
-native gamut, which is Display P3 to within a few percent. White is the same in
-both. What this costs, or leaves open:
+tone-maps before that, in the display controller, and so does this tree: the
+kernel offers its lookup tables, and the composer (patched) sets them up for
+each window, with SurfaceFlinger's own curves (libtonemap), so that a picture
+looks the same whichever of the two draws it. The composer (patched) tells
+Android the panel's luminance range, stock's, and switches the panel between
+the stock calibration's sRGB and its native gamut, which is Display P3 to
+within a few percent. White is the same in both. What this costs, or leaves
+open:
 
-- The GPU draws the screen while HDR is on it, and also when wide-gamut and
-  sRGB content are on it together.
+- The GPU still draws what the planes can't, as a blurred window, or HDR while
+  other windows have the planes with the tables for it.
+- The tables have 256 entries and 17 steps for each colour. Compared with
+  libtonemap on a PC, greys are off by up to 1.3 of 255 steps, and 99% of
+  natural colours by up to 3; very saturated, bright ones by more.
 - The panel switches its colour mode with a command of its own, not with a
   frame: saturated colours can be off for a frame then, whites and greys not.
-- HDR10+ plays as HDR10, without its dynamic metadata.
+- HDR10+ plays as HDR10: Android's tone mapping makes no use of its dynamic
+  metadata, so neither does the composer.
 - With the sunlight boost on, and the brightness at its maximum, the interface
   is at the panel's 500 nits already, and HDR gets no brighter than it. The
   panel's driver does the boost, and Android, not knowing of it, would dim the
@@ -40,17 +45,23 @@ wide-gamut content is on the screen, `srgb` otherwise (with Natural or Boosted).
 `dumpsys display` lists the plugin, with `mHdrBoostOff=true` at full brightness
 with the sunlight boost on.
 
+The conversion in the display controller is new, and to be tested. While an HDR
+video plays, `dumpsys SurfaceFlinger` lists its layer as `DEVICE`, not
+`CLIENT`. To compare, take `ro.vendor.hwc.drm.convert_layer_colors` out of
+device.mk: the GPU does all of it then.
+
 On the tablet, with kernel build 161 (2026-12-27), the HDR types and colour
 modes are listed, the panel goes to `auto` for HDR10 and HLG videos and back,
 the plugin is loaded, and the brightness and 20 switches off and on are right.
 Wide-gamut content, and HDR with the sunlight boost on, are still to be tested.
 Of the composer's VTS (`VtsHalGraphicsComposer3_TargetTest`), only
-`GraphicsCompositionTest.ClientComposition` failed: the composer offered to read
-the screen's picture back, which the display controller can't do while it drives
-the panel. A patch has it no longer offer that (to be tested). When the
-composer's client goes away, as after each of these tests, the log has fence
-timeouts of 500 ms: the composer clears its colour matrix then, for which the
-kernel restarts the panel. Switching the screen on and off doesn't do that.
+`GraphicsCompositionTest.ClientComposition` failed: the composer offered to
+read the screen's picture back, which the display controller can't do while it
+drives the panel. A patch has it no longer offer that (to be tested). Android
+doesn't need it: the GPU draws screenshots and recordings. When the composer's
+client goes away, as after each of these tests, the log has fence timeouts of
+500 ms: the composer clears its colour matrix then, for which the kernel
+restarts the panel. Switching the screen on and off doesn't do that.
 
 The tablet draws up to 60 frames per second, Android's default, also in Battery
 Saver, where Android's limit is 60, too. When it is critically hot, from 45
@@ -298,3 +309,13 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-27 `d656249` **graphics: Don't offer readback that the display controller can't do**
   The kernel refused the frames that were to be read back, which failed a test
   of the composer's VTS.
+
+- 2026-12-28 `440c92f` **graphics: Tone-map HDR and convert colours in the display controller**
+  The GPU drew the whole screen for each frame of an HDR video. A patch to
+  AOSP.
+
+- 2026-12-28 `1245bba` **display: Go down to the panel's darkest level, 2 nits**
+  The slider ended at 3 nits.
+
+- 2026-12-28 `343f947` **overlay: Offer to turn the screen off with a double tap**
+  Settings, System, Gestures.

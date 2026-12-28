@@ -490,8 +490,10 @@ cc_library_shared {
         "src/ipa/softisp/algorithms/blc.cpp",
         "src/ipa/softisp/algorithms/ccm.cpp",
         "src/ipa/softisp/algorithms/lsc.cpp",
+        "src/ipa/softisp/calibration.cpp",
         "src/ipa/softisp/ipa_context.cpp",
         "src/ipa/softisp/softisp.cpp",
+        "src/ipa/softisp/zones.cpp",
     ],
     // Every symbol, for the IPA manager's lookup of ipaModuleInfo
     whole_static_libs: ["libcamera_ipa"],

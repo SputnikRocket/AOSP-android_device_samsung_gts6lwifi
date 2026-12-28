@@ -1,0 +1,308 @@
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 07:44:13 +0000
+Subject: [PATCH] ipa: libipa: lsc: Resample tables for the sensor's crop
+
+LscTable gives the tables of the tuning file as they are, for the whole
+sensor, also when the sensor mode reads only a part of it. The correction is
+then too strong at the image's edges, and the image is brighter there than in
+the middle.
+
+Resample the tables on the crop rectangle, for IPA modules whose tables have
+evenly spaced samples from edge to edge of the sensor, and use that in the
+software ISP. The other modules' tables follow their hardware's grid, and stay
+as they are.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/ipa/libipa/lsc_base.cpp        |  8 ++-
+ src/ipa/libipa/lsc_base.h          |  1 +
+ src/ipa/libipa/lsc_table.cpp       | 89 ++++++++++++++++++++++++++++++
+ src/ipa/libipa/lsc_table.h         | 17 +++---
+ src/ipa/softisp/algorithms/lsc.cpp |  3 +-
+ test/ipa/libipa/lsc_table.cpp      | 67 ++++++++++++++++++++++
+ test/ipa/libipa/meson.build        |  1 +
+ 7 files changed, 176 insertions(+), 10 deletions(-)
+ create mode 100644 test/ipa/libipa/lsc_table.cpp
+
+diff --git a/src/ipa/libipa/lsc_base.cpp b/src/ipa/libipa/lsc_base.cpp
+index baf25df..e8279bc 100644
+--- a/src/ipa/libipa/lsc_base.cpp
++++ b/src/ipa/libipa/lsc_base.cpp
+@@ -34,10 +34,16 @@ namespace ipa {
+  *
+  * \var LscDescriptor::sensorSize
+  * \brief The physical sensor size. This is the largest frame size used to
+- * generate the LSC table. Only used by the polynomial LSC algorithm
++ * generate the LSC table. Used by the polynomial LSC algorithm, and by the
++ * tabular one if evenGrid is set
+  *
+  * \todo: Most likely the reference frame should be native_size.
+  * Let's wait how the internal discussions progress.
++ *
++ * \var LscDescriptor::evenGrid
++ * \brief Whether the gain samples in the tuning file are evenly spaced over
++ * sensorSize, from edge to edge. Tabular LSC data can only be resampled for
++ * other crop rectangles if they are
+  */
+ 
+ /**
+diff --git a/src/ipa/libipa/lsc_base.h b/src/ipa/libipa/lsc_base.h
+index 2442bce..5109a47 100644
+--- a/src/ipa/libipa/lsc_base.h
++++ b/src/ipa/libipa/lsc_base.h
+@@ -28,6 +28,7 @@ struct LscDescriptor {
+ 	unsigned int numHSamples;
+ 	unsigned int numVSamples;
+ 	Size sensorSize;
++	bool evenGrid = false;
+ };
+ 
+ class LscImplementation
+diff --git a/src/ipa/libipa/lsc_table.cpp b/src/ipa/libipa/lsc_table.cpp
+index 74ea8a7..8fe4cb7 100644
+--- a/src/ipa/libipa/lsc_table.cpp
++++ b/src/ipa/libipa/lsc_table.cpp
+@@ -7,6 +7,9 @@
+ 
+ #include "lsc_table.h"
+ 
++#include <algorithm>
++#include <cmath>
++
+ namespace libcamera {
+ 
+ LOG_DEFINE_CATEGORY(LscTable)
+@@ -40,6 +43,8 @@ namespace ipa {
+ int LscTable::parseLscData(const ValueNode &sets,
+ 			   const LscDescriptor &descriptor)
+ {
++	descriptor_ = descriptor;
++
+ 	for (const auto &set : sets.asList()) {
+ 		uint32_t ct = set["ct"].get<uint32_t>(0);
+ 
+@@ -56,6 +61,90 @@ int LscTable::parseLscData(const ValueNode &sets,
+ 	return 0;
+ }
+ 
++/**
++ * \copydoc LscImplementation::sampleForCrop
++ *
++ * The tables are only resampled when their samples are evenly spaced over the
++ * sensor's active area, as LscDescriptor::evenGrid tells.
++ */
++LscImplementation::ComponentsMap
++LscTable::sampleForCrop(const Rectangle &cropRectangle,
++			std::span<const double> xPos, std::span<const double> yPos)
++{
++	if (!descriptor_.evenGrid) {
++		LOG(LscTable, Warning)
++			<< "Tabular LSC data doesn't support resampling";
++		return lscData_;
++	}
++
++	const Size gridSize(descriptor_.numHSamples, descriptor_.numVSamples);
++	LscImplementation::ComponentsMap components;
++
++	for (const auto &[t, c] : lscData_) {
++		LscImplementation::Components &comp = components[t];
++
++		for (const auto &[k, table] : c)
++			comp.try_emplace(k, sampleTable(table, gridSize,
++							descriptor_.sensorSize,
++							cropRectangle, xPos, yPos));
++	}
++
++	return components;
++}
++
++/**
++ * \brief Resample a table on a part of the sensor
++ * \param[in] table The table, row by row
++ * \param[in] gridSize The number of columns and rows in the table
++ * \param[in] sensorSize The size of the area that the table covers, from its
++ * first to its last column and row
++ * \param[in] cropRectangle The part of that area to resample the table on
++ * \param[in] xPos The columns' positions in \a cropRectangle, from 0 to 1
++ * \param[in] yPos The rows' positions in \a cropRectangle, from 0 to 1
++ * \return The bilinearly interpolated samples, row by row
++ */
++std::vector<float>
++LscTable::sampleTable(std::span<const float> table, const Size &gridSize,
++		      const Size &sensorSize, const Rectangle &cropRectangle,
++		      std::span<const double> xPos, std::span<const double> yPos)
++{
++	struct Position {
++		unsigned int index;
++		double fraction;
++	};
++
++	auto position = [](double pos, unsigned int size, unsigned int samples) {
++		const double p = std::clamp(pos / size, 0.0, 1.0) * (samples - 1);
++		const unsigned int index = std::min(static_cast<unsigned int>(p),
++						    samples - 2);
++		return Position{ index, p - index };
++	};
++
++	std::vector<float> samples;
++	samples.reserve(xPos.size() * yPos.size());
++
++	for (double y : yPos) {
++		const Position row = position(cropRectangle.y + y * cropRectangle.height,
++					      sensorSize.height, gridSize.height);
++		const std::span<const float> top =
++			table.subspan(row.index * gridSize.width);
++		const std::span<const float> bottom =
++			top.subspan(gridSize.width);
++
++		for (double x : xPos) {
++			const auto [i, fraction] =
++				position(cropRectangle.x + x * cropRectangle.width,
++					 sensorSize.width, gridSize.width);
++
++			samples.push_back(std::lerp(std::lerp(top[i], top[i + 1], fraction),
++						    std::lerp(bottom[i], bottom[i + 1], fraction),
++						    row.fraction));
++		}
++	}
++
++	return samples;
++}
++
+ int LscTable::parseLscComponent(const ValueNode &yamlSet,
+ 				unsigned int ct, const LscDescriptor &descriptor)
+ {
+diff --git a/src/ipa/libipa/lsc_table.h b/src/ipa/libipa/lsc_table.h
+index 49959dc..404a07d 100644
+--- a/src/ipa/libipa/lsc_table.h
++++ b/src/ipa/libipa/lsc_table.h
+@@ -29,14 +29,14 @@ public:
+ 			 const LscDescriptor &descriptor) override;
+ 
+ 	LscImplementation::ComponentsMap
+-	sampleForCrop([[maybe_unused]] const Rectangle &cropRectangle,
+-		      [[maybe_unused]] std::span<const double> xPos,
+-		      [[maybe_unused]] std::span<const double> yPos) override
+-	{
+-		LOG(LscTable, Warning)
+-			<< "Tabular LSC data doesn't support resampling";
+-		return lscData_;
+-	}
++	sampleForCrop(const Rectangle &cropRectangle,
++		      std::span<const double> xPos,
++		      std::span<const double> yPos) override;
++
++	static std::vector<float>
++	sampleTable(std::span<const float> table, const Size &gridSize,
++		    const Size &sensorSize, const Rectangle &cropRectangle,
++		    std::span<const double> xPos, std::span<const double> yPos);
+ 
+ private:
+ 	int parseLscComponent(const ValueNode &yamlSet,
+@@ -46,6 +46,7 @@ private:
+ 					 unsigned int numHSamples,
+ 					 unsigned int numVSamples);
+ 
++	LscDescriptor descriptor_;
+ 	LscImplementation::ComponentsMap lscData_;
+ };
+ 
+diff --git a/src/ipa/softisp/algorithms/lsc.cpp b/src/ipa/softisp/algorithms/lsc.cpp
+index 308939f..89cd37d 100644
+--- a/src/ipa/softisp/algorithms/lsc.cpp
++++ b/src/ipa/softisp/algorithms/lsc.cpp
+@@ -24,7 +24,8 @@ int Lsc::init(IPAContext &context, const ValueNode &tuningData)
+ 			     { .keys = { "r", "g", "b" },
+ 			       .numHSamples = kGridSize,
+ 			       .numVSamples = kGridSize,
+-			       .sensorSize = context.sensorInfo.activeArea.size() });
++			       .sensorSize = context.sensorInfo.activeArea.size(),
++			       .evenGrid = true });
+ 	if (ret)
+ 		return ret;
+ 
+diff --git a/test/ipa/libipa/lsc_table.cpp b/test/ipa/libipa/lsc_table.cpp
+new file mode 100644
+index 0000000..0e5ef1d
+--- /dev/null
++++ b/test/ipa/libipa/lsc_table.cpp
+@@ -0,0 +1,67 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++/*
++ * Lens shading table resampling tests
++ */
++
++#include "lsc_table.h"
++
++#include <cmath>
++#include <iostream>
++#include <vector>
++
++#include "test.h"
++
++using namespace std;
++using namespace libcamera;
++using namespace libcamera::ipa;
++
++#define ASSERT_EQ(a, b)                                                   \
++	if (std::abs((a) - (b)) > 1e-4) {                                 \
++		std::cout << __LINE__ << ": " #a " is " << (a)            \
++			  << ", expected " << (b) << std::endl;           \
++		return TestFail;                                          \
++	}
++
++class LscTableTest : public Test
++{
++protected:
++	int run() override
++	{
++		const Size sensor(400, 200);
++		const vector<float> table = {
++			1, 2, 3,
++			5, 6, 7,
++		};
++		const double positions[] = { 0, 0.5, 1 };
++
++		auto sample = [&](const Rectangle &crop) {
++			return LscTable::sampleTable(table, { 3, 2 }, sensor, crop,
++						     positions, positions);
++		};
++
++		/* The whole sensor: more rows, the same columns */
++		vector<float> samples = sample(Rectangle(sensor));
++		ASSERT_EQ(static_cast<double>(samples.size()), 9.0);
++		ASSERT_EQ(samples[0], 1);
++		ASSERT_EQ(samples[1], 2);
++		ASSERT_EQ(samples[2], 3);
++		ASSERT_EQ(samples[4], 4);
++		ASSERT_EQ(samples[8], 7);
++
++		/* A part of it */
++		samples = sample({ 100, 50, 200, 100 });
++		ASSERT_EQ(samples[0], 1.5 + 1);
++		ASSERT_EQ(samples[4], 4);
++		ASSERT_EQ(samples[8], 2.5 + 3);
++
++		/* Past its edges, the samples there */
++		samples = sample({ -400, -200, 1200, 600 });
++		ASSERT_EQ(samples[0], 1);
++		ASSERT_EQ(samples[4], 4);
++		ASSERT_EQ(samples[8], 7);
++
++		return TestPass;
++	}
++};
++
++TEST_REGISTER(LscTableTest)
+diff --git a/test/ipa/libipa/meson.build b/test/ipa/libipa/meson.build
+index b4d84d7..790dd66 100644
+--- a/test/ipa/libipa/meson.build
++++ b/test/ipa/libipa/meson.build
+@@ -5,6 +5,7 @@ libipa_test = [
+     {'name': 'fixedpoint', 'sources': ['fixedpoint.cpp']},
+     {'name': 'histogram', 'sources': ['histogram.cpp']},
+     {'name': 'interpolator', 'sources': ['interpolator.cpp']},
++    {'name': 'lsc_table', 'sources': ['lsc_table.cpp']},
+     {'name': 'pwl', 'sources': ['pwl.cpp'] },
+     {'name': 'quantized', 'sources': ['quantized.cpp']},
+ ]
