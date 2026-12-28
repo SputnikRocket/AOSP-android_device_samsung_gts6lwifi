@@ -201,3 +201,10 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   tested on the tablet. All distances may be off by the same amount, as the
   radio's own delay isn't calibrated here: an app that ranges two known
   distances shows it.
+
+- 2026-12-28 `c8c935f` **wifi/hal: Add Wi-Fi Aware: discovery and messages**
+  As stock has it, one at a time with Wi-Fi Direct, and next to the station.
+  No data connections between the devices yet. Tried against a simulated
+  firmware in mac80211_hwsim; to be tested on the tablet, with a second device
+  that has Wi-Fi Aware. "Wi-Fi Aware: request N failed" in the log has the
+  firmware's reason.
