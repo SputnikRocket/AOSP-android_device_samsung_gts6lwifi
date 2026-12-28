@@ -845,14 +845,15 @@ depended on, and the AIDL HALs that replace them here.
   set up or take down the display's taskbar and status bar at
   the wrong time (AOSP's own, not patched here).
 * **Untested on the tablet** so far: fast charging, the charge limit, the
-  ageing compensation, heat throttling of the charging, the packet filter
-  and the search for known networks in the WLAN firmware, faster roaming,
-  the choice of the hotspot's channel,
+  ageing compensation, heat throttling of the charging,
   a Bluetooth keyboard or mouse waking the tablet,
   sensor batching and direct channels, Lift to wake, the grip sensors,
   wide-gamut content, HDR with the sunlight boost on, the speakers of a display on USB-C, music decoded by the
   ADSP for them, and USB headphones. The fast audio output (touch sounds,
   notifications, games) was silent: fixed, to be tested.
+* **Untested on the tablet**, for Wi-Fi: the packet filter and the search for
+  known networks in the WLAN firmware, faster roaming, and the choice of the
+  hotspot's channel.
 * No fingerprint sensor yet, and the S Pen, the cameras and location are to be
   tested.
 
