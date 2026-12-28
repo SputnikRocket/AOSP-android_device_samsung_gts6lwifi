@@ -29,6 +29,7 @@
 #include <utils/Trace.h>
 
 #include <algorithm>
+#include <iterator>
 #include <set>
 #include <string>
 
@@ -183,13 +184,66 @@ void HintManager::EndHintAction(const std::string &hint_type) {
     }
 }
 
-bool HintManager::DoHint(const std::string& hint_type) {
-    LOG(VERBOSE) << "Do Powerhint: " << hint_type;
-    if (!ValidateHint(hint_type) || !IsHintEnabled(hint_type) ||
-        !nm_->Request(actions_.at(hint_type).node_actions, hint_type)) {
+bool HintManager::IsHintHeld(const std::string &hint_type) const {
+    std::lock_guard<std::mutex> lock(actions_.at(hint_type).hint_lock);
+    return actions_.at(hint_type).status->end_time == kTimePointMax;
+}
+
+bool HintManager::IsActionEnabled(const NodeAction &action) const {
+    return (action.enable_hint.empty() || IsHintHeld(action.enable_hint)) &&
+           (action.disable_hint.empty() || !IsHintHeld(action.disable_hint));
+}
+
+void HintManager::UpdateDependentHints(const std::string &hint_type) {
+    for (const auto &dependent : actions_.at(hint_type).dependent_hints) {
+        if (!IsHintHeld(dependent)) {
+            continue;
+        }
+        std::vector<NodeAction> enabled, disabled;
+        for (const auto &action : actions_.at(dependent).node_actions) {
+            if (action.enable_hint == hint_type || action.disable_hint == hint_type) {
+                (IsActionEnabled(action) ? enabled : disabled).push_back(action);
+            }
+        }
+        if (!disabled.empty()) {
+            nm_->Cancel(disabled, dependent);
+        }
+        if (!enabled.empty()) {
+            nm_->Request(enabled, dependent);
+        }
+    }
+}
+
+bool HintManager::RequestHint(const std::string &hint_type,
+                              const std::vector<NodeAction> &node_actions,
+                              std::chrono::milliseconds timeout_ms) {
+    std::vector<NodeAction> enabled;
+    enabled.reserve(node_actions.size());
+    std::copy_if(node_actions.begin(), node_actions.end(), std::back_inserter(enabled),
+                 [this](const auto &action) { return IsActionEnabled(action); });
+    if (!nm_->Request(enabled, hint_type)) {
         return false;
     }
-    DoHintStatus(hint_type, actions_.at(hint_type).status->max_timeout);
+    const bool was_held = IsHintHeld(hint_type);
+    DoHintStatus(hint_type, timeout_ms);
+    if (IsHintHeld(hint_type) != was_held) {
+        UpdateDependentHints(hint_type);
+    }
+    return true;
+}
+
+bool HintManager::DoHint(const std::string& hint_type) {
+    LOG(VERBOSE) << "Do Powerhint: " << hint_type;
+    if (!ValidateHint(hint_type) || !IsHintEnabled(hint_type)) {
+        return false;
+    }
+    {
+        std::lock_guard<std::mutex> lock(request_lock_);
+        const Hint &hint = actions_.at(hint_type);
+        if (!RequestHint(hint_type, hint.node_actions, hint.status->max_timeout)) {
+            return false;
+        }
+    }
     DoHintAction(hint_type);
     return true;
 }
@@ -205,20 +259,32 @@ bool HintManager::DoHint(const std::string& hint_type,
     for (auto& action : actions_override) {
         action.timeout_ms = timeout_ms_override;
     }
-    if (!nm_->Request(actions_override, hint_type)) {
-        return false;
+    {
+        std::lock_guard<std::mutex> lock(request_lock_);
+        if (!RequestHint(hint_type, actions_override, timeout_ms_override)) {
+            return false;
+        }
     }
-    DoHintStatus(hint_type, timeout_ms_override);
     DoHintAction(hint_type);
     return true;
 }
 
 bool HintManager::EndHint(const std::string& hint_type) {
     LOG(VERBOSE) << "End Powerhint: " << hint_type;
-    if (!ValidateHint(hint_type) || !nm_->Cancel(actions_.at(hint_type).node_actions, hint_type)) {
+    if (!ValidateHint(hint_type)) {
         return false;
     }
-    EndHintStatus(hint_type);
+    {
+        std::lock_guard<std::mutex> lock(request_lock_);
+        if (!nm_->Cancel(actions_.at(hint_type).node_actions, hint_type)) {
+            return false;
+        }
+        const bool was_held = IsHintHeld(hint_type);
+        EndHintStatus(hint_type);
+        if (was_held) {
+            UpdateDependentHints(hint_type);
+        }
+    }
     EndHintAction(hint_type);
     return true;
 }
@@ -724,6 +790,41 @@ std::vector<std::unique_ptr<Node>> HintManager::ParseNodes(const std::string &js
     return nodes_parsed;
 }
 
+bool HintManager::ParseHintConditions(std::unordered_map<std::string, Hint> *actions) {
+    for (const auto &[hint_type, hint] : *actions) {
+        for (const auto &action : hint.node_actions) {
+            for (const auto &condition : {action.enable_hint, action.disable_hint}) {
+                if (condition.empty()) {
+                    continue;
+                }
+                // The action is requested again whenever the condition changes,
+                // which would start a timeout over.
+                if (action.timeout_ms != kMilliSecondZero) {
+                    LOG(ERROR) << "PowerHint " << hint_type << " depends on " << condition
+                               << " but has a Duration";
+                    return false;
+                }
+                const auto it = actions->find(condition);
+                if (condition == hint_type || it == actions->end()) {
+                    LOG(ERROR) << "PowerHint " << hint_type << " depends on invalid PowerHint "
+                               << condition;
+                    return false;
+                }
+                // Nothing would tell when a hint with a timeout is over.
+                for (const auto &condition_action : it->second.node_actions) {
+                    if (condition_action.timeout_ms != kMilliSecondZero) {
+                        LOG(ERROR) << "PowerHint " << hint_type << " depends on " << condition
+                                   << " which has a Duration";
+                        return false;
+                    }
+                }
+                it->second.dependent_hints.insert(hint_type);
+            }
+        }
+    }
+    return true;
+}
+
 std::unordered_map<std::string, Hint> HintManager::ParseActions(
         const std::string &json_doc, const std::vector<std::unique_ptr<Node>> &nodes) {
     // function starts
@@ -761,6 +862,8 @@ std::unordered_map<std::string, Hint> HintManager::ParseActions(
         std::string enable_property = actions[i]["EnableProperty"].asString();
         std::string enable_flag = actions[i]["EnableFlag"].asString();
         std::string disable_flag = actions[i]["DisableFlag"].asString();
+        std::string enable_hint = actions[i]["EnableHint"].asString();
+        std::string disable_hint = actions[i]["DisableHint"].asString();
         LOG(VERBOSE) << "Action[" << i << "]'s Type: " << type_string;
         if (type_string.empty()) {
             LOG(VERBOSE) << "Failed to read "
@@ -824,9 +927,14 @@ std::unordered_map<std::string, Hint> HintManager::ParseActions(
             }
             actions_parsed[hint_type].node_actions.emplace_back(
                     node_index, value_index, std::chrono::milliseconds(duration), enable_property,
-                    enable_flag, disable_flag);
+                    enable_flag, disable_flag, enable_hint, disable_hint);
 
         } else {
+            if (!enable_hint.empty() || !disable_hint.empty()) {
+                LOG(ERROR) << "Action[" << i << "]'s EnableHint and DisableHint need a Node";
+                actions_parsed.clear();
+                return actions_parsed;
+            }
             const std::string &hint_value = actions[i]["Value"].asString();
             LOG(VERBOSE) << "Action[" << i << "]'s Value: " << hint_value;
             if (hint_value.empty()) {
@@ -840,6 +948,11 @@ std::unordered_map<std::string, Hint> HintManager::ParseActions(
         }
 
         ++total_parsed;
+    }
+
+    if (!ParseHintConditions(&actions_parsed)) {
+        actions_parsed.clear();
+        return actions_parsed;
     }
 
     LOG(INFO) << total_parsed << " actions parsed successfully";

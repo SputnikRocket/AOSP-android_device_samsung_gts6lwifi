@@ -37,11 +37,14 @@ namespace perfmgr {
 struct NodeAction {
     NodeAction(std::size_t node_index, std::size_t value_index,
                std::chrono::milliseconds timeout_ms, const std::string &enable_property = "",
-               const std::string &enable_flag_str = "", const std::string &disable_flag_str = "")
+               const std::string &enable_flag_str = "", const std::string &disable_flag_str = "",
+               const std::string &enable_hint = "", const std::string &disable_hint = "")
         : node_index(node_index),
           value_index(value_index),
           timeout_ms(timeout_ms),
-          enable_property(enable_property) {
+          enable_property(enable_property),
+          enable_hint(enable_hint),
+          disable_hint(disable_hint) {
         if (!enable_flag_str.empty()) {
             enable_flag = FlagProvider::GetInstance().GetterFromString(enable_flag_str);
         }
@@ -55,6 +58,8 @@ struct NodeAction {
     std::string enable_property;           // boolean property to control action on/off.
     bool (*enable_flag)() = nullptr;
     bool (*disable_flag)() = nullptr;
+    std::string enable_hint;   // the action only applies while this hint is held
+    std::string disable_hint;  // the action doesn't apply while this hint is held
 };
 
 // The NodeLooperThread is responsible for managing each of the sysfs nodes

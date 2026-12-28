@@ -31,6 +31,11 @@ SELinux policy in [`../sepolicy`](../sepolicy) (`pixel-thermal/`,
   `/proc/stat` and cpufreq's statistics, read five times a second while an app
   asks for it. The GPU's stays unsupported: the kernel doesn't tell how busy
   it is outside debugfs.
+- **Hints that depend on another**: a node action in `powerhint.json` can name
+  an `EnableHint` or a `DisableHint`, and then only applies while that hint is
+  on or off, whichever of the two starts or ends first. The heat limits for
+  games need it: libperfmgr's `MaskHint` only holds back hints that start
+  later. Neither hint may have a timeout.
 
 The power HAL takes `google.hardware.power.extension.pixel` from
 `hardware/google/interfaces`, which Android 17 still has (imported by this
