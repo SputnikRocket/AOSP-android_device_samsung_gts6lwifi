@@ -123,8 +123,9 @@ constexpr float kMinFocusDiopters = 10.0f;
 constexpr float kCircleOfConfusion = 1.0f / 1500;
 constexpr int32_t kMaxToneCurvePoints = 128;
 
-// The software ISP's frames leave out some of the sensor's columns
-constexpr int32_t kFrameBorder = 16;
+// The software ISP's frames leave out some of the sensor's columns. It scales
+// smaller ones, but not well.
+constexpr int32_t kFrameBorder = 8;
 
 // The sizes of the streams besides a camera's largest ones, as far as its
 // frames have them
@@ -187,6 +188,12 @@ Size largestSize(Size within, Size ratio) {
 
 bool isWide(Size size) {
     return size.width * 9 >= size.height * 16;
+}
+
+// The middle of a frame that wide streams show, with an even height as the ISP
+// needs
+Size widePartOf(Size frame) {
+    return {frame.width, (frame.width * 9 + 31) / 32 * 2};
 }
 
 bool fits(Size size, Size within) {
@@ -292,21 +299,40 @@ CameraInfo::Modes CameraInfo::findModes(libcamera::Camera& camera) {
     modes.rawFormat = raw->at(0).pixelFormat;
     std::vector<Size>& sizes = modes.frameSizes;
     libcamera::StreamConfiguration& stream = processed->at(0);
-    for (const libcamera::Size& mode : raw->at(0).formats().sizes(modes.rawFormat)) {
+    const auto hasFrames = [&](Size size) {
         stream.pixelFormat = libcamera::formats::ABGR8888;
-        stream.size = libcamera::Size(mode.width - kFrameBorder, mode.height);
+        stream.size = libcamera::Size(static_cast<unsigned int>(size.width),
+                                      static_cast<unsigned int>(size.height));
         const libcamera::Size wanted = stream.size;
-        if (processed->validate() == libcamera::CameraConfiguration::Invalid ||
-            stream.pixelFormat != libcamera::formats::ABGR8888 || stream.size != wanted) {
+        return processed->validate() != libcamera::CameraConfiguration::Invalid &&
+               stream.pixelFormat == libcamera::formats::ABGR8888 && stream.size == wanted;
+    };
+    for (const libcamera::Size& mode : raw->at(0).formats().sizes(modes.rawFormat)) {
+        const Size size = {static_cast<int32_t>(mode.width) - kFrameBorder,
+                           static_cast<int32_t>(mode.height)};
+        if (!hasFrames(size)) {
             LOG(WARNING) << camera.id() << ": no RGB frames in the mode " << mode;
             continue;
         }
-        sizes.push_back({static_cast<int32_t>(stream.size.width),
-                         static_cast<int32_t>(stream.size.height)});
+        sizes.push_back(size);
     }
-    std::sort(sizes.begin(), sizes.end(), [](Size a, Size b) {
+    const auto smaller = [](Size a, Size b) {
         return std::pair(a.width, a.height) < std::pair(b.width, b.height);
-    });
+    };
+    std::sort(sizes.begin(), sizes.end(), smaller);
+
+    // Wide streams don't need all of the largest frames, which take the ISP the
+    // longest. Some sensors have a mode for them.
+    if (!sizes.empty()) {
+        const Size largest = sizes.back();
+        const Size wide = widePartOf(largest);
+        const bool hasWideMode = std::any_of(sizes.begin(), sizes.end(), [&](Size size) {
+            return size.width == largest.width && size.height < largest.height;
+        });
+        if (!hasWideMode && wide.height < largest.height && hasFrames(wide)) {
+            sizes.insert(std::upper_bound(sizes.begin(), sizes.end(), wide, smaller), wide);
+        }
+    }
     return modes;
 }
 
@@ -856,7 +882,7 @@ bool CameraInfo::isSupported(const StreamConfiguration& configuration) const {
 }
 
 Size CameraInfo::frameSizeFor(const std::vector<Stream>& streams) const {
-    // The smaller modes cut off the picture's top and bottom, which only wide
+    // The smaller frames leave out the picture's top and bottom, which only wide
     // streams don't show. Raw streams don't fit any but the largest.
     for (const Size frame : mModes.frameSizes) {
         const bool enough = std::all_of(streams.begin(), streams.end(), [&](const Stream& stream) {

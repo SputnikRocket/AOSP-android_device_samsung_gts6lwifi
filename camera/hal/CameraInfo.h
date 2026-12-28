@@ -101,7 +101,7 @@ class CameraInfo {
 
     // What libcamera makes of the sensor's modes
     struct Modes {
-        std::vector<Size> frameSizes;  // of the RGB frames, one for each mode, the largest last
+        std::vector<Size> frameSizes;  // of the RGB frames, the largest last
         libcamera::PixelFormat rawFormat;
     };
     static Modes findModes(libcamera::Camera& camera);
