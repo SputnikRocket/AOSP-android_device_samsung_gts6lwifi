@@ -140,7 +140,7 @@ float step(float timeMs, size_t blockSize, float sampleRate) {
 
 // About 10 ms, as the bins are to be as wide at each sample rate
 size_t fftSizeFor(int sampleRate) {
-    size_t size = 512;
+    size_t size = 1024;
     while (size > 64 && static_cast<size_t>(sampleRate) * 512 <= 48000 * size / 2) {
         size /= 2;
     }
@@ -343,12 +343,12 @@ size_t MicTuner::latencyFrames() const {
     return 2 * mBlockSize + mBlockSize / kLevelerBlocks;
 }
 
-void MicTuner::process(const int16_t* in, int16_t* out, size_t frameCount) {
+void MicTuner::process(const float* in, float* out, size_t frameCount) {
     while (frameCount > 0) {
         const size_t count = std::min(frameCount, mBlockSize - mFill);
         for (size_t n = 0; n < count; n++) {
             for (size_t m = 0; m < kMicCount; m++) {
-                mBlocks[m][mFill + n] = static_cast<float>(in[n * kMicCount + m]) / 32768;
+                mBlocks[m][mFill + n] = in[n * kMicCount + m];
             }
         }
         std::copy_n(mOut.begin() + mFill * mChannels, count * mChannels, out);
@@ -384,8 +384,7 @@ void MicTuner::processBlock() {
     }
     for (size_t n = 0; n < mBlockSize; n++) {
         for (size_t c = 0; c < mChannels; c++) {
-            mOut[n * mChannels + c] = static_cast<int16_t>(
-                    std::lrint(std::clamp(blocks[c][n] * 32768, -32768.0f, 32767.0f)));
+            mOut[n * mChannels + c] = blocks[c][n];
         }
     }
 }

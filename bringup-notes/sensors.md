@@ -31,6 +31,21 @@ correct `ToAndroidOrientation()` in `SensorsSubHal.cpp`. If it doesn't turn at
 all, take the `auto_rotation` line out of `kStandard` there: Android then goes
 back to the accelerometer.
 
+Since 2026-12-28, all **to be tested**:
+- `psmd` is Android's stationary and motion detectors. It refused every
+  request on the tablet before (error 0802), as it has to be told which. The
+  log has "psmd: first event 768" once the tablet has lain still for a while.
+- `light_cct` has the light's colour temperature in its second value (3624 K
+  in the log of 2026-12-27). It is also a sensor of its own,
+  `org.gts6lwifi.sensor.color_temperature`, by which Android matches the
+  screen's white to the light, once turned on in Settings, Display.
+- The accelerometer has its uncalibrated variant.
+- Headphones with a head tracker, and other Bluetooth or USB HID devices with
+  sensors, add theirs while they are connected, by AOSP's dynamic sensors HAL.
+  Sound that follows the head needs a spatializer in the audio HAL as well.
+
+The S Pen's sensors are in [S Pen](s-pen.md).
+
 What stock's grip library (sensors.grip.so) does, next to `sensors/grip`:
 - Its sensors are com.samsung.sensor.grip (type 65560) and
   com.samsung.sensor.grip_wifi (type 65575), for Samsung's framework. Nothing
@@ -316,3 +331,39 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-27 `594740f` **sepolicy: Quieten the sensors HAL on the processor's thermistor too**
   The logs of build 163 name it, those of build 161 only the charger's.
+
+- 2026-12-28 `f304b49` **sensors: Expose the S Pen as sensors**
+  The pen writes, but the rest of what the hardware knows of it was nowhere
+  to be found: Android drops the switch for the pen on the tablet's back,
+  and has no place for the pen's battery.
+
+  Add a sub-HAL to the sensors HAL with four sensors: whether the pen is on
+  the back, its battery's level and whether it is charged, its button, and
+  its movement in the air while the button is held. The kernel's digitizer
+  knows the first and the charging. The rest comes from the pen over
+  Bluetooth, for which the sub-HAL has a service,
+  vendor.gts6lwifi.spen.ISPen. The service also sets whether the pen may be
+  charged, and whether it may wake the tablet.
+
+  The pen's position, pressure and tilt stay input events, for the app that
+  is written in: as sensors, any app could read along.
+
+- 2026-12-28 `8303242` **sensors: Detect rest and motion, and tell the light's colour temperature**
+  Qualcomm's persistent motion detector refused the plain request it got:
+  stock names what to detect in it. With that it is Android's stationary and
+  motion detectors, each with a request of its own. After a restart of the
+  SLPI, two streams can now be of one data type.
+
+  The light sensor's colour temperature becomes a sensor of its own, one
+  value in kelvins that is reported as it changes, for the display's white
+  balance. Add the uncalibrated accelerometer, which stock has, too.
+
+- 2026-12-28 `0dbe3ce` **overlay: Offer to match the screen's white to the light around it**
+  The ambient light sensor tells the light's colour temperature, which is
+  all that Android's display white balance needs. It stays off until turned
+  on in Settings.
+
+- 2026-12-28 `fbc6faf` **sensors: Take the sensors of Bluetooth and USB devices**
+  Add AOSP's dynamic sensors HAL to the multi-HAL. Headphones with a head
+  tracker, and other HID devices with sensors, then appear as Android
+  sensors while they are connected.

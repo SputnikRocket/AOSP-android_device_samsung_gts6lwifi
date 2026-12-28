@@ -1,0 +1,381 @@
+v4l2_codec2: Add an MPEG-2 decoder
+
+For DVDs' and television's video, if the driver has it. Its pictures come out in
+display order, so that a work without one, whose time has passed, has none:
+the two fields of a frame can be two works, with one picture for both.
+
+---
+diff --git a/common/Common.cpp b/common/Common.cpp
+index 24bb975..bbd0dad 100644
+--- a/common/Common.cpp
++++ b/common/Common.cpp
+@@ -45,6 +45,9 @@ bool isValidProfileForCodec(VideoCodec codec, C2Config::profile_t profile) {
+     case VideoCodec::HEVC:
+         return ((profile >= C2Config::PROFILE_HEVC_MAIN) &&
+                 (profile <= C2Config::PROFILE_HEVC_3D_MAIN));
++    case VideoCodec::MPEG2:
++        return ((profile >= C2Config::PROFILE_MP2V_SIMPLE) &&
++                (profile <= C2Config::PROFILE_MP2V_MULTIVIEW));
+     default:
+         return false;
+     }
+diff --git a/common/VideoTypes.cpp b/common/VideoTypes.cpp
+index d818202..8dc267f 100644
+--- a/common/VideoTypes.cpp
++++ b/common/VideoTypes.cpp
+@@ -21,6 +21,8 @@ const char* VideoCodecToString(VideoCodec codec) {
+         return "VP9";
+     case VideoCodec::HEVC:
+         return "HEVC";
++    case VideoCodec::MPEG2:
++        return "MPEG2";
+     }
+ }
+ 
+@@ -58,6 +60,10 @@ const char* profileToString(C2Config::profile_t profile) {
+         return "hevc main 10";
+     case C2Config::PROFILE_HEVC_MAIN_STILL:
+         return "hevc main still-picture";
++    case C2Config::PROFILE_MP2V_SIMPLE:
++        return "mpeg2 simple";
++    case C2Config::PROFILE_MP2V_MAIN:
++        return "mpeg2 main";
+     case C2Config::PROFILE_VP8_0:
+         return "vp8 profile0";
+     case C2Config::PROFILE_VP8_1:
+diff --git a/common/include/v4l2_codec2/common/VideoTypes.h b/common/include/v4l2_codec2/common/VideoTypes.h
+index 78f5214..4eb5a53 100644
+--- a/common/include/v4l2_codec2/common/VideoTypes.h
++++ b/common/include/v4l2_codec2/common/VideoTypes.h
+@@ -19,10 +19,11 @@ enum class VideoCodec {
+     VP8,
+     VP9,
+     HEVC,
++    MPEG2,
+ };
+ 
+-constexpr std::initializer_list<VideoCodec> kAllCodecs = {VideoCodec::H264, VideoCodec::VP8,
+-                                                          VideoCodec::VP9, VideoCodec::HEVC};
++constexpr std::initializer_list<VideoCodec> kAllCodecs = {
++        VideoCodec::H264, VideoCodec::VP8, VideoCodec::VP9, VideoCodec::HEVC, VideoCodec::MPEG2};
+ 
+ const char* VideoCodecToString(VideoCodec codec);
+ const char* profileToString(C2Config::profile_t profile);
+diff --git a/components/ComponentStore.cpp b/components/ComponentStore.cpp
+index aa4eba8..9490df0 100644
+--- a/components/ComponentStore.cpp
++++ b/components/ComponentStore.cpp
+@@ -180,6 +180,9 @@ std::shared_ptr<const C2Component::Traits> ComponentStore::getTraits(const C2Str
+     case VideoCodec::HEVC:
+         traits->mediaType = MEDIA_MIMETYPE_VIDEO_HEVC;
+         break;
++    case VideoCodec::MPEG2:
++        traits->mediaType = MEDIA_MIMETYPE_VIDEO_MPEG2;
++        break;
+     }
+ 
+     mCachedTraits.emplace(name, traits);
+diff --git a/components/DecodeComponent.cpp b/components/DecodeComponent.cpp
+index c58fe81..6d8e341 100644
+--- a/components/DecodeComponent.cpp
++++ b/components/DecodeComponent.cpp
+@@ -608,9 +608,11 @@ void DecodeComponent::onOutputFrameReady(std::unique_ptr<VideoFrame> frame) {
+     }
+     work->worklets.front()->output.buffers.emplace_back(std::move(buffer));
+ 
+-    // Check no-show frame by timestamps for VP8/VP9 cases before reporting the current work.
++    // Check no-show frame by timestamps for VP8/VP9 cases before reporting the current work. MPEG-2
++    // may have the two fields of a frame in two works, for which there is one output buffer.
+     if (mIntfImpl->getVideoCodec() == VideoCodec::VP8 ||
+-        mIntfImpl->getVideoCodec() == VideoCodec::VP9) {
++        mIntfImpl->getVideoCodec() == VideoCodec::VP9 ||
++        mIntfImpl->getVideoCodec() == VideoCodec::MPEG2) {
+         detectNoShowFrameWorksAndReportIfFinished(work->input.ordinal);
+     }
+ 
+diff --git a/components/DecodeInterface.cpp b/components/DecodeInterface.cpp
+index 280746d..2415b07 100644
+--- a/components/DecodeInterface.cpp
++++ b/components/DecodeInterface.cpp
+@@ -180,6 +180,9 @@ DecodeInterface::DecodeInterface(const std::string& name,
+         case VideoCodec::HEVC:
+             profiles = {C2Config::PROFILE_HEVC_MAIN};
+             break;
++        case VideoCodec::MPEG2:
++            profiles = {C2Config::PROFILE_MP2V_SIMPLE, C2Config::PROFILE_MP2V_MAIN};
++            break;
+         }
+     }
+ 
+@@ -221,6 +224,10 @@ DecodeInterface::DecodeInterface(const std::string& name,
+                       C2Config::LEVEL_HEVC_MAIN_6,   C2Config::LEVEL_HEVC_MAIN_6_1,
+                       C2Config::LEVEL_HEVC_MAIN_6_2};
+             break;
++        case VideoCodec::MPEG2:
++            levels = {C2Config::LEVEL_MP2V_LOW, C2Config::LEVEL_MP2V_MAIN,
++                      C2Config::LEVEL_MP2V_HIGH_1440, C2Config::LEVEL_MP2V_HIGH};
++            break;
+         }
+     }
+ 
+@@ -272,6 +279,18 @@ DecodeInterface::DecodeInterface(const std::string& name,
+                              .withSetter(ProfileLevelSetter)
+                              .build());
+         break;
++
++    case VideoCodec::MPEG2:
++        inputMime = MEDIA_MIMETYPE_VIDEO_MPEG2;
++        addParameter(DefineParam(mProfileLevel, C2_PARAMKEY_PROFILE_LEVEL)
++                             .withDefault(new C2StreamProfileLevelInfo::input(
++                                     0u, static_cast<C2Config::profile_t>(defaultProfile),
++                                     static_cast<C2Config::level_t>(defaultLevel)))
++                             .withFields({C2F(mProfileLevel, profile).oneOf(profiles),
++                                          C2F(mProfileLevel, level).oneOf(levels)})
++                             .withSetter(ProfileLevelSetter)
++                             .build());
++        break;
+     }
+ 
+     addParameter(
+@@ -535,6 +554,10 @@ uint32_t DecodeInterface::getOutputDelay(VideoCodec codec) {
+         return 16;
+     case VideoCodec::HEVC:
+         return 16;
++    case VideoCodec::MPEG2:
++        // Only the B pictures between two others come out of order, so that a decoder holds one
++        // back, and may have a few more in work.
++        return 4;
+     case VideoCodec::VP8:
+         // The decoder might held a few frames as a reference for decoding. Since Android T
+         // the Codec2 is more prone to timeout the component if one is not producing frames. This
+diff --git a/components/include/v4l2_codec2/components/DecodeComponent.h b/components/include/v4l2_codec2/components/DecodeComponent.h
+index b6fbcfe..35070dd 100644
+--- a/components/include/v4l2_codec2/components/DecodeComponent.h
++++ b/components/include/v4l2_codec2/components/DecodeComponent.h
+@@ -77,7 +77,8 @@ protected:
+     std::unique_ptr<VideoFramePool> getVideoFramePool(const ui::Size& size,
+                                                       HalPixelFormat pixelFormat,
+                                                       size_t numBuffers);
+-    // Detect and report works with no-show frame, only used at VP8 and VP9.
++    // Detect and report works with no-show frame, only used at VP8, VP9 and
++    // MPEG-2.
+     void detectNoShowFrameWorksAndReportIfFinished(const C2WorkOrdinalStruct& currOrdinal);
+ 
+     // Finish callbacks of each method.
+diff --git a/v4l2/V4L2ComponentCommon.cpp b/v4l2/V4L2ComponentCommon.cpp
+index 28a9a1e..b45b3e6 100644
+--- a/v4l2/V4L2ComponentCommon.cpp
++++ b/v4l2/V4L2ComponentCommon.cpp
+@@ -21,6 +21,7 @@ const std::string V4L2ComponentName::kH264Decoder = "c2.v4l2.avc.decoder";
+ const std::string V4L2ComponentName::kVP8Decoder = "c2.v4l2.vp8.decoder";
+ const std::string V4L2ComponentName::kVP9Decoder = "c2.v4l2.vp9.decoder";
+ const std::string V4L2ComponentName::kHEVCDecoder = "c2.v4l2.hevc.decoder";
++const std::string V4L2ComponentName::kMPEG2Decoder = "c2.v4l2.mpeg2.decoder";
+ const std::string V4L2ComponentName::kH264SecureDecoder = "c2.v4l2.avc.decoder.secure";
+ const std::string V4L2ComponentName::kVP8SecureDecoder = "c2.v4l2.vp8.decoder.secure";
+ const std::string V4L2ComponentName::kVP9SecureDecoder = "c2.v4l2.vp9.decoder.secure";
+@@ -30,8 +31,9 @@ const std::string V4L2ComponentName::kHEVCSecureDecoder = "c2.v4l2.hevc.decoder.
+ bool V4L2ComponentName::isValid(const std::string& name) {
+     return name == kH264Encoder || name == kVP8Encoder || name == kVP9Encoder ||
+            name == kHEVCEncoder || name == kH264Decoder || name == kVP8Decoder ||
+-           name == kVP9Decoder || name == kHEVCDecoder || name == kH264SecureDecoder ||
+-           name == kVP8SecureDecoder || name == kVP9SecureDecoder || name == kHEVCSecureDecoder;
++           name == kVP9Decoder || name == kHEVCDecoder || name == kMPEG2Decoder ||
++           name == kH264SecureDecoder || name == kVP8SecureDecoder || name == kVP9SecureDecoder ||
++           name == kHEVCSecureDecoder;
+ }
+ 
+ // static
+@@ -46,8 +48,9 @@ bool V4L2ComponentName::isEncoder(const std::string& name) {
+ bool V4L2ComponentName::isDecoder(const std::string& name) {
+     ALOG_ASSERT(isValid(name));
+     static const std::set<std::string> kValidDecoders = {
+-            kH264Decoder, kH264SecureDecoder, kVP8Decoder,  kVP8SecureDecoder,
+-            kVP9Decoder,  kVP9SecureDecoder,  kHEVCDecoder, kHEVCSecureDecoder,
++            kH264Decoder,      kH264SecureDecoder, kVP8Decoder,
++            kVP8SecureDecoder, kVP9Decoder,        kVP9SecureDecoder,
++            kHEVCDecoder,      kHEVCSecureDecoder, kMPEG2Decoder,
+     };
+ 
+     return kValidDecoders.find(name) != kValidDecoders.end();
+@@ -57,17 +60,19 @@ bool V4L2ComponentName::isDecoder(const std::string& name) {
+ std::optional<VideoCodec> V4L2ComponentName::getCodec(const std::string& name) {
+     ALOG_ASSERT(isValid(name));
+     static const std::map<std::string, VideoCodec> kNameToCodecs = {
+-            {kH264Decoder, VideoCodec::H264}, {kH264SecureDecoder, VideoCodec::H264},
++            {kH264Decoder, VideoCodec::H264},   {kH264SecureDecoder, VideoCodec::H264},
+             {kH264Encoder, VideoCodec::H264},
+ 
+-            {kVP8Decoder, VideoCodec::VP8},   {kVP8SecureDecoder, VideoCodec::VP8},
++            {kVP8Decoder, VideoCodec::VP8},     {kVP8SecureDecoder, VideoCodec::VP8},
+             {kVP8Encoder, VideoCodec::VP8},
+ 
+-            {kVP9Decoder, VideoCodec::VP9},   {kVP9SecureDecoder, VideoCodec::VP9},
++            {kVP9Decoder, VideoCodec::VP9},     {kVP9SecureDecoder, VideoCodec::VP9},
+             {kVP9Encoder, VideoCodec::VP9},
+ 
+-            {kHEVCDecoder, VideoCodec::HEVC}, {kHEVCSecureDecoder, VideoCodec::HEVC},
++            {kHEVCDecoder, VideoCodec::HEVC},   {kHEVCSecureDecoder, VideoCodec::HEVC},
+             {kHEVCEncoder, VideoCodec::HEVC},
++
++            {kMPEG2Decoder, VideoCodec::MPEG2},
+     };
+ 
+     auto iter = kNameToCodecs.find(name);
+diff --git a/v4l2/V4L2ComponentStore.cpp b/v4l2/V4L2ComponentStore.cpp
+index 37d3550..6d93676 100644
+--- a/v4l2/V4L2ComponentStore.cpp
++++ b/v4l2/V4L2ComponentStore.cpp
+@@ -49,6 +49,8 @@ std::shared_ptr<C2ComponentStore> V4L2ComponentStore::Create() {
+     builder.decoder(V4L2ComponentName::kVP9Decoder, VideoCodec::VP9, &V4L2ComponentFactory::create);
+     builder.decoder(V4L2ComponentName::kHEVCDecoder, VideoCodec::HEVC,
+                     &V4L2ComponentFactory::create);
++    builder.decoder(V4L2ComponentName::kMPEG2Decoder, VideoCodec::MPEG2,
++                    &V4L2ComponentFactory::create);
+ 
+     builder.decoder(V4L2ComponentName::kH264SecureDecoder, VideoCodec::H264,
+                     &V4L2ComponentFactory::create);
+diff --git a/v4l2/V4L2Decoder.cpp b/v4l2/V4L2Decoder.cpp
+index 6a1c15a..0c9f8a5 100644
+--- a/v4l2/V4L2Decoder.cpp
++++ b/v4l2/V4L2Decoder.cpp
+@@ -48,6 +48,13 @@ bool waitForDRC(const C2ConstLinearBlock& input, std::optional<VideoCodec> codec
+         HEVCNalParser parser(view.data(), view.capacity());
+         return parser.locateIDR();
+     }
++    case VideoCodec::MPEG2: {
++        // The headers may come without a picture. Pictures start with a start code of 0.
++        const uint8_t* const end = pos + view.capacity();
++        constexpr uint8_t kPictureStartCode[] = {0x00, 0x00, 0x01, 0x00};
++        return std::search(pos, end, std::begin(kPictureStartCode), std::end(kPictureStartCode)) !=
++               end;
++    }
+     // For VP8 and VP9 it is assumed that the input buffer contains a single
+     // frame that is not fragmented.
+     case VideoCodec::VP9:
+diff --git a/v4l2/V4L2Device.cpp b/v4l2/V4L2Device.cpp
+index 211dfc7..f73ebab 100644
+--- a/v4l2/V4L2Device.cpp
++++ b/v4l2/V4L2Device.cpp
+@@ -58,6 +58,9 @@ bool isValidPixFmtForCodec(VideoCodec codec, uint32_t pixFmt) {
+     case V4L2_PIX_FMT_HEVC_SLICE:
+         return codec == VideoCodec::HEVC;
+         break;
++    case V4L2_PIX_FMT_MPEG2:
++        return codec == VideoCodec::MPEG2;
++        break;
+     default:
+         ALOGE("Unhandled pixelformat %s", fourccToString(pixFmt).c_str());
+         return false;
+@@ -1307,6 +1310,9 @@ uint32_t V4L2Device::c2ProfileToV4L2PixFmt(C2Config::profile_t profile, bool sli
+         } else {
+             return V4L2_PIX_FMT_HEVC;
+         }
++    } else if (profile >= C2Config::PROFILE_MP2V_SIMPLE &&
++               profile <= C2Config::PROFILE_MP2V_MULTIVIEW && !sliceBased) {
++        return V4L2_PIX_FMT_MPEG2;
+     } else {
+         ALOGE("Unknown profile: %s", profileToString(profile));
+         return 0;
+@@ -1451,6 +1457,18 @@ C2Config::level_t V4L2Device::v4L2LevelToC2Level(VideoCodec codec, uint32_t leve
+             return C2Config::LEVEL_HEVC_MAIN_6_2;
+         }
+         break;
++    case VideoCodec::MPEG2:
++        switch (level) {
++        case V4L2_MPEG_VIDEO_MPEG2_LEVEL_LOW:
++            return C2Config::LEVEL_MP2V_LOW;
++        case V4L2_MPEG_VIDEO_MPEG2_LEVEL_MAIN:
++            return C2Config::LEVEL_MP2V_MAIN;
++        case V4L2_MPEG_VIDEO_MPEG2_LEVEL_HIGH_1440:
++            return C2Config::LEVEL_MP2V_HIGH_1440;
++        case V4L2_MPEG_VIDEO_MPEG2_LEVEL_HIGH:
++            return C2Config::LEVEL_MP2V_HIGH;
++        }
++        break;
+     default:
+         ALOGE("Unknown codec: %u", codec);
+     }
+@@ -1509,6 +1527,14 @@ C2Config::profile_t V4L2Device::v4L2ProfileToC2Profile(VideoCodec codec, uint32_
+             return C2Config::PROFILE_HEVC_MAIN_10;
+         }
+         break;
++    case VideoCodec::MPEG2:
++        switch (profile) {
++        case V4L2_MPEG_VIDEO_MPEG2_PROFILE_SIMPLE:
++            return C2Config::PROFILE_MP2V_SIMPLE;
++        case V4L2_MPEG_VIDEO_MPEG2_PROFILE_MAIN:
++            return C2Config::PROFILE_MP2V_MAIN;
++        }
++        break;
+     default:
+         ALOGE("Unknown codec: %u", codec);
+     }
+@@ -1527,6 +1553,8 @@ uint32_t V4L2Device::videoCodecToPixFmt(VideoCodec codec) {
+         return V4L2_PIX_FMT_VP9;
+     case VideoCodec::HEVC:
+         return V4L2_PIX_FMT_HEVC;
++    case VideoCodec::MPEG2:
++        return V4L2_PIX_FMT_MPEG2;
+     }
+ }
+ 
+@@ -1552,6 +1580,9 @@ std::vector<C2Config::level_t> V4L2Device::queryC2Levels(uint32_t pixFmt) {
+         case VideoCodec::HEVC:
+             queryId = V4L2_CID_MPEG_VIDEO_HEVC_LEVEL;
+             break;
++        case VideoCodec::MPEG2:
++            queryId = V4L2_CID_MPEG_VIDEO_MPEG2_LEVEL;
++            break;
+         default:
+             return false;
+         }
+@@ -1627,6 +1658,13 @@ std::vector<C2Config::level_t> V4L2Device::queryC2Levels(uint32_t pixFmt) {
+             }
+         }
+         break;
++    case V4L2_PIX_FMT_MPEG2:
++        if (!getSupportedLevels(VideoCodec::MPEG2, &levels)) {
++            ALOGW("Driver doesn't support QUERY MPEG-2 levels, use default values, Low to High");
++            levels = {C2Config::LEVEL_MP2V_LOW, C2Config::LEVEL_MP2V_MAIN,
++                      C2Config::LEVEL_MP2V_HIGH_1440, C2Config::LEVEL_MP2V_HIGH};
++        }
++        break;
+     default:
+         ALOGE("Unhandled pixelformat %s", fourccToString(pixFmt).c_str());
+         return {};
+@@ -1654,6 +1692,9 @@ std::vector<C2Config::profile_t> V4L2Device::queryC2Profiles(uint32_t pixFmt) {
+         case VideoCodec::HEVC:
+             queryId = V4L2_CID_MPEG_VIDEO_HEVC_PROFILE;
+             break;
++        case VideoCodec::MPEG2:
++            queryId = V4L2_CID_MPEG_VIDEO_MPEG2_PROFILE;
++            break;
+         default:
+             return false;
+         }
+@@ -1715,6 +1756,12 @@ std::vector<C2Config::profile_t> V4L2Device::queryC2Profiles(uint32_t pixFmt) {
+             };
+         }
+         break;
++    case V4L2_PIX_FMT_MPEG2:
++        if (!getSupportedProfiles(VideoCodec::MPEG2, &profiles)) {
++            ALOGW("Driver doesn't support QUERY MPEG-2 profiles, use default values, Simple, Main");
++            profiles = {C2Config::PROFILE_MP2V_SIMPLE, C2Config::PROFILE_MP2V_MAIN};
++        }
++        break;
+     default:
+         ALOGE("Unhandled pixelformat %s", fourccToString(pixFmt).c_str());
+         return {};
+diff --git a/v4l2/include/v4l2_codec2/v4l2/V4L2ComponentCommon.h b/v4l2/include/v4l2_codec2/v4l2/V4L2ComponentCommon.h
+index b9e5872..2d7031b 100644
+--- a/v4l2/include/v4l2_codec2/v4l2/V4L2ComponentCommon.h
++++ b/v4l2/include/v4l2_codec2/v4l2/V4L2ComponentCommon.h
+@@ -22,6 +22,7 @@ struct V4L2ComponentName {
+     static const std::string kVP8Decoder;
+     static const std::string kVP9Decoder;
+     static const std::string kHEVCDecoder;
++    static const std::string kMPEG2Decoder;
+     static const std::string kH264SecureDecoder;
+     static const std::string kVP8SecureDecoder;
+     static const std::string kVP9SecureDecoder;

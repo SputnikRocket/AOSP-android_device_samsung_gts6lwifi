@@ -17,6 +17,8 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
+#include <vector>
 
 namespace gts6lwifi {
 
@@ -37,6 +39,9 @@ struct Rect {
 // The largest part of a rectangle with the size's aspect ratio, in its middle
 Rect cropToAspect(const Rect& rect, Size aspect);
 
+// What two rectangles have in common, with a width or height of 0 if nothing
+Rect intersect(const Rect& a, const Rect& b);
+
 // The crop region that a request gets: a camera with CENTER_ONLY cropping
 // takes the region's size, limited by the zoom, but not its position
 Rect centerCropRegion(const Rect& requested, Size activeArray, float maxZoom);
@@ -44,5 +49,11 @@ Rect centerCropRegion(const Rect& requested, Size activeArray, float maxZoom);
 // Where a part of the active array is in a frame. The sensor modes show all of
 // the array's width, and the middle of its height.
 Rect activeArrayToFrame(const Rect& rect, Size activeArray, Size frame);
+
+// Gives a map of gains (R, Gr, Gb, B for each node, row by row), whose nodes are
+// evenly spaced over a frame of a sensor mode, for all of the active array.
+// Above and below the frame, it has the gains at its edges.
+std::vector<float> frameToActiveArray(std::span<const float> map, Size grid, Size activeArray,
+                                      Size frame);
 
 }  // namespace gts6lwifi

@@ -481,3 +481,22 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   before; `dumpsys soundtrigger_middleware` lists the HAL; and, with an app that
   brings a model of Google's kind, a hotword with the screen off. Without such an
   app, nothing listens.
+
+- 2026-12-28 `349a64c` **audio: Let the ADSP play on USB headphones**
+  A switch in the sound settings, off at first. Needs the kernel's commits of the
+  same day; without them, it does nothing. To be tested, with the switch off, that
+  USB headphones play as before, and with it on, that `logcat` has "the ADSP plays
+  on", with sound, pausing, unplugging while it plays, and a headset's microphone.
+
+- 2026-12-28 `094b28b` **audio: Play more formats on displays**
+  Needs the kernel's commits of the same day; without them, all is stereo as
+  before. The reading of the EDID was tried on a PC. To be tested, with a display:
+  `logcat | grep populateConnectedDevicePort` lists its formats; a film with 5.1
+  on a receiver or TV that has it, each channel from its own speaker; a 96 kHz
+  file in an app that plays it unmixed; and notification sounds meanwhile.
+
+- 2026-12-28 `7c8a343` **audio: Record in high resolution**
+  Needs the kernel's commits of the same day: without them, apps that record in
+  floating point get silence. The tuning's tests pass on a PC. To be tested:
+  usual recordings as before, and an app that records 24 bits at 96 kHz, alone
+  and while another one records.

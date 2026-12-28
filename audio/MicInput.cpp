@@ -41,27 +41,31 @@ void configure(CardMixer& mixer, const char* osr, const MicGains& gains) {
     mixer.setValue("IN1R Digital Volume", gains.digital);
 }
 
+void configureListening(CardMixer& mixer) {
+    // The microphones', which the kernel leaves at the last recording's
+    mixer.setEnum("Sample Rate 1", "48kHz");
+    configure(mixer, kListeningOsr, kListeningGains);
+}
+
 }  // namespace
 
 void MicInput::startRecording(CardMixer& mixer, const MicGains& gains) {
     std::lock_guard l(mLock);
-    mRecords = true;
-    configure(mixer, kRecordingOsr, gains);
+    if (mRecordings++ == 0) configure(mixer, kRecordingOsr, gains);
 }
 
 void MicInput::stopRecording() {
     std::lock_guard l(mLock);
-    mRecords = false;
-    if (mListens) {
+    if (--mRecordings == 0 && mListens) {
         CardMixer mixer;
-        configure(mixer, kListeningOsr, kListeningGains);
+        configureListening(mixer);
     }
 }
 
 void MicInput::startListening(CardMixer& mixer) {
     std::lock_guard l(mLock);
     mListens = true;
-    if (!mRecords) configure(mixer, kListeningOsr, kListeningGains);
+    if (mRecordings == 0) configureListening(mixer);
 }
 
 void MicInput::stopListening() {

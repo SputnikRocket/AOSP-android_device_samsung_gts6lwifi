@@ -194,3 +194,21 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-28 `c9fcb4b` **wifi: Use a random address for each Wi-Fi Direct group**
   The address used to find other devices stays the factory's. To be tested.
+
+- 2026-12-28 `8e0c2ae` **wifi/hal: Measure the distance to access points**
+  Android's Wi-Fi RTT, which stock didn't offer to apps, with access points
+  that support 802.11mc. Tried on simulated radios (mac80211_hwsim); to be
+  tested on the tablet. All distances may be off by the same amount, as the
+  radio's own delay isn't calibrated here: an app that ranges two known
+  distances shows it.
+
+- 2026-12-28 `c8c935f` **wifi/hal: Add Wi-Fi Aware: discovery and messages**
+  As stock has it, one at a time with Wi-Fi Direct, and next to the station.
+  No data connections between the devices yet. Tried against a simulated
+  firmware in mac80211_hwsim; to be tested on the tablet, with a second device
+  that has Wi-Fi Aware. "Wi-Fi Aware: request N failed" in the log has the
+  firmware's reason.
+
+- 2026-12-28 `f8f8b73` **wifi/hal: Log how many Wi-Fi Aware data connections the firmware can have**
+  In the log as Aware starts: "Wi-Fi Aware: the firmware could have N data
+  interfaces". If N isn't 0, the data connections can be added to ath10k.

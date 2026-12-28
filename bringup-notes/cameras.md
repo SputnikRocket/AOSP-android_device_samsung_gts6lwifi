@@ -2,7 +2,8 @@
 
 A camera HAL of our own (camera/hal) over upstream libcamera, whose software
 ISP runs on the GPU with stock's ISP tuning, decoded (camera/). It passes
-Android's tests with simulated cameras, but has not run on the tablet yet.
+Android's tests with simulated cameras. On the tablet, the front and ultra wide
+cameras give pictures; the main rear one doesn't yet.
 
 See also: the kernel tree's bringup-notes/cameras.md, for the other tree's side, where it has one.
 
@@ -126,3 +127,35 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   Seen on the tablet, with the policy permissive: cameraserver may not look
   into /dev/dri, where minigbm finds the GPU. Enforced, the camera app takes no
   photo, as build 163 confirmed. The rule itself hasn't run on the tablet yet.
+
+- 2026-12-28 `093f555` **camera: Focus and expose for regions, and use the modules' calibration**
+  Libcamera's part. Tested with a simulated lens and this tablet's calibration
+  data on a PC only.
+
+- 2026-12-28 `1d6892a` **camera: Tune for the factory calibration**
+  The references are decoded from stock's libraries. The colours are to be looked
+  at on the tablet.
+
+- 2026-12-28 `41c376c` **camera: Hold the colours with the white balance, report each frame's values**
+  Locking the white balance no longer changes the colours. Tested on a PC only.
+
+- 2026-12-28 `905ae18` **camera: hal: Add regions and manual control**
+  Tap to focus and to meter, manual exposure, focus distance, white balance,
+  colours and tone curves. 73 tests pass on a PC with simulated cameras; not run
+  on the tablet yet.
+
+- 2026-12-28 `521ff16` **camera: Prepare libcamera and minigbm for raw streams**
+  Needed for raw streams. patches/apply.sh has to run again.
+
+- 2026-12-28 `25e5c1c` **camera: hal: Add raw streams**
+  Raw photos, for DNG files. Tested on a PC with simulated cameras only.
+
+- 2026-12-28 `9f62a50` **camera/libcamera: Make the frames with a compute shader**
+  A quarter of the instructions of the fragment shader for each pixel, with the
+  same pictures on a PC. The time on the tablet is to be measured.
+
+- 2026-12-28 `a6952e6` **camera/hal: Smaller frames for wide streams**
+  Without the lines that they don't show, and no more scaling in the software ISP.
+
+- 2026-12-28 `295645c` **camera: Record 4K video**
+  3840x2160 at 30 frames per second with the main rear camera, at stock's 48 Mbit/s.

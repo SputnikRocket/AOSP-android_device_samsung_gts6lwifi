@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     Copyright (C) 2026 The Android Open Source Project
+
+     Licensed under the Apache License, Version 2.0 (the "License");
+     you may not use this file except in compliance with the License.
+     You may obtain a copy of the License at
+
+          http://www.apache.org/licenses/LICENSE-2.0
+
+     Unless required by applicable law or agreed to in writing, software
+     distributed under the License is distributed on an "AS IS" BASIS,
+     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+     See the License for the specific language governing permissions and
+     limitations under the License.
+-->
+<resources>
+    <string name="app_name">S Pen</string>
+    <string name="app_summary">Button, battery, notes on the dark screen</string>
+
+    <string name="connect">Use the S Pen\'s button in the air</string>
+    <string name="status_connected">Connected</string>
+    <string name="status_battery">Battery: %d%%</string>
+    <string name="status_charging">Battery: %d%%, charging</string>
+    <string name="status_not_connected">Not connected</string>
+    <string name="status_attached">The pen is on the back of the tablet</string>
+    <string name="status_attach">To connect to the pen, put it on the back of the tablet</string>
+
+    <string name="button">Button</string>
+    <string name="gesture_press">Press</string>
+    <string name="gesture_double_press">Press twice</string>
+    <string name="gesture_hold">Hold</string>
+    <string name="gesture_left">Hold and move left</string>
+    <string name="gesture_right">Hold and move right</string>
+    <string name="gesture_up">Hold and move up</string>
+    <string name="gesture_down">Hold and move down</string>
+
+    <string name="action_none">Nothing</string>
+    <string name="action_play_pause">Play or pause</string>
+    <string name="action_next_track">Next track</string>
+    <string name="action_previous_track">Previous track</string>
+    <string name="action_volume_up">Volume up</string>
+    <string name="action_volume_down">Volume down</string>
+    <string name="action_next_page">Next page</string>
+    <string name="action_previous_page">Previous page</string>
+    <string name="action_scroll_up">Scroll up</string>
+    <string name="action_scroll_down">Scroll down</string>
+    <string name="action_back">Back</string>
+    <string name="action_home">Home</string>
+    <string name="action_recent_apps">Recent apps</string>
+    <string name="action_screenshot">Take a screenshot</string>
+    <string name="action_open_notes">Open the notes app</string>
+    <string name="action_open_camera">Open the camera</string>
+
+    <string name="tablet">Tablet</string>
+    <string name="wakeup">Use the pen on the dark screen</string>
+    <string name="wakeup_summary">Hold the button over the screen to write a note, or tap twice to turn the screen on</string>
+    <string name="notes_on_removal">Open the notes app when the pen is taken off</string>
+    <string name="forget">Connect to another pen</string>
+    <string name="forget_summary">Put it on the back of the tablet first</string>
+
+    <string name="footer">While the camera is open, pressing the button takes a picture. Over the screen, the button does what the app there has it do. The notes app is chosen in Settings, Apps, Default apps.</string>
+</resources>

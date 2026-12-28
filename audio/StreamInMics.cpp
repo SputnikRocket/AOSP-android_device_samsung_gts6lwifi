@@ -23,6 +23,11 @@
  * second the main one, as stock's stereo paths have them, and mono is the
  * main microphone, as stock's. Recordings have stock's processing as well
  * (MicTuning.h).
+ *
+ * Apps that record 24 bits, floating point or 96 kHz get a stream of their
+ * own in high resolution, which stock didn't have. The microphones' interface
+ * runs in the format of the stream that starts it, and the ADSP converts it
+ * for a second one.
  */
 
 #define LOG_TAG "AHAL_StreamInMics"
@@ -43,6 +48,7 @@
 #include <unistd.h>
 
 #include "CardMixer.h"
+#include "ChannelBed.h"
 #include "SoundCard.h"
 
 using aidl::android::hardware::audio::common::SinkMetadata;
@@ -64,9 +70,17 @@ namespace {
 // start: for comparison
 constexpr char kTuningProperty[] = "vendor.audio.mic_tuning";
 
-// The sound card's second PCM: the ADSP's MultiMedia2 stream
 constexpr unsigned int kCard = 0;
-constexpr unsigned int kDevice = 1;
+
+// The sound card's PCMs
+struct Pcm {
+    unsigned int device;
+    const char* routeControl;  // the ADSP's route to it from the microphones' interface
+};
+// The second one: the ADSP's MultiMedia2 stream
+constexpr Pcm kPcm = {.device = 1, .routeControl = "MultiMedia2 Mixer QUIN_MI2S_TX"};
+constexpr Pcm kHighResolutionPcm = {.device = SharedPcm::kDevice,
+                                    .routeControl = "MultiMedia8 Mixer QUIN_MI2S_TX"};
 
 constexpr unsigned int kPcmChannels = kMicCount;
 
@@ -83,9 +97,12 @@ size_t channelCount(const StreamContext& context) {
                    : 1;
 }
 
-bool isPcm16(const StreamContext& context) {
-    return context.getFormat() ==
-           AudioFormatDescription{.type = AudioFormatType::PCM, .pcm = PcmType::INT_16_BIT};
+// The audio policy configuration's formats for the microphones
+bool isSupportedFormat(const StreamContext& context) {
+    const AudioFormatDescription& format = context.getFormat();
+    return format.type == AudioFormatType::PCM &&
+           (format.pcm == PcmType::INT_16_BIT || format.pcm == PcmType::INT_24_BIT ||
+            format.pcm == PcmType::FLOAT_32_BIT);
 }
 
 bool isMonoOrStereo(const StreamContext& context) {
@@ -119,8 +136,8 @@ bool isRecording(const SinkMetadata& metadata) {
 
 // The ADSP's route from the microphones' interface to the stream, and the
 // codec's from the microphones to the interface
-void routeMics(CardMixer& mixer) {
-    mixer.setValue("MultiMedia2 Mixer QUIN_MI2S_TX", 1);
+void routeMics(CardMixer& mixer, const Pcm& pcm) {
+    mixer.setValue(pcm.routeControl, 1);
     mixer.setEnum("ASP1TX1 Input 1", "IN1R");
     mixer.setEnum("ASP1TX2 Input 1", "IN1L");
 }
@@ -135,14 +152,19 @@ bool isEchoCanceller(const std::shared_ptr<IEffect>& effect) {
 
 StreamInMics::StreamInMics(StreamContext&& context, const SinkMetadata& sinkMetadata,
                            const std::vector<MicrophoneInfo>& microphones,
-                           std::shared_ptr<MicInput> input, std::shared_ptr<EchoReference> echo)
+                           std::shared_ptr<MicInput> input, std::shared_ptr<SharedPcm> sharedPcm,
+                           std::shared_ptr<EchoReference> echo)
     : StreamIn(std::move(context), microphones),
       StreamCommonImpl(&mContextInstance, sinkMetadata),
       mSampleRate(getContext().getSampleRate()),
       mChannels(channelCount(getContext())),
+      mFormat(getContext().getFormat().pcm),
+      mHighResolution(mFormat != PcmType::INT_16_BIT || mSampleRate > 48000),
+      mPeriodFrames(periodFramesAt(mSampleRate)),
       mGains(gainsFor(sinkMetadata, mChannels)),
       mRecording(isRecording(sinkMetadata)),
       mInput(std::move(input)),
+      mSharedPcm(std::move(sharedPcm)),
       mEcho(std::move(echo)) {}
 
 StreamInMics::~StreamInMics() {
@@ -150,14 +172,12 @@ StreamInMics::~StreamInMics() {
 }
 
 ::android::status_t StreamInMics::init(DriverCallbackInterface* /*callback*/) {
-    // The audio policy configuration's formats for the microphones
-    if (!isPcm16(getContext()) || !isMonoOrStereo(getContext()) || mSampleRate <= 0) {
+    if (!isSupportedFormat(getContext()) || !isMonoOrStereo(getContext()) || mSampleRate <= 0) {
         LOG(ERROR) << __func__
                    << ": unsupported configuration: " << getContext().getFormat().toString() << ", "
                    << getContext().getChannelLayout().toString() << ", " << mSampleRate << " Hz";
         return ::android::NO_INIT;
     }
-    mBuffer.resize(getContext().getBufferSizeInFrames() * kPcmChannels);
     return ::android::OK;
 }
 
@@ -195,25 +215,30 @@ StreamInMics::~StreamInMics() {
 // Without the PCM, Android's recording goes on, and the log says why it is
 // silent
 void StreamInMics::openPcm() {
+    if (mHighResolution && !mSharedPcm->acquire()) {
+        LOG(WARNING) << __func__ << ": a display's direct output has the PCM";
+        mRetry.schedule();
+        return;
+    }
+
     struct pcm_config config = {};
     config.channels = kPcmChannels;
     config.rate = mSampleRate;
-    config.format = PCM_FORMAT_S16_LE;
-    config.period_size = kPeriodFrames;
+    config.format = mHighResolution ? PCM_FORMAT_S24_LE : PCM_FORMAT_S16_LE;
+    config.period_size = mPeriodFrames;
     config.period_count = kPeriodCount;
 
+    const Pcm& device = mHighResolution ? kHighResolutionPcm : kPcm;
     {
         CardMixer mixer;
-        routeMics(mixer);
+        routeMics(mixer, device);
         mInput->startRecording(mixer, mGains);
     }
-    mPcm = pcm_open(kCard, kDevice, PCM_IN | PCM_MONOTONIC, &config);
+    mPcm = pcm_open(kCard, device.device, PCM_IN | PCM_MONOTONIC, &config);
     if (!pcm_is_ready(mPcm)) {
         LOG(ERROR) << __func__ << ": cannot open the microphones (card " << kCard << ", device "
-                   << kDevice << "): " << pcm_get_error(mPcm);
-        pcm_close(mPcm);
-        mPcm = nullptr;
-        mInput->stopRecording();
+                   << device.device << "): " << pcm_get_error(mPcm);
+        closePcm();
         mRetry.schedule();
         return;
     }
@@ -228,41 +253,57 @@ void StreamInMics::openPcm() {
         LOG(ERROR) << __func__ << ": the stream is not started";
         return ::android::NO_INIT;
     }
-    auto* out = static_cast<int16_t*>(buffer);
     *actualFrameCount = frameCount;
     if (mPcm == nullptr && mRetry.isDue()) openPcm();
 
-    if (mBuffer.size() < frameCount * kPcmChannels) {
-        mBuffer.resize(frameCount * kPcmChannels);
+    const size_t count = frameCount * mChannels;
+    if (mSamples.size() < frameCount * kPcmChannels) {
+        mFrames.resize(frameCount * kPcmChannels);
+        mSamples.resize(frameCount * kPcmChannels);
+        mRecorded.resize(count);
     }
     // tinyalsa recovers from overruns itself: the sound card is gone
     if (mPcm != nullptr &&
-        pcm_readi(mPcm, mBuffer.data(), static_cast<unsigned int>(frameCount)) < 0) {
+        pcm_readi(mPcm, mFrames.data(), static_cast<unsigned int>(frameCount)) < 0) {
         LOG(WARNING) << __func__ << ": read failed: " << pcm_get_error(mPcm);
         closePcm();
         mRetry.schedule();
     }
     if (mPcm == nullptr) {
-        std::fill_n(out, frameCount * mChannels, 0);
+        std::fill_n(static_cast<uint8_t*>(buffer), frameCount * getContext().getFrameSize(), 0);
         usleep(static_cast<useconds_t>(frameCount * MICROS_PER_SECOND / mSampleRate));
         *latencyMs = StreamDescriptor::LATENCY_UNKNOWN;
         return ::android::OK;
     }
-    if (mTuner.has_value()) {
-        mTuner->process(mBuffer.data(), out, frameCount);
-    } else if (mChannels == kPcmChannels) {
-        std::copy(mBuffer.begin(), mBuffer.begin() + frameCount * kPcmChannels, out);
+    // Floats keep the samples of either format as they are
+    if (mHighResolution) {
+        toFloat24(mFrames.data(), mSamples.data(), frameCount * kPcmChannels);
     } else {
-        for (size_t i = 0; i < frameCount; i++) {
-            out[i] = mBuffer[i * kPcmChannels + kMainMic];
+        toFloat(reinterpret_cast<const int16_t*>(mFrames.data()), mSamples.data(),
+                frameCount * kPcmChannels);
+    }
+    if (mTuner.has_value()) {
+        mTuner->process(mSamples.data(), mRecorded.data(), frameCount);
+    } else {
+        const size_t first = mChannels == kPcmChannels ? 0 : kMainMic;
+        for (size_t i = 0; i < count; i++) {
+            mRecorded[i] = mSamples[i * kPcmChannels / mChannels + first];
         }
     }
-    cancelEcho(out, frameCount);
+    if (mFormat == PcmType::FLOAT_32_BIT) {
+        std::copy_n(mRecorded.begin(), count, static_cast<float*>(buffer));
+    } else if (mFormat == PcmType::INT_24_BIT) {
+        toInt24(mRecorded.data(), static_cast<uint8_t*>(buffer), count);
+    } else {
+        toInt16(mRecorded.data(), static_cast<int16_t*>(buffer), count);
+        cancelEcho(static_cast<int16_t*>(buffer), frameCount);
+    }
     *latencyMs = static_cast<int32_t>((pcm_get_buffer_size(mPcm) + tuningLatencyFrames()) *
                                       MILLIS_PER_SECOND / mSampleRate);
     return ::android::OK;
 }
 
+// Not in high resolution: Android records its calls with the usual format
 void StreamInMics::cancelEcho(int16_t* frames, size_t frameCount) {
     if (!mCancelsEcho || mSampleRate != EchoReference::kSampleRate) {
         mCanceller.reset();
@@ -314,6 +355,10 @@ void StreamInMics::closePcm() {
         pcm_close(mPcm);
         mPcm = nullptr;
         mInput->stopRecording();
+        if (mHighResolution) {
+            CardMixer().setValue(kHighResolutionPcm.routeControl, 0);
+            mSharedPcm->release();
+        }
     }
 }
 

@@ -36,8 +36,10 @@ namespace gts6lwifi {
  */
 class ControlTranslator {
   public:
-    // `available` has the controls that the camera takes in its configuration
-    ControlTranslator(const CameraInfo& info, const libcamera::ControlInfoMap& available);
+    // `available` has the controls that the camera takes in its configuration,
+    // for frames of a size
+    ControlTranslator(const CameraInfo& info, const libcamera::ControlInfoMap& available,
+                      Size frameSize);
 
     libcamera::ControlList toControls(const CameraMetadata& settings);
 
@@ -47,7 +49,21 @@ class ControlTranslator {
     float gain() const { return mGain; }
 
   private:
+    // Has libcamera's exposure, or white balance and colours, or focus, follow
+    // the settings
+    void exposureControls(const CameraMetadata& settings, libcamera::ControlList* controls) const;
+    void colorControls(const CameraMetadata& settings, libcamera::ControlList* controls) const;
     void focusControls(const CameraMetadata& settings, libcamera::ControlList* controls);
+    // The part of the active array that a metering region measures, if any
+    std::optional<Rect> meteringRegion(const CameraMetadata& settings, uint32_t tag) const;
+    // Sets a control, if the camera has it
+    template <typename Control, typename Value>
+    void set(libcamera::ControlList* controls, const Control& control, const Value& value) const;
+
+    void focusResult(const libcamera::ControlList& metadata, CameraMetadata* result);
+    void colorResult(const libcamera::ControlList& metadata, CameraMetadata* result);
+    // What raw frames are developed with
+    void rawResult(CameraMetadata* result) const;
     uint8_t exposureState(const CameraMetadata& settings);
     uint8_t whiteBalanceState(const CameraMetadata& settings);
     uint8_t focusState(const CameraMetadata& settings);
@@ -66,6 +82,7 @@ class ControlTranslator {
 
     const CameraInfo& mInfo;
     const libcamera::ControlInfoMap& mAvailable;
+    const Size mFrameSize;
 
     // For toControls()
     std::optional<uint8_t> mFocusMode;
@@ -74,6 +91,10 @@ class ControlTranslator {
     // these are the last ones.
     float mGain = 1;
     std::array<float, 2> mColourGains = {1, 1};  // red and blue
+    // From the sensor's RGB, after the gains, to linear sRGB
+    std::array<float, 9> mColourMatrix = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    std::vector<float> mShadingMap;  // empty before the first one
+    float mFocusDistance = 0;
     int64_t mExposureTimeNs = 0;
     int64_t mFrameDurationNs = 0;
     int32_t mAfState = 0;

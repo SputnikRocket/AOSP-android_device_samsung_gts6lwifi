@@ -1,0 +1,60 @@
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 12:38:29 +0000
+Subject: [PATCH] ipa: softisp: Hold the colour correction with the white balance
+
+With AwbEnable turned off, Awb holds the last gains, but Ccm took the manual
+matrix, which is the one for the lowest colour temperature until an
+application sets one: the colours jumped when an application locked the white
+balance.
+
+Start the manual mode with the last automatic matrix.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/ipa/softisp/algorithms/ccm.cpp | 12 +++++++++++-
+ src/ipa/softisp/algorithms/ccm.h   |  1 +
+ 2 files changed, 12 insertions(+), 1 deletion(-)
+
+diff --git a/src/ipa/softisp/algorithms/ccm.cpp b/src/ipa/softisp/algorithms/ccm.cpp
+index 0390744..bac2426 100644
+--- a/src/ipa/softisp/algorithms/ccm.cpp
++++ b/src/ipa/softisp/algorithms/ccm.cpp
+@@ -33,6 +33,8 @@ int Ccm::init(IPAContext &context, const ValueNode &tuningData)
+ int Ccm::configure(IPAContext &context,
+ 		   [[maybe_unused]] const IPAConfigInfo &configInfo)
+ {
++	manual_ = false;
++
+ 	return ccmAlgo_.configure(context.activeState.ccm,
+ 				  context.activeState.awb.automatic.colourTemperature);
+ }
+@@ -46,8 +48,16 @@ void Ccm::queueRequest(IPAContext &context,
+ 		       const ControlList &controls)
+ {
+ 	/* Nothing to do here, the ccm will be calculated in prepare() */
+-	if (frameContext.awb.autoEnabled)
++	if (frameContext.awb.autoEnabled) {
++		manual_ = false;
+ 		return;
++	}
++
++	/* Hold the last ccm, as Awb does the gains, unless controls has another. */
++	if (!manual_) {
++		context.activeState.ccm.manual = context.activeState.ccm.automatic;
++		manual_ = true;
++	}
+ 
+ 	ccmAlgo_.queueRequest(context.activeState.ccm, frameContext.ccm, controls);
+ }
+diff --git a/src/ipa/softisp/algorithms/ccm.h b/src/ipa/softisp/algorithms/ccm.h
+index 2a2030a..d037445 100644
+--- a/src/ipa/softisp/algorithms/ccm.h
++++ b/src/ipa/softisp/algorithms/ccm.h
+@@ -43,6 +43,7 @@ public:
+ 
+ private:
+ 	CcmAlgorithm<Q<4, 16>> ccmAlgo_;
++	bool manual_ = false;
+ };
+ 
+ } /* namespace ipa::softisp::algorithms */

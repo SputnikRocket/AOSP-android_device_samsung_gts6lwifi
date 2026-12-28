@@ -120,7 +120,7 @@ class MicTuner {
     MicTuner(int sampleRate, size_t channels);
 
     // The frames out are latencyFrames() behind the frames in
-    void process(const int16_t* in, int16_t* out, size_t frameCount);
+    void process(const float* in, float* out, size_t frameCount);
     size_t latencyFrames() const;
 
   private:
@@ -135,7 +135,7 @@ class MicTuner {
     MicNoiseReduction mNoiseReduction;
     MicLeveler mLeveler;
     std::array<std::vector<float>, kMicCount> mBlocks;
-    std::vector<int16_t> mOut;
+    std::vector<float> mOut;
     size_t mFill = 0;
 };
 

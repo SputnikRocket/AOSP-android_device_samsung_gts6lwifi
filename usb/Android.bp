@@ -27,6 +27,7 @@ cc_binary {
     init_rc: ["android.hardware.usb-service.gts6lwifi.rc"],
     vintf_fragments: ["android.hardware.usb-service.gts6lwifi.xml"],
     srcs: [
+        "PowerProfiles.cpp",
         "TypecPort.cpp",
         "Usb.cpp",
         "service.cpp",
@@ -50,6 +51,7 @@ cc_test {
     name: "gts6lwifi_usb_test",
     host_supported: true,
     srcs: [
+        "PowerProfiles.cpp",
         "TypecPort.cpp",
         "TypecPortTest.cpp",
     ],

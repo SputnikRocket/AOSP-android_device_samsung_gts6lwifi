@@ -52,4 +52,29 @@ TEST(GeometryTest, FindsTheCropInABinnedFrame) {
     expectRect(activeArrayToFrame({0, 376, 4192, 2368}, kArray, {2096, 1184}), 0, 0, 2096, 1184);
 }
 
+TEST(GeometryTest, FindsWhatRectanglesHaveInCommon) {
+    expectRect(intersect({0, 0, 400, 300}, {100, 200, 400, 300}), 100, 200, 300, 100);
+    const Rect none = intersect({0, 0, 100, 100}, {200, 0, 100, 100});
+    EXPECT_FLOAT_EQ(none.width, 0);
+}
+
+TEST(GeometryTest, GivesTheShadingOfTheActiveArray) {
+    constexpr Size kGrid = {2, 5};
+    // The gains grow evenly from 1 to 3 over the frame's height
+    std::vector<float> map;
+    for (int y = 0; y < kGrid.height; y++) {
+        map.insert(map.end(), 8, 1 + 0.5f * static_cast<float>(y));
+    }
+    // The same field of view
+    EXPECT_EQ(frameToActiveArray(map, kGrid, {400, 300}, {200, 150}), map);
+
+    // A frame of half of the array's height: from a quarter to three quarters
+    const std::vector<float> whole = frameToActiveArray(map, kGrid, {400, 300}, {400, 150});
+    ASSERT_EQ(whole.size(), map.size());
+    const float expected[] = {1, 1, 2, 3, 3};
+    for (int y = 0; y < kGrid.height; y++) {
+        for (int i = 0; i < 8; i++) EXPECT_NEAR(whole[y * 8 + i], expected[y], 0.001f);
+    }
+}
+
 }  // namespace gts6lwifi

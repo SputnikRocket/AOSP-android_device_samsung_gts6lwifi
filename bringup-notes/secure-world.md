@@ -47,9 +47,6 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   SELinux policy (AOSP's `tee` domain). In userdebug and eng builds only, and
   not started at boot.
 
-- 2026-12-27 `15ef21c`, `878eabb` **bringup-notes: Add the trusted applications' protocols**
-  Keys, Gatekeeper and the fingerprint sensor, from stock's libraries.
-
 - 2026-12-28 `30f59ea` **trusted_app: Add a client for the secure world's applications**
   What the HALs share: the connection over the kernel's driver.
 

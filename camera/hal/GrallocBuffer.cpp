@@ -100,6 +100,18 @@ uint8_t* GrallocBuffer::lockBlob(size_t size) {
     return static_cast<uint8_t*>(importer().lock(mHandle, GRALLOC_USAGE_SW_WRITE_OFTEN, size));
 }
 
+uint8_t* GrallocBuffer::lockRaw16(Size size, size_t* stride) {
+    uint32_t bytes = 0;
+    if (importer().getMonoPlanarStrideBytes(mHandle, &bytes) != ::android::OK ||
+        bytes < static_cast<size_t>(size.width) * sizeof(uint16_t)) {
+        LOG(ERROR) << "Not a RAW16 buffer of " << size.width << "x" << size.height;
+        return nullptr;
+    }
+    *stride = bytes;
+    return static_cast<uint8_t*>(importer().lock(mHandle, GRALLOC_USAGE_SW_WRITE_OFTEN,
+                                                 ::android::Rect(size.width, size.height)));
+}
+
 void GrallocBuffer::unlock() {
     const int fence = importer().unlock(mHandle);
     if (fence >= 0) close(fence);

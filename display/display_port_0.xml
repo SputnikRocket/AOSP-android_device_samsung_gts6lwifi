@@ -25,9 +25,10 @@
      scale: the panel driver has Samsung's levels, as stock's driver has
      them, 0 (2 nits) to 255 (360 nits), and on to 355 for the panel's high
      brightness mode: 378 to 500 nits in 8 steps from level 268 (256 to 267
-     stay at 360). drm_hwcomposer sets level 1 + int(354 * brightness), so 0
-     isn't used, and a level's brightness is the middle of its range here,
-     (level - 0.5) / 354, with 0.0 and 1.0 for the ends; the nits are
+     stay at 360). drm_hwcomposer sets level 0 for a brightness of 0.0 (a
+     patch of ours, in patches/), and level 1 + int(354 * brightness) above.
+     A level's brightness is the middle of its range here, (level - 0.5) /
+     354, with 0.0 and 1.0 for the ends; the nits are
      stock's framework's, which has level 27 at 30.5 (between 26's and 28's)
      where the kernel's table repeats 30.
 
@@ -45,7 +46,8 @@
 <displayConfiguration>
     <name>AMSA05RB06</name>
     <screenBrightnessMap>
-        <point><value>0.0</value><nits>3</nits></point>
+        <point><value>0.0</value><nits>2</nits></point>
+        <point><value>0.0014</value><nits>3</nits></point>
         <point><value>0.0042</value><nits>4</nits></point>
         <point><value>0.0071</value><nits>5</nits></point>
         <point><value>0.0099</value><nits>6</nits></point>

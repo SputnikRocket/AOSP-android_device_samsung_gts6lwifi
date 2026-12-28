@@ -14,10 +14,9 @@
  * limitations under the License.
  */
 
-#include "GpuConverter.h"
-
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -26,12 +25,20 @@
 #include <random>
 #include <vector>
 
+#include "GpuConverter.h"
+
 namespace gts6lwifi {
 namespace {
 
 struct Size {
     uint32_t width;
     uint32_t height;
+};
+
+struct Case {
+    Size size;
+    GpuConverter::Colors colors;
+    bool tenBits;
 };
 
 struct HardwareBufferDeleter {
@@ -61,9 +68,10 @@ HardwareBuffer allocateRgb(Size size) {
 }
 
 // As the service's: AHARDWAREBUFFER_FORMAT_Y8Cb8Cr8_420 is NV12 for the encoder
-HardwareBuffer allocateNv12(Size size) {
-    return allocate(size, AHARDWAREBUFFER_FORMAT_Y8Cb8Cr8_420,
-                    AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN | AHARDWAREBUFFER_USAGE_VIDEO_ENCODE);
+HardwareBuffer allocateYuv(Size size, bool tenBits) {
+    return allocate(
+            size, tenBits ? AHARDWAREBUFFER_FORMAT_YCbCr_P010 : AHARDWAREBUFFER_FORMAT_Y8Cb8Cr8_420,
+            AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN | AHARDWAREBUFFER_USAGE_VIDEO_ENCODE);
 }
 
 // Three primaries and their mixes from left to right, darker to the bottom,
@@ -101,54 +109,49 @@ void write(AHardwareBuffer* buffer, Size size, const std::vector<uint8_t>& rgba)
     ASSERT_EQ(AHardwareBuffer_unlock(buffer, nullptr), 0);
 }
 
-struct Formula {
-    double luma[3];
-    double blue[3];
-    double red[3];
+struct Yuv {
+    double y, u, v;
 };
 
-// BT.601 as libyuv has it, for up to 720x576
-constexpr Formula kBt601 = {
-        {66 / 256.0, 129 / 256.0, 25 / 256.0},
-        {-38 / 256.0, -74 / 256.0, 112 / 256.0},
-        {112 / 256.0, -94 / 256.0, -18 / 256.0},
-};
-
-// BT.709 from its weights of red and blue, for what is larger
-constexpr Formula makeBt709() {
-    constexpr double kRed = 0.2126, kBlue = 0.0722, kGreen = 1 - kRed - kBlue;
-    constexpr double kLuma = 219 / 255.0, kChroma = 224 / 255.0 / 2;
+// By the standards' formulas, from RGB from 0 to 255
+Yuv toYuv(const double (&rgb)[3], const Case& test) {
+    double red = 0.2126, blue = 0.0722;
+    if (test.colors.matrix == GpuConverter::Matrix::kBt601) red = 0.299, blue = 0.114;
+    if (test.colors.matrix == GpuConverter::Matrix::kBt2020) red = 0.2627, blue = 0.0593;
+    const double steps = test.tenBits ? 4 : 1;
+    const double maximum = test.tenBits ? 1023 : 255;
+    const double lumaRange = test.colors.fullRange ? maximum : 219 * steps;
+    const double chromaRange = test.colors.fullRange ? maximum : 224 * steps;
+    const double r = rgb[0] / 255, g = rgb[1] / 255, b = rgb[2] / 255;
+    const double y = red * r + (1 - red - blue) * g + blue * b;
     return {
-            {kLuma * kRed, kLuma * kGreen, kLuma * kBlue},
-            {-kChroma * kRed / (1 - kBlue), -kChroma * kGreen / (1 - kBlue), kChroma},
-            {kChroma, -kChroma * kGreen / (1 - kRed), -kChroma * kBlue / (1 - kRed)},
+            .y = y * lumaRange + (test.colors.fullRange ? 0 : 16 * steps),
+            .u = std::min((b - y) / (1 - blue) / 2 * chromaRange + 128 * steps, maximum),
+            .v = std::min((r - y) / (1 - red) / 2 * chromaRange + 128 * steps, maximum),
     };
 }
 
-double apply(const double (&weights)[3], const double (&rgb)[3]) {
-    return weights[0] * rgb[0] + weights[1] * rgb[1] + weights[2] * rgb[2];
-}
-
 // The largest difference between the buffer and the formula, for all three
-void compare(AHardwareBuffer* buffer, Size size, const std::vector<uint8_t>& rgba) {
+void compare(AHardwareBuffer* buffer, const Case& test, const std::vector<uint8_t>& rgba) {
+    const Size size = test.size;
     AHardwareBuffer_Planes planes = {};
     ASSERT_EQ(AHardwareBuffer_lockPlanes(buffer, AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN, -1, nullptr,
                                          &planes),
               0);
     const auto value = [&](int plane, uint32_t x, uint32_t y) {
         const AHardwareBuffer_Plane& p = planes.planes[plane];
-        return static_cast<const uint8_t*>(p.data)[size_t{y} * p.rowStride + x * p.pixelStride];
+        const uint8_t* sample =
+                static_cast<const uint8_t*>(p.data) + size_t{y} * p.rowStride + x * p.pixelStride;
+        return test.tenBits ? *reinterpret_cast<const uint16_t*>(sample) / 64.0 : *sample;
     };
     const auto pixel = [&](uint32_t x, uint32_t y, int channel) {
         return static_cast<double>(rgba[(size_t{y} * size.width + x) * 4 + channel]);
     };
-    const Formula formula = size.height <= 576 ? kBt601 : makeBt709();
     double luma = 0, blue = 0, red = 0;
     for (uint32_t y = 0; y < size.height; y++) {
         for (uint32_t x = 0; x < size.width; x++) {
             const double rgb[] = {pixel(x, y, 0), pixel(x, y, 1), pixel(x, y, 2)};
-            const double expected = apply(formula.luma, rgb) + 16;
-            luma = std::max(luma, std::abs(value(0, x, y) - expected));
+            luma = std::max(luma, std::abs(value(0, x, y) - toYuv(rgb, test).y));
         }
     }
     for (uint32_t y = 0; y < size.height / 2; y++) {
@@ -160,51 +163,63 @@ void compare(AHardwareBuffer* buffer, Size size, const std::vector<uint8_t>& rgb
                          pixel(2 * x, 2 * y + 1, channel) + pixel(2 * x + 1, 2 * y + 1, channel)) /
                         4;
             }
-            const double u = apply(formula.blue, mean) + 128;
-            const double v = apply(formula.red, mean) + 128;
-            blue = std::max(blue, std::abs(value(1, x, y) - u));
-            red = std::max(red, std::abs(value(2, x, y) - v));
+            const Yuv expected = toYuv(mean, test);
+            blue = std::max(blue, std::abs(value(1, x, y) - expected.u));
+            red = std::max(red, std::abs(value(2, x, y) - expected.v));
         }
     }
     EXPECT_EQ(AHardwareBuffer_unlock(buffer, nullptr), 0);
     // Half a step for the rounding. The texture filter, whose weights have
     // eight bits, adds the most between the noise's pixels.
     EXPECT_LE(luma, 0.6);
-    EXPECT_LE(blue, 1.25);
-    EXPECT_LE(red, 1.25);
+    const double tolerance = test.tenBits ? 3.5 : 1.25;
+    EXPECT_LE(blue, tolerance);
+    EXPECT_LE(red, tolerance);
 }
 
-class GpuConverterTest : public testing::TestWithParam<Size> {};
+class GpuConverterTest : public testing::TestWithParam<Case> {};
 
 TEST_P(GpuConverterTest, Converts) {
-    const Size size = GetParam();
+    const Case test = GetParam();
+    const Size size = test.size;
     const std::unique_ptr<GpuConverter> converter = GpuConverter::create();
     ASSERT_NE(converter, nullptr);
     const HardwareBuffer rgb = allocateRgb(size);
-    const HardwareBuffer nv12 = allocateNv12(size);
+    const HardwareBuffer yuv = allocateYuv(size, test.tenBits);
     ASSERT_NE(rgb, nullptr);
-    ASSERT_NE(nv12, nullptr);
+    ASSERT_NE(yuv, nullptr);
     const std::vector<uint8_t> rgba = makePicture(size);
     ASSERT_NO_FATAL_FAILURE(write(rgb.get(), size, rgba));
 
     const auto source = converter->importRgb(rgb.get());
-    const auto target = converter->importNv12(nv12.get());
+    const auto target = converter->importYuv(yuv.get());
     ASSERT_NE(source, nullptr);
     ASSERT_NE(target, nullptr);
-    ASSERT_TRUE(converter->convert(*source, *target));
-    compare(nv12.get(), size, rgba);
+    ASSERT_TRUE(converter->convert(*source, *target, test.colors));
+    compare(yuv.get(), test, rgba);
 
     constexpr int kTimes = 60;
     const auto start = std::chrono::steady_clock::now();
-    for (int i = 0; i < kTimes; i++) ASSERT_TRUE(converter->convert(*source, *target));
+    for (int i = 0; i < kTimes; i++) {
+        ASSERT_TRUE(converter->convert(*source, *target, test.colors));
+    }
     const std::chrono::duration<double, std::milli> time = std::chrono::steady_clock::now() - start;
     std::cout << size.width << "x" << size.height << ": " << time.count() / kTimes
               << " ms for a picture\n";
 }
 
-INSTANTIATE_TEST_SUITE_P(Sizes, GpuConverterTest,
-                         testing::Values(Size{640, 480}, Size{1280, 800}, Size{1920, 1080},
-                                         Size{2560, 1600}));
+constexpr GpuConverter::Colors kBt601 = {GpuConverter::Matrix::kBt601, false};
+constexpr GpuConverter::Colors kBt709 = {GpuConverter::Matrix::kBt709, false};
+constexpr GpuConverter::Colors kBt709Full = {GpuConverter::Matrix::kBt709, true};
+constexpr GpuConverter::Colors kBt2020 = {GpuConverter::Matrix::kBt2020, false};
+
+INSTANTIATE_TEST_SUITE_P(Cases, GpuConverterTest,
+                         testing::Values(Case{{640, 480}, kBt601, false},
+                                         Case{{1280, 800}, kBt709, false},
+                                         Case{{1920, 1080}, kBt709Full, false},
+                                         Case{{2560, 1600}, kBt709Full, false},
+                                         Case{{1920, 1080}, kBt2020, true},
+                                         Case{{3840, 2160}, kBt2020, true}));
 
 TEST(GpuConverterErrorTest, RefusesOtherBuffers) {
     const std::unique_ptr<GpuConverter> converter = GpuConverter::create();
@@ -212,15 +227,15 @@ TEST(GpuConverterErrorTest, RefusesOtherBuffers) {
     const Size size = {640, 480};
     const HardwareBuffer rgb = allocateRgb(size);
     ASSERT_NE(rgb, nullptr);
-    EXPECT_EQ(converter->importNv12(rgb.get()), nullptr);
+    EXPECT_EQ(converter->importYuv(rgb.get()), nullptr);
 
-    const HardwareBuffer larger = allocateNv12({1280, 800});
+    const HardwareBuffer larger = allocateYuv({1280, 800}, false);
     ASSERT_NE(larger, nullptr);
     const auto source = converter->importRgb(rgb.get());
-    const auto target = converter->importNv12(larger.get());
+    const auto target = converter->importYuv(larger.get());
     ASSERT_NE(source, nullptr);
     ASSERT_NE(target, nullptr);
-    EXPECT_FALSE(converter->convert(*source, *target));
+    EXPECT_FALSE(converter->convert(*source, *target, kBt709));
 }
 
 }  // namespace

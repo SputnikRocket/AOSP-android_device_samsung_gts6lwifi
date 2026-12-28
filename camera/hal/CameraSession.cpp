@@ -39,9 +39,11 @@
 #include <cmath>
 #include <cstring>
 #include <span>
+#include <optional>
 #include <string>
 
 #include "Status.h"
+#include "ToneCurve.h"
 
 namespace gts6lwifi {
 
@@ -245,6 +247,7 @@ ScopedAStatus CameraSession::configureStreams(const StreamConfiguration& configu
         StreamInfo info;
         info.size = {stream.width, stream.height};
         info.isJpeg = stream.format == PixelFormat::BLOB;
+        info.isRaw = stream.format == PixelFormat::RAW16;
         info.bufferSize = static_cast<size_t>(std::max(stream.bufferSize, 0));
 
         HalStream halStream;
@@ -252,7 +255,7 @@ ScopedAStatus CameraSession::configureStreams(const StreamConfiguration& configu
         halStream.overrideFormat = stream.format;
         halStream.overrideDataSpace = stream.dataSpace;
         halStream.maxBuffers = CameraInfo::kPipelineDepth;
-        if (info.isJpeg) {
+        if (info.isJpeg || info.isRaw) {
             halStream.producerUsage =
                     combine({BufferUsage::CAMERA_OUTPUT, BufferUsage::CPU_WRITE_OFTEN});
         } else {
@@ -281,17 +284,20 @@ ScopedAStatus CameraSession::configureStreams(const StreamConfiguration& configu
         const auto after = streams.find(key.first);
         if (before == mStreams.end() || after == streams.end() ||
             before->second.size != after->second.size ||
-            before->second.isJpeg != after->second.isJpeg) {
+            before->second.isJpeg != after->second.isJpeg ||
+            before->second.isRaw != after->second.isRaw) {
             removed.push_back(key);
         }
     }
     removeBuffers(removed);
+    const bool raw = std::any_of(streams.begin(), streams.end(),
+                                 [](const auto& stream) { return stream.second.isRaw; });
     mStreams = std::move(streams);
     mSettings.clear();
 
     // Within a sensor mode, the camera can go on
     const Size frameSize = mInfo.frameSizeFor(configuration.streams);
-    if (frameSize != mFrameSize && !configureCamera(frameSize)) {
+    if ((frameSize != mFrameSize || raw != mHasRawFrames) && !configureCamera(frameSize, raw)) {
         mStreams.clear();
         halStreams->clear();
         return errorStatus(Status::INTERNAL_ERROR);
@@ -304,20 +310,35 @@ ScopedAStatus CameraSession::configureStreamsV2(const StreamConfiguration& confi
     return configureStreams(configuration, &result->halStreams);
 }
 
-bool CameraSession::configureCamera(Size frameSize) {
+bool CameraSession::configureCamera(Size frameSize, bool raw) {
     releaseCamera();
 
-    mConfiguration = mCamera->generateConfiguration({libcamera::StreamRole::Viewfinder});
-    if (!mConfiguration || mConfiguration->empty()) return false;
+    std::vector<libcamera::StreamRole> roles = {libcamera::StreamRole::Viewfinder};
+    if (raw) roles.push_back(libcamera::StreamRole::Raw);
+    mConfiguration = mCamera->generateConfiguration(roles);
+    if (!mConfiguration || mConfiguration->size() != roles.size()) return false;
     libcamera::StreamConfiguration& stream = mConfiguration->at(0);
     const libcamera::Size size(static_cast<unsigned int>(frameSize.width),
                                static_cast<unsigned int>(frameSize.height));
     stream.pixelFormat = libcamera::formats::ABGR8888;
     stream.size = size;
     stream.bufferCount = CameraInfo::kPipelineDepth;
+    libcamera::StreamConfiguration* const rawStream = raw ? &mConfiguration->at(1) : nullptr;
+    const Size rawSize = mInfo.pixelArray();
+    const libcamera::Size wantedRawSize(static_cast<unsigned int>(rawSize.width),
+                                        static_cast<unsigned int>(rawSize.height));
+    if (raw) {
+        rawStream->pixelFormat = mInfo.rawFormat();
+        rawStream->size = wantedRawSize;
+        rawStream->bufferCount = CameraInfo::kPipelineDepth;
+    }
     if (mConfiguration->validate() == libcamera::CameraConfiguration::Invalid ||
         stream.pixelFormat != libcamera::formats::ABGR8888 || stream.size != size) {
         LOG(ERROR) << mInfo.id() << ": no frames of " << size;
+        return false;
+    }
+    if (raw && (rawStream->pixelFormat != mInfo.rawFormat() || rawStream->size != wantedRawSize)) {
+        LOG(ERROR) << mInfo.id() << ": no raw frames of " << wantedRawSize;
         return false;
     }
     if (const int error = mCamera->configure(mConfiguration.get()); error != 0) {
@@ -331,6 +352,14 @@ bool CameraSession::configureCamera(Size frameSize) {
         return false;
     }
 
+    if (raw) {
+        const int count = mAllocator->allocate(rawStream->stream());
+        if (count < static_cast<int>(mAllocator->buffers(stream.stream()).size())) {
+            LOG(ERROR) << mInfo.id() << ": cannot allocate raw frames: " << count;
+            return false;
+        }
+    }
+
     std::vector<std::unique_ptr<Slot>> slots;
     for (const auto& buffer : mAllocator->buffers(stream.stream())) {
         auto slot = std::make_unique<Slot>();
@@ -339,6 +368,17 @@ bool CameraSession::configureCamera(Size frameSize) {
         if (!slot->request || slot->request->addBuffer(stream.stream(), buffer.get()) != 0) {
             LOG(ERROR) << mInfo.id() << ": cannot make a request";
             return false;
+        }
+        if (raw) {
+            libcamera::FrameBuffer* const rawBuffer =
+                    mAllocator->buffers(rawStream->stream())[slots.size()].get();
+            slot->rawFrame = RawFrame::map(rawBuffer->planes()[0].fd.get(), rawSize,
+                                           rawStream->stride);
+            if (!slot->rawFrame ||
+                slot->request->addBuffer(rawStream->stream(), rawBuffer) != 0) {
+                LOG(ERROR) << mInfo.id() << ": cannot make a request with a raw frame";
+                return false;
+            }
         }
         slots.push_back(std::move(slot));
     }
@@ -359,9 +399,10 @@ bool CameraSession::configureCamera(Size frameSize) {
     const libcamera::ControlInfoMap& available = mCamera->controls();
     const auto limits = available.find(&libcamera::controls::FrameDurationLimits);
     mReadoutNs = limits != available.end() ? limits->second.min().get<int64_t>() * 1000 : 0;
-    mTranslator = std::make_unique<ControlTranslator>(mInfo, available);
+    mTranslator = std::make_unique<ControlTranslator>(mInfo, available, frameSize);
     mSlots = std::move(slots);
     mFrameSize = frameSize;
+    mHasRawFrames = raw;
 
     std::lock_guard slotLock(mSlotLock);
     for (const auto& slot : mSlots) mFreeSlots.push_back(slot.get());
@@ -381,6 +422,7 @@ void CameraSession::releaseCamera() {
     mAllocator.reset();
     mConfiguration.reset();
     mFrameSize = {};
+    mHasRawFrames = false;
 }
 
 bool CameraSession::startCamera() {
@@ -667,21 +709,16 @@ void CameraSession::processFrame(Slot* slot) {
     mCallback->notify({shutter});
 
     const Size array = mInfo.activeArray();
-    Rect region = {0, 0, static_cast<float>(array.width), static_cast<float>(array.height)};
-    if (const camera_metadata_ro_entry requested =
-                std::as_const(metadata).find(ANDROID_SCALER_CROP_REGION);
-        requested.count == 4) {
-        region.width = static_cast<float>(requested.data.i32[2]);
-        region.height = static_cast<float>(requested.data.i32[3]);
-    }
-    region = centerCropRegion(region, array, CameraInfo::kMaxZoom);
+    const Rect region = mInfo.cropRegion(metadata);
     const int32_t regionValues[] = {
             static_cast<int32_t>(region.left), static_cast<int32_t>(region.top),
             static_cast<int32_t>(region.width), static_cast<int32_t>(region.height)};
     metadata.update(ANDROID_SCALER_CROP_REGION, regionValues, 4);
 
     // All the pictures of the frame, then the results
-    const GpuProcessor::Settings settings = processingSettings(metadata);
+    GpuProcessor::Settings settings = processingSettings(metadata);
+    const std::optional<ToneCurve> toneCurve = toneCurveOf(metadata);
+    if (toneCurve) settings.toneCurve = &*toneCurve;
     std::vector<StreamBuffer> finished;
     std::vector<Photo> photos;
     std::vector<int32_t> failedStreams;
@@ -693,11 +730,14 @@ void CameraSession::processFrame(Slot* slot) {
                                           *slot->frame, crop, settings));
             continue;
         }
-        const bool drawn = waitForFence(&output.acquireFence) &&
-                           drawPicture(*slot->frame, *output.buffer, output.stream.size, crop,
-                                       output.stream.encoding, settings);
-        if (!drawn) failedStreams.push_back(output.streamId);
-        finished.push_back(finishBuffer(&output, drawn));
+        const bool filled =
+                waitForFence(&output.acquireFence) &&
+                (output.stream.isRaw
+                         ? copyRawFrame(*slot->rawFrame, output)
+                         : drawPicture(*slot->frame, *output.buffer, output.stream.size, crop,
+                                       output.stream.encoding, settings));
+        if (!filled) failedStreams.push_back(output.streamId);
+        finished.push_back(finishBuffer(&output, filled));
     }
     if (!mProcessor->finish()) {
         failedStreams.clear();
@@ -719,6 +759,12 @@ void CameraSession::processFrame(Slot* slot) {
         auto shared = std::make_shared<Photo>(std::move(photo));
         mPhotoThread.post([this, shared] { compressPhoto(shared.get()); });
     }
+}
+
+bool CameraSession::copyRawFrame(const RawFrame& frame, const Output& output) {
+    return output.buffer->writeRaw16(output.stream.size, [&frame](uint8_t* data, size_t stride) {
+        return frame.unpack(data, stride);
+    });
 }
 
 void CameraSession::failCapture(Capture* capture) {

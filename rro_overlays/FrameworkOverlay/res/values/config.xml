@@ -27,7 +27,7 @@
     <bool name="config_supportAutoRotation">true</bool>
 
     <!-- Brightness, on the kernel's scale of Samsung's levels (see
-         display/display_port_0.xml): stock's range from level 1 (3 nits) to
+         display/display_port_0.xml): stock's range from level 0 (2 nits) to
          255 (360 nits), and on to 355 (500 nits) in bright light only,
          rather than AOSP's default, which starts at 3.5%; stock's level 125
          (162 nits) by default, and its level 17 (20 nits) when dimmed
@@ -49,6 +49,14 @@
     <integer name="config_autoBrightnessBrighteningLightDebounce">2000</integer>
     <integer name="config_autoBrightnessDarkeningLightDebounce">6000</integer>
 
+    <!-- The screen's white follows the colour of the light around it (Settings,
+         Display, off by default), from the ambient light sensor's colour
+         temperature (sensors/hal). Android's own figures for an sRGB display
+         fit, as that is the colour space the composer sets outside wide-gamut
+         content -->
+    <bool name="config_displayWhiteBalanceAvailable">true</bool>
+    <string name="config_displayWhiteBalanceColorTemperatureSensorName" translatable="false">org.gts6lwifi.sensor.color_temperature</string>
+
     <!-- Doze, which AOSP leaves off: with the screen off and on battery, the
          device idle controller holds apps' jobs, alarms and network access
          to maintenance windows, and spaces those out once the tablet has
@@ -67,11 +75,23 @@
 
     <!-- Double tap to wake (Settings, Display, "Tap to wake"), on by
          default: the power manager passes the setting to the power HAL as
-         its DOUBLE_TAP_TO_WAKE mode, which enables the touchscreen as a
-         wakeup source (power/powerhint.json). With the screen off, the
-         touchscreen's controller then watches for a double tap, and the
-         kernel reports it as KEY_WAKEUP, as stock's does -->
+         its DOUBLE_TAP_TO_WAKE mode, which tells the touchscreen's driver
+         (power/powerhint.json). With the screen off, the touchscreen's
+         controller then watches for a double tap, and the kernel reports it
+         as KEY_WAKEUP, as stock's does -->
     <bool name="config_supportDoubleTapWake">true</bool>
+
+    <!-- A single tap, too, shows the lock screen (Settings, System,
+         Gestures, "Tap to check tablet"): the sensors HAL's sensor for it
+         (sensors/tap). Off by default, as whatever touches the screen would
+         light it -->
+    <string name="config_dozeTapSensorType" translatable="false">org.gts6lwifi.sensor.tap</string>
+    <bool name="config_dozeTapGestureEnabled">false</bool>
+
+    <!-- The other way round, a double tap on an empty part of the home or
+         lock screen turns the screen off (Settings, System, Gestures), as
+         stock offers -->
+    <bool name="config_supportDoubleTapSleep">true</bool>
 
     <!-- Desktop windowing on a display over USB-C (DisplayPort alt mode):
          with desktop mode supported, the display manager stops forcing the
@@ -125,6 +145,10 @@
          (Settings, Security & privacy, and tiles in Quick Settings) -->
     <bool name="config_supportsMicToggle">true</bool>
     <bool name="config_supportsCamToggle">true</bool>
+
+    <!-- A default notes app (Settings, Apps, Default apps), which the S Pen
+         opens with its button held over the dark screen (input/) -->
+    <bool name="config_enableDefaultNotes">true</bool>
 
     <!-- A setting of its own for the keyboard's vibration, without a strength:
          the motor is on or off -->

@@ -28,9 +28,11 @@ cc_library_shared {
     compile_multilib: "first",
     srcs: [
         "link_layer_stats.cpp",
+        "nan.cpp",
         "nl80211.cpp",
         "packet_filter.cpp",
         "rssi_monitor.cpp",
+        "rtt.cpp",
         "station_info.cpp",
         "wifi_hal.cpp",
     ],

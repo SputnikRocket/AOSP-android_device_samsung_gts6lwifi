@@ -41,6 +41,7 @@
 #include "ControlTranslator.h"
 #include "GpuProcessor.h"
 #include "GrallocBuffer.h"
+#include "RawFrame.h"
 #include "Worker.h"
 
 namespace gts6lwifi {
@@ -49,7 +50,8 @@ namespace gts6lwifi {
  * A camera in use. Each of Android's requests becomes one of libcamera's, for
  * one RGB frame of the sensor mode's size. The GPU makes the pictures for all
  * of the request's streams of it, on one thread, and photos are compressed on
- * another.
+ * another. With a raw stream, each request also has the raw frame that the RGB
+ * one is made of.
  */
 class CameraSession : public ::aidl::android::hardware::camera::device::BnCameraDeviceSession {
   public:
@@ -114,6 +116,7 @@ class CameraSession : public ::aidl::android::hardware::camera::device::BnCamera
     struct StreamInfo {
         Size size;
         bool isJpeg = false;
+        bool isRaw = false;
         size_t bufferSize = 0;  // of a JPEG stream
         Encoding encoding = Encoding::BT601_FULL;
     };
@@ -138,6 +141,7 @@ class CameraSession : public ::aidl::android::hardware::camera::device::BnCamera
     struct Slot {
         std::unique_ptr<libcamera::Request> request;
         libcamera::FrameBuffer* buffer = nullptr;
+        std::unique_ptr<RawFrame> rawFrame;  // if there is a raw stream
         std::unique_ptr<GpuProcessor::Frame> frame;  // for the processing thread
         Capture capture;
     };
@@ -163,7 +167,7 @@ class CameraSession : public ::aidl::android::hardware::camera::device::BnCamera
 
     bool startCamera() REQUIRES(mLock);
     void stopCamera() REQUIRES(mLock);
-    bool configureCamera(Size frameSize) REQUIRES(mLock);
+    bool configureCamera(Size frameSize, bool raw) REQUIRES(mLock);
     void releaseCamera() REQUIRES(mLock);
     // On a thread of its own: stops the camera when no requests come
     void watchIdle();
@@ -183,6 +187,7 @@ class CameraSession : public ::aidl::android::hardware::camera::device::BnCamera
     // On the processing thread
     void processFrame(Slot* slot);
     void failCapture(Capture* capture);
+    static bool copyRawFrame(const RawFrame& frame, const Output& output);
     // Gives a buffer back to Android
     static StreamBuffer finishBuffer(Output* output, bool filled);
     GpuProcessor::Settings processingSettings(const CameraMetadata& settings) const;
@@ -222,6 +227,7 @@ class CameraSession : public ::aidl::android::hardware::camera::device::BnCamera
 
     // These only change while no slot is in use
     Size mFrameSize;
+    bool mHasRawFrames = false;
     int64_t mReadoutNs = 0;
     std::unique_ptr<ControlTranslator> mTranslator;
     std::vector<std::unique_ptr<Slot>> mSlots;

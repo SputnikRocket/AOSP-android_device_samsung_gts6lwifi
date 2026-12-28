@@ -31,6 +31,9 @@ subsystem usbmisc
 # pipeline, and the sensors and the lens
 /dev/media*               0660   system     camera
 /dev/v4l-subdev*          0660   system     camera
+
+# The factory calibration in the camera modules, for the camera HAL
+/sys/bus/nvmem/devices/cam-*    nvmem    0440   root   camera
 /dev/fastrpc-*            0660   system     system
 
 # The secure world's trusted applications (qsee-supplicant)
@@ -49,6 +52,8 @@ subsystem usbmisc
 # The USB-C port's data, which the USB HAL turns on and off
 /sys/bus/i2c/devices/1-0025    usb_data_enabled    0644   system   system
 /sys/bus/i2c/devices/5-0033    usb_data_enabled    0644   system   system
+# How much the tablet may draw from the port, which the USB HAL sets
+/sys/class/power_supply/sm5705-usb    input_current_limit    0644   system   system
 
 /sys/class/backlight/*    brightness    0664   system   system
 /sys/class/backlight/*    bl_power      0664   system   system
@@ -56,6 +61,10 @@ subsystem usbmisc
 # The panel's colour mode, which drm_hwcomposer switches with the content's
 # (device.mk)
 /sys/bus/mipi-dsi/devices/ae94000.dsi.0    screen_mode    0664   system   system
+
+# Whether the touchscreen reports a tap with the screen off, which the sensors
+# HAL sets (sensors/tap)
+/sys/bus/i2c/devices/3-0049    single_tap    0664   system   system
 
 # The charger's controls, which the health HAL sets: whether it may charge,
 # to keep the battery below its charge limit (health/ChargeLimit.h), and
@@ -65,6 +74,11 @@ subsystem usbmisc
 /sys/class/power_supply/sm5705-charger    charge_behaviour           0664   system   system
 /sys/class/power_supply/sm5705-charger    constant_charge_voltage    0664   system   system
 /sys/class/power_supply/sm5705-charger    constant_charge_current    0664   system   system
+
+# The S Pen, for the sensors HAL (sensors/spen): whether it may wake the
+# tablet, and whether it may be charged
+/sys/bus/i2c/devices/6-0056              power/wakeup               0664   system   system
+/sys/class/power_supply/wacom-w9000-pen  charge_behaviour           0664   system   system
 
 # The grip sensors, for the sensors HAL (sensors/grip): their events, which
 # it turns on and off, and their calibration

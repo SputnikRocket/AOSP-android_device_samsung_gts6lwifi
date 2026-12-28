@@ -4,3 +4,6 @@ r_dir_file(hal_usb_default, sysfs_batteryinfo)
 
 # It turns the port's USB data on and off
 allow hal_usb_default sysfs_gts6lwifi_usb_data:file rw_file_perms;
+
+# It limits what the tablet draws from the port
+allow hal_usb_default sysfs_gts6lwifi_usb_power:file rw_file_perms;

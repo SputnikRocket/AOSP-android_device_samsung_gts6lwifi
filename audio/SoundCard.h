@@ -16,6 +16,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -34,6 +35,27 @@ namespace aidl::android::hardware::audio::core::gts6lwifi {
 // Android fills, or reads, the other.
 inline constexpr unsigned int kPeriodFrames = 960;
 inline constexpr unsigned int kPeriodCount = 2;
+
+// The sound card's last PCM, the ADSP's MultiMedia8 stream: the ADSP has no
+// other left, so a display's direct output (StreamOutDisplayPort.h) and
+// recordings in high resolution (StreamInMics.h) share it. Only one of them
+// can have it at a time, its route included, which is one for both directions.
+class SharedPcm {
+  public:
+    static constexpr unsigned int kDevice = 12;
+
+    bool acquire() { return !mTaken.exchange(true); }
+    void release() { mTaken = false; }
+
+  private:
+    std::atomic<bool> mTaken = false;
+};
+
+// The periods of the streams with higher rates as well: of 10 to 30 ms. The
+// ADSP's hold 64 KiB, which 7.1 at 192 kHz has in 10 ms.
+constexpr unsigned int periodFramesAt(int sampleRate) {
+    return sampleRate > 48000 ? 2 * kPeriodFrames : kPeriodFrames;
+}
 
 // The ADSP takes periods in steps of 10 ms. The kernel rounds others up, and
 // gives a larger buffer than asked for: a stop threshold for the smaller one

@@ -165,8 +165,8 @@ void toFloat(const int16_t* samples, float* out, size_t count) {
 
 void toInt24(const float* samples, uint8_t* out, size_t count) {
     for (size_t i = 0; i < count; i++) {
-        const auto sample = static_cast<uint32_t>(std::lrint(
-                std::clamp(samples[i] * kFullScale24, -kFullScale24, kFullScale24 - 1)));
+        const auto sample = static_cast<uint32_t>(
+                std::lrint(std::clamp(samples[i] * kFullScale24, -kFullScale24, kFullScale24 - 1)));
         *out++ = static_cast<uint8_t>(sample);
         *out++ = static_cast<uint8_t>(sample >> 8);
         *out++ = static_cast<uint8_t>(sample >> 16);
@@ -176,9 +176,9 @@ void toInt24(const float* samples, uint8_t* out, size_t count) {
 void toFloat24(const uint8_t* samples, float* out, size_t count) {
     for (size_t i = 0; i < count; i++, samples += 3) {
         // In the upper bytes, for the sign
-        const auto sample = static_cast<int32_t>(uint32_t{samples[0]} << 8 |
-                                                 uint32_t{samples[1]} << 16 |
-                                                 uint32_t{samples[2]} << 24);
+        const auto sample =
+                static_cast<int32_t>(uint32_t{samples[0]} << 8 | uint32_t{samples[1]} << 16 |
+                                     uint32_t{samples[2]} << 24);
         out[i] = static_cast<float>(sample) / kFullScale32;
     }
 }
@@ -187,6 +187,14 @@ void toInt24(const float* samples, int32_t* out, size_t count) {
     for (size_t i = 0; i < count; i++) {
         out[i] = static_cast<int32_t>(
                 std::lrint(std::clamp(samples[i] * kFullScale24, -kFullScale24, kFullScale24 - 1)));
+    }
+}
+
+void toFloat24(const int32_t* samples, float* out, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        // In the upper bytes, for the sign
+        const auto sample = static_cast<int32_t>(static_cast<uint32_t>(samples[i]) << 8);
+        out[i] = static_cast<float>(sample) / kFullScale32;
     }
 }
 

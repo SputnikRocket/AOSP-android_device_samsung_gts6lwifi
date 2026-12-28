@@ -48,13 +48,16 @@ flash).
   (64 in 10 bits, the sensors' pedestal), which the software ISP takes on a
   16-bit scale: 4096. Stock raises it with the gain, to 1083 at 96x on the
   S5K3M5 (1111 at 256x in the default); libcamera has one level.
-* **AWB** (`refPtV1`, statistics): ten reference points (r/g, b/g), High,
-  D75, D65, D50, CW, 4000 K, TL84, A, Horizon and Low. Those on the
-  daylight locus, from Horizon (2300 K) to D75 (7500 K), are the Bayesian
-  AWB's colour temperature curve, as gains (1 / (r/g), 1 / (b/g)); High and
-  Low need gains below 1, which the software ISP can't apply (its gains are
-  1 to 3.999). The fluorescent points (CW, TL84) set how far off the curve
-  the search goes. No colour temperature priors from stock: flat ones.
+* **AWB**: the Bayesian AWB's colour temperature curve is each sensor's red
+  and blue gains in lamp light, cool white, D50 and D65, and at about D75,
+  from Samsung's white balance libraries (`P13QL_libTsAwb.so` for the rear
+  cameras, `E08QL_libTsAwbFront.so`), which do stock's white balance. The
+  reference points in the Chromatix files (`refPtV1`: ten of them, r/g and
+  b/g) are the same generic ones in all of them, S5K3M5's included, and don't
+  fit: at D50 they ask for a red gain of 1.98, where the front camera needs
+  1.73. Only how far their fluorescent points (CW, TL84) are off the curve of
+  the others is used, for how far off it the search goes. No colour
+  temperature priors from stock: flat ones.
 * **Colour correction** (`cc13_ipe`, CC 1.3): five 3x3 matrices, by CCT
   range (up to 2500 K, 2650-3100, 3300-4500, 4700-5500 and 5900-9500 K),
   rows summing to 1, in RGB order, at each range's middle (2500, 2875,
@@ -66,11 +69,28 @@ flash).
   low light ones weaker, against noise). The software ISP's grid is 17x17
   nodes over the frame, in UQ2.6 (64 is 1.0), for R, G and B: the rows are
   interpolated from 13 to 17, the greens averaged, and the few corner gains
-  above 3.98 (the S5K3M5's red, up to 4.3) clipped.
-
+  above 3.98 (the S5K3M5's red, up to 4.3) limited, for all three colours
+  together, so that the corners aren't tinted.
+* **Per-module calibration**: Samsung measured each camera module, and wrote
+  the result to its EEPROM (16-bit little endian values): its levels of R, Gr,
+  Gb and B under a reference light, tables of them over the image, and for the
+  S5K3M5 the lens positions that focus at 1.2 m and at 0.1 m. The files have
+  where they are, and the same values of the reference module that the tuning
+  is for: the ratios are from the white balance libraries, the tables from the
+  Chromatix files (`mod_lsc34_golden_cct_data`), and the distances from the
+  autofocus library, `com.ss.stats.af.so`
+  (`ConvertObjectDistanceToLensPos()`). The software ISP corrects the gains
+  and the lens shading with the ratio of the two, as stock does, and focuses
+  by distance
+  ([60](../patches/external/libcamera-upstream/60-softisp-calibration.patch),
+  [65](../patches/external/libcamera-upstream/65-softisp-lens-position.patch)).
+  The rear camera's module is within 13 % of the reference; the ultra wide
+  one, whose reference is Qualcomm's, is up to 60 % off, by more on one side
+  than on the other.
 * **Autofocus**, for the S5K3M5's lens: the position that stock's kernel
   starts the lens at, 299 of 1023, which is where it stays in manual mode and
-  returns to if focusing fails; and the end of stock's search, 399
+  returns to if focusing fails, without a calibration (with one, it is the
+  position for 1.2 m); and the end of stock's search, 399
   (`AFAlgoTuning`). The steps of the scan, 32 and then 8, are within the range
   of stock's (14 to 37, and 5 to 14). The software ISP has no autofocus of its own: it comes from
   [a patch](../patches/external/libcamera-upstream/50-softisp-autofocus.patch).
@@ -84,10 +104,6 @@ flash).
   `tf10`, `asf30`, `ltm13`, ...): the software ISP has none of them. The
   camera HAL has its own noise reduction and sharpening ([`hal`](hal)).
 * **Exposure** (`Metering`): the software ISP's AGC has its own targets.
-* **Per-module calibration**: stock scales the lens shading with each
-  module's factory calibration from its EEPROM. The kernel can read the
-  EEPROMs, but nothing uses them yet. The lens' calibration is there too, so
-  its positions are not distances.
 
 ## Regenerating them
 

@@ -1,0 +1,95 @@
+drm_hwcomposer: Use level 0 of backlights that are lit there
+
+The composer maps the lowest brightness to level 1 of a backlight, as many are
+off at 0. An OLED panel may have its darkest level there instead. Take it from a
+property, and use this level for a brightness of exactly 0. The other levels stay
+as they are.
+
+Test: drm_hwcomposer_unittests
+
+---
+diff --git a/utils/SysfsBacklightController.cpp b/utils/SysfsBacklightController.cpp
+index 0170b9c..9428cd5 100644
+--- a/utils/SysfsBacklightController.cpp
++++ b/utils/SysfsBacklightController.cpp
+@@ -35,6 +35,7 @@
+ #include "utils/BacklightController.h"
+ #include "utils/BacklightFileInterface.h"
+ #include "utils/log.h"
++#include "utils/properties.h"
+ 
+ // NOLINTNEXTLINE(cert-err58-cpp,warnings-as-errors)
+ static const std::string kBasePath = "/sys/class/backlight";
+@@ -190,6 +191,9 @@ auto SysfsBacklightController::SetBrightness(std::optional<float> brightness)
+   float val = hw_handles_encoding_ ? *brightness : HlgOetf(*brightness);
+ 
+   int normalized = 1 + static_cast<int>((max_ - 1) * val);
++  if (*brightness == kMin && Properties::BacklightLitAtZero()) {
++    normalized = 0;
++  }
+   ALOGV("Set brightness to %f (signal=%f/value=%d)", *brightness, val,
+         normalized);
+   std::string brightness_path(sysfs_path_);
+diff --git a/utils/SysfsBacklightControllerTest.cpp b/utils/SysfsBacklightControllerTest.cpp
+index c8efe15..7d98a7a 100644
+--- a/utils/SysfsBacklightControllerTest.cpp
++++ b/utils/SysfsBacklightControllerTest.cpp
+@@ -240,6 +240,27 @@ TEST_F(SysfsBacklightControllerTest, UpdateToZeroBrightness) {
+   EXPECT_EQ(bl.fake->BrightnessVal(), "1");
+ }
+ 
++// Only the lowest brightness takes level 0, if the backlight is lit there.
++TEST_F(SysfsBacklightControllerTest, LitAtZero) {
++  static constexpr int kMaxBrightness = 355;
++  static constexpr float kSecondLevel = 0.003F;
++  TestSysfsBacklightController bl = TestSysfsBacklightController("bl-0", true,
++                                                                 kMaxBrightness,
++                                                                 0, true);
++  ASSERT_NE(bl.bl, nullptr);
++  ASSERT_NE(bl.fake, nullptr);
++
++  const ScopedTestProperty
++      lit_at_zero("ro.vendor.hwc.drm.backlight_lit_at_zero", "1");
++  EXPECT_TRUE(bl.bl->SetBrightness(0.0F));
++  EXPECT_EQ(bl.fake->PowerVal(), std::to_string(FB_BLANK_UNBLANK));
++  EXPECT_EQ(bl.fake->BrightnessVal(), "0");
++  EXPECT_TRUE(bl.bl->SetBrightness(kSecondLevel));
++  EXPECT_EQ(bl.fake->BrightnessVal(), "2");
++  EXPECT_TRUE(bl.bl->SetBrightness(1.0F));
++  EXPECT_EQ(bl.fake->BrightnessVal(), "355");
++}
++
+ // If the hardware handles encoding (scale: linear), the Linear brightness
+ // values should be passed through.
+ TEST_F(SysfsBacklightControllerTest, SmartHardware) {
+diff --git a/utils/properties.cpp b/utils/properties.cpp
+index 2a563d1..b512d1d 100644
+--- a/utils/properties.cpp
++++ b/utils/properties.cpp
+@@ -348,6 +348,14 @@ auto Properties::ScaleBrightnessRangeToMinBrightness() -> bool {
+                             0) != 0);
+ }
+ 
++/**
++ * Whether the backlight of the internal panel is at its darkest at level 0,
++ * rather than off, so that the lowest brightness can use this level.
++ */
++auto Properties::BacklightLitAtZero() -> bool {
++  return (property_get_bool("ro.vendor.hwc.drm.backlight_lit_at_zero", 0) != 0);
++}
++
+ auto Properties::FlatteningEnabled() -> bool {
+   // Default off, this needs tweaking/validation
+   constexpr int kDefault = 0;
+diff --git a/utils/properties.h b/utils/properties.h
+index 7cb3fea..cc93671 100644
+--- a/utils/properties.h
++++ b/utils/properties.h
+@@ -81,6 +81,7 @@ class Properties {
+    * brightness range into [min_display_brightness, 1.0] instead of clamping.
+    */
+   static auto ScaleBrightnessRangeToMinBrightness() -> bool;
++  static auto BacklightLitAtZero() -> bool;
+ 
+   /**
+    * Retrieves the filesystem path to the early boot animation package file

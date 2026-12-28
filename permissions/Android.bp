@@ -26,3 +26,11 @@ prebuilt_etc {
     sub_dir: "permissions",
     system_ext_specific: true,
 }
+
+// The S Pen app's (spen/), which the platform's signature gives it as well
+prebuilt_etc {
+    name: "privapp-permissions-gts6lwifi-spen.xml",
+    src: "privapp-permissions-gts6lwifi-spen.xml",
+    sub_dir: "permissions",
+    system_ext_specific: true,
+}
