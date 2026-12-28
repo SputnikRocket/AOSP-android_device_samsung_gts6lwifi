@@ -337,6 +337,24 @@
             "Value": "1708800"
         },
         {
+            "PowerHint": "DISPLAY_CHANGE",
+            "Node": "CPULittleClusterMinFreq",
+            "Duration": 1500,
+            "Value": "9999999"
+        },
+        {
+            "PowerHint": "DISPLAY_CHANGE",
+            "Node": "CPUBigClusterMinFreq",
+            "Duration": 1500,
+            "Value": "9999999"
+        },
+        {
+            "PowerHint": "DISPLAY_CHANGE",
+            "Node": "CPUBigPlusClusterMinFreq",
+            "Duration": 1500,
+            "Value": "9999999"
+        },
+        {
             "PowerHint": "DOUBLE_TAP_TO_WAKE",
             "Node": "TouchscreenWakeup",
             "Duration": 0,
