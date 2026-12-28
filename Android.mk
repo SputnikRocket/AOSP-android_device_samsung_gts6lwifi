@@ -39,6 +39,7 @@ $(if $(filter-out 0,$(shell grep -c "$(strip $(2))" $(1) 2>/dev/null)),,\
 endef
 $(call gts6lwifi-check-patch,packages/modules/Connectivity/bpf/progs/netd.c,stats. 7_3. INF. 26Q4)
 $(call gts6lwifi-check-patch,packages/modules/Bluetooth/system/btif/src/btif_av.cc,IsLowLatencyCodecSet)
+$(call gts6lwifi-check-patch,packages/modules/Bluetooth/system/include/hardware/bt_av.h,SOURCE_APTX_LL)
 $(call gts6lwifi-check-patch,external/drm_hwcomposer/compositor/CompositionPlanner.h,LayersUseDifferentColorGamuts)
 $(call gts6lwifi-check-patch,external/drm_hwcomposer/utils/properties.cpp,panel_color_mode_path)
 $(call gts6lwifi-check-patch,external/drm_hwcomposer/drm/DrmDisplayPipeline.cpp,CanClone)
