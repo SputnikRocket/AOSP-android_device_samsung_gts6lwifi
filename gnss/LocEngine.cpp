@@ -403,6 +403,7 @@ void LocEngine::StartOrbitTransfer(std::vector<uint8_t> file) {
     if (orbit_limits_.max_file_size != 0 && file.size() > orbit_limits_.max_file_size) {
         LOG(ERROR) << "The modem takes " << orbit_limits_.max_file_size
                    << " bytes of orbit data at most, not " << file.size();
+        RequestOtherOrbits();
         return;
     }
     size_t part_size = kMaxOrbitPartSize;
@@ -455,11 +456,16 @@ void LocEngine::OnOrbitPartDone(LocStatus status) {
     orbits_.reset();
     if (!next_orbits_.empty()) {
         StartOrbitTransfer(std::exchange(next_orbits_, {}));
-    } else if (IsBadFile(status) && orbit_retries_ < kMaxOrbitRetries) {
-        // Another server may have one that the modem takes
-        orbit_retries_++;
-        listener_->OnOrbitsRequest();
+    } else if (IsBadFile(status)) {
+        RequestOtherOrbits();
     }
+}
+
+// Another server may have a file that the modem takes
+void LocEngine::RequestOtherOrbits() {
+    if (orbit_retries_ >= kMaxOrbitRetries) return;
+    orbit_retries_++;
+    listener_->OnOrbitsRequest();
 }
 
 }  // namespace gts6lwifi::gnss

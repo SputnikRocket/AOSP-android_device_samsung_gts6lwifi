@@ -156,6 +156,7 @@ class LocEngine {
     void StartOrbitTransfer(std::vector<uint8_t> file);
     void SendOrbitPart();
     void OnOrbitPartDone(LocStatus status);
+    void RequestOtherOrbits();
 
     Listener* const listener_;
 
