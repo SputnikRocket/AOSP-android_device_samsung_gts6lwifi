@@ -167,6 +167,12 @@ prepare() {
 load_host() {
 	fetch "$1" "$WORK"
 	zstd -dcq "$WORK/$1" | docker load
+	# TEMPORARY: to go on with a build that was started without it
+	docker build -q -t android-host - <<-'EOF'
+		FROM android-host
+		RUN apt-get update -qq --snapshot 20261215T000000Z && \
+			apt-get install -yqq --no-install-recommends --snapshot 20261215T000000Z pkg-config
+	EOF
 }
 
 # in_host <docker options>... -- <command>...: runs in the build's host container
@@ -289,7 +295,7 @@ fetch_kernel() {
 }
 
 setup() {
-	local host=$1 s=$WORK/setup aosp=${AOSP:-$AOSP_DEFAULT} lunch=${LUNCH:-} run=${KERNEL_RUN:-}
+	local host=$1 s=$WORK/setup aosp=${AOSP:-$AOSP_DEFAULT} lunch=${LUNCH:-} run=${KERNEL_RUN:-52138882933}
 	local branch device_commit firmware="" id
 
 	[[ $aosp =~ ^[A-Za-z0-9._/-]+$ ]] || die "AOSP" "'$aosp' isn't a branch or a tag"
@@ -549,7 +555,8 @@ build() {
 pack_out() {
 	mkdir "$WORK/out-layer"
 	sudo mv "$upper/out" "$WORK/out-layer/"
-	pack "$WORK/out-layer" "$WORK/result/$1" "$OUT_TIME"
+	# Without what steps that were stopped left behind
+	pack "$WORK/out-layer" "$WORK/result/$1" "$OUT_TIME" -e out/soong/.temp
 	output upload "$WORK/result/$1"
 }
 
