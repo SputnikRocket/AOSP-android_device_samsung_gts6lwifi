@@ -536,6 +536,12 @@ PRODUCT_VENDOR_PROPERTIES += \
     bluetooth.hfp.software_datapath.enabled=true \
     bluetooth.sco.managed_by_audio=true
 
+# The stack has Opus, but off by default. The property isn't one that /vendor
+# may set. AAC and the codecs above it are still preferred. A patch keeps it if
+# the user picks it (patches/packages/modules/Bluetooth).
+PRODUCT_PRODUCT_PROPERTIES += \
+    persist.bluetooth.opus.enabled=true
+
 DEVICE_MANIFEST_FILE := $(LOCAL_PATH)/manifest.xml
 
 # adb asks to trust a computer on the screen, which may not work yet. Keys
