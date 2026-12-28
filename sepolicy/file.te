@@ -54,8 +54,8 @@ type sysfs_gts6lwifi_fw_path, sysfs_type, fs_type;
 # The MAC address given to the Wi-Fi driver, which init sets
 type sysfs_gts6lwifi_wlan_mac, sysfs_type, fs_type;
 
-# The touchscreen's power/wakeup: whether a double tap wakes the tablet,
-# which the power HAL sets (power/powerhint.json)
+# The touchscreen's double_tap: whether a double tap wakes the tablet, which
+# the power HAL sets (power/powerhint.json)
 type sysfs_gts6lwifi_touch_wakeup, sysfs_type, fs_type;
 
 # The touchscreen's game mode, which the power HAL sets while a game is in
