@@ -19,6 +19,7 @@
 #include <aidl/android/hardware/camera/device/BnCameraDevice.h>
 #include <android-base/thread_annotations.h>
 
+#include <future>
 #include <memory>
 #include <mutex>
 
@@ -75,6 +76,7 @@ class CameraDevice : public ::aidl::android::hardware::camera::device::BnCameraD
 
     std::mutex mLock;
     std::weak_ptr<CameraSession> mSession GUARDED_BY(mLock);
+    std::future<void> mReleased GUARDED_BY(mLock);
 };
 
 }  // namespace gts6lwifi

@@ -89,3 +89,40 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   With SELinux enforcing, the HAL couldn't have listed /dev/dri, where Mesa
   looks for the GPU, and would have had no pictures. Found by checking what it
   opens against the compiled policy.
+
+- 2026-12-27 `5f7a8a5` **camera: Keep each frame long enough for its exposure**
+  Only the frames with new statistics, every fourth, were long enough for a
+  long exposure, so in the dark the others would have been cut to 1/30 s.
+  Checked with exposures of up to 9000 lines.
+
+- 2026-12-27 `b81e720` **camera: Complete the frames that the GPU couldn't process**
+  libcamera kept their buffers, and the HAL gave the camera up after five
+  seconds. Now only the frame is lost.
+
+- 2026-12-27 `b89224e` **camera: Leave the buffers alone that aren't free yet**
+  The HAL wrote into buffers whose fence took more than a second, and didn't
+  give back the fences that it hadn't waited for.
+
+- 2026-12-27 `1f37e5f` **camera: Report no focus once an app cancelled it**
+  In the automatic mode, a cancelled focus still read as locked.
+
+- 2026-12-27 `68e7339` **camera: Stop the camera while no requests come**
+  An open camera that nobody takes pictures with stops after three seconds.
+  Tested on a PC with simulated cameras, with the locks held over the pause;
+  how long the sensors take to start again is for the tablet to show.
+
+- 2026-12-27 `514017d` **camera: Tell libcamera the sensors' delays**
+  From stock's sensor data. Built, with libcamera's tests; not run on the
+  tablet yet.
+
+- 2026-12-27 `9afebbf` **camera: Search for the focus where stock does**
+  From stock's autofocus tuning. Tested with simulated contrast curves only.
+
+- 2026-12-27 `f385656` **camera: Wait for a dropped session to let go of the camera**
+  From the VTS results of build 163. Tested on a PC with simulated cameras:
+  a new test failed in all 20 rounds without it, and passes with it.
+
+- 2026-12-27 `080e022` **sepolicy: Let the camera service map graphics buffers**
+  Seen on the tablet, with the policy permissive: cameraserver may not look
+  into /dev/dri, where minigbm finds the GPU. Enforced, the camera app takes no
+  photo, as build 163 confirmed. The rule itself hasn't run on the tablet yet.

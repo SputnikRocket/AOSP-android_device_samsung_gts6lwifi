@@ -20,12 +20,15 @@ type gts6lwifi_efs_file, fs_type, contextmount_type;
 type gts6lwifi_efs_block_device, dev_type;
 
 # Stock's /mnt/vendor/efs (efs), mounted read-only there: the factory's
-# Bluetooth address
+# Bluetooth and Wi-Fi addresses
 type gts6lwifi_vendor_efs_file, fs_type, contextmount_type;
 type gts6lwifi_vendor_efs_block_device, dev_type;
 
 # FastRPC, to the DSPs
 type gts6lwifi_fastrpc_device, dev_type;
+
+# The kernel's switch for radios, which the Bluetooth HAL sets
+type gts6lwifi_rfkill_device, dev_type;
 
 # The battery's charge cycles, counted by the health HAL (health/)
 type gts6lwifi_health_data_file, file_type, data_file_type;
@@ -48,6 +51,9 @@ type sysfs_gts6lwifi_ufs_discard, sysfs_type, fs_type;
 # The kernel's firmware search path (/sys/module/firmware_class/parameters/path)
 type sysfs_gts6lwifi_fw_path, sysfs_type, fs_type;
 
+# The MAC address given to the Wi-Fi driver, which init sets
+type sysfs_gts6lwifi_wlan_mac, sysfs_type, fs_type;
+
 # The touchscreen's power/wakeup: whether a double tap wakes the tablet,
 # which the power HAL sets (power/powerhint.json)
 type sysfs_gts6lwifi_touch_wakeup, sysfs_type, fs_type;
@@ -55,6 +61,9 @@ type sysfs_gts6lwifi_touch_wakeup, sysfs_type, fs_type;
 # The touchscreen's game mode, which the power HAL sets while a game is in
 # front (power/powerhint.json)
 type sysfs_gts6lwifi_touch_game_mode, sysfs_type, fs_type;
+
+# Whether the USB-C port may carry USB data, which the USB HAL sets
+type sysfs_gts6lwifi_usb_data, sysfs_type, fs_type;
 
 # The kernel's swappiness and console log level, which init sets
 # (init.gts6lwifi.rc)
@@ -78,3 +87,6 @@ type sysfs_gts6lwifi_camera, sysfs_type, fs_type;
 
 # The grip sensors, which the sensors HAL reads and sets (sensors/grip)
 type sysfs_gts6lwifi_grip, sysfs_type, fs_type;
+
+# The processor's and the charger's thermistors
+type sysfs_gts6lwifi_thermistor, sysfs_type, fs_type;

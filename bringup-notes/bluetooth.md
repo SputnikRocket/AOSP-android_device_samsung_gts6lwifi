@@ -1,7 +1,11 @@
 # Bluetooth
 
 The default AIDL Bluetooth HAL over the kernel's HCI user channel, with the
-device's address set at boot.
+device's address set at boot. The stack encodes music on the CPU: SBC, AAC,
+Opus, aptX, aptX HD, aptX Low Latency, aptX Adaptive and Samsung's SSC
+(patches), LDAC and LHDC 5. Calls take their sound over HCI, in CVSD, mSBC or
+LC3 (to be tested). No LE Audio: by the log of build 163, the controller has no
+isochronous channels.
 
 See also: the kernel tree's bringup-notes/bluetooth.md, for the other tree's side, where it has one.
 
@@ -101,3 +105,37 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-27 `af8044f` **sepolicy: Label the Bluetooth UART's wakeup source**
   The kernel lets the controller wake the tablet, to be tested; system_suspend
   reads its wakeup source.
+
+- 2026-12-27 `7d5677f` **bluetooth: Let the Bluetooth HAL use rfkill**
+  AOSP's HAL blocks Bluetooth through /dev/rfkill while it's off, which only
+  root could open ("unable to open /dev/rfkill: Permission denied"). Bluetooth
+  worked without. To be tested.
+
+- 2026-12-28 `d694f63` **audio: Surround sound for the 24-bit Bluetooth codecs, too**
+  It was only applied to 16-bit sound: with aptX HD, LDAC and LHDC the setting
+  did nothing. Tried on a PC with the module on a made-up port.
+
+- 2026-12-28 `25f1134` **bluetooth: Calls and the microphone over Bluetooth headsets**
+  The hands-free profile had no ports in the audio policy, and its sound was
+  left to a link between the controller and the ADSP that nothing sets up. It
+  goes over HCI now. To be tested with a headset, first that the controller's
+  firmware sends the sound that way.
+
+- 2026-12-28 `b926632` **bluetooth: Turn on Opus**
+  Off by default in Android, which also dropped it whenever sound started that
+  didn't ask for low latency: a patch keeps it if the user picked it.
+
+- 2026-12-28 `b039ca1` **bluetooth: Add aptX Low Latency**
+  A patch to the Bluetooth stack: aptX's encoder with the codec's own IDs,
+  smaller packets and the setting of the headphones' buffer. Tried on a PC with
+  the stack's codec sources. To be tested with headphones that have it.
+
+- 2026-12-28 `aba7ece` **bluetooth: Add Samsung's Scalable codec**
+  The codec of the Galaxy Buds (SSC), with a free encoder: a patch to the
+  Bluetooth stack. Tried on a PC, where its sound is within 0.2 dB of stock's
+  encoder's at 44.1 and 48 kHz. To be tested with earbuds.
+
+- 2026-12-28 `96efffe` **bluetooth: Add aptX Adaptive**
+  The codec's first release, with an encoder of our own: a patch to the
+  Bluetooth stack. Tried on a PC, where its frames were compared to the bit with
+  those of stock's encoder. To be tested with headphones.

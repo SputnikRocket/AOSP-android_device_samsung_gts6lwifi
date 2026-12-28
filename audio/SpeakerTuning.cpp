@@ -32,9 +32,7 @@ namespace aidl::android::hardware::audio::core::gts6lwifi {
 // bandAttackMs, bandReleaseMs, quietBoostDb, compressorEnabled,
 // compressorGainDb, compressorCeilingDb, compressorAttackMs,
 // compressorReleaseMs, limiterDb, outputGainDb. At step 0 the engine mutes
-// its output. Not stock's: the limiter of steps 14 and 15 is at -3 dB rather
-// than 0 dB, as with the equalizer's bass the speakers rattled from step 14
-// here, where they play clean to step 15 without it.
+// its output.
 // clang-format off
 const std::array<VolumeStepTuning, kVolumeSteps> kVolumeStepTuning = {{
         // Step 0: silence
@@ -141,30 +139,32 @@ const std::array<VolumeStepTuning, kVolumeSteps> kVolumeStepTuning = {{
          {-12, -12, -16, -14, -13, -13, -13, -13, -13, -7, -7, -7},
          {25, 10, 10, 10, 25, 25, 25, 25, 25, 25, 25, 25},
          {250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250},
-         3, true, 2, -4, 10, 100, -3, 0},
+         3, true, 2, -4, 10, 100, 0, 0},
         // Step 15
         {true,
          {1, 3, 2, -1, -3, -1, 0, -1, 0, 1, 2, 3},
          {-12, -12, -16, -14, -13, -13, -13, -13, -13, -7, -7, -7},
          {25, 10, 10, 10, 25, 25, 25, 25, 25, 25, 25, 25},
          {250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250},
-         3, true, 2, -4, 10, 100, -3, 0},
+         3, true, 2, -4, 10, 100, 0, 0},
 }};
 
-// For each speaker: its filters' centre (Hz), bandwidth (Hz) and gain (dB)
+// For each speaker: its filters' centre (Hz), bandwidth (Hz) and gain (dB).
+// Stock's tuning file has them in the reverse order of the speakers: its engine
+// plays its first set, "A", on its last channel, RR.
 const std::array<SpeakerEq, kSpeakerCount> kSpeakerEq = {{
         // FL
-        {{{157, 166, 5}, {340, 234, 3}, {718, 415, -6}, {2527, 1137, 2},
-          {3710, 851, -9}, {4184, 1103, -4}, {7049, 4761, 5}, {704, 120, -3}}},
-        // FR
-        {{{155, 151, 5}, {324, 196, 3}, {711, 360, -6}, {2685, 1194, 3},
-          {4010, 1185, -4}, {4303, 802, -11}, {7282, 2329, 5}, {704, 120, -2}}},
-        // RL
-        {{{154, 175, 5}, {327, 232, 2}, {626, 182, -2}, {816, 399, -6},
-          {2275, 1661, 1}, {4615, 960, -11}, {7390, 3706, 4}, {704, 120, -2}}},
-        // RR
         {{{157, 161, 5}, {322, 180, 3}, {711, 337, -6}, {2405, 658, 3},
           {4085, 1070, -9}, {5006, 771, -4}, {7400, 2922, 5}, {704, 120, -2}}},
+        // FR
+        {{{154, 175, 5}, {327, 232, 2}, {626, 182, -2}, {816, 399, -6},
+          {2275, 1661, 1}, {4615, 960, -11}, {7390, 3706, 4}, {704, 120, -2}}},
+        // RL
+        {{{155, 151, 5}, {324, 196, 3}, {711, 360, -6}, {2685, 1194, 3},
+          {4010, 1185, -4}, {4303, 802, -11}, {7282, 2329, 5}, {704, 120, -2}}},
+        // RR
+        {{{157, 166, 5}, {340, 234, 3}, {718, 415, -6}, {2527, 1137, 2},
+          {3710, 851, -9}, {4184, 1103, -4}, {7049, 4761, 5}, {704, 120, -3}}},
 }};
 // clang-format on
 

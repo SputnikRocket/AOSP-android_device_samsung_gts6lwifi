@@ -37,6 +37,7 @@ cc_binary {
         "CapacityEstimator.cpp",
         "ChargeLimit.cpp",
         "CycleCounter.cpp",
+        "StateFile.cpp",
         "service.cpp",
     ],
     cflags: [
@@ -58,6 +59,7 @@ cc_test {
         "ChargeLimitTest.cpp",
         "CycleCounter.cpp",
         "CycleCounterTest.cpp",
+        "StateFile.cpp",
     ],
     shared_libs: [
         "libbase",

@@ -100,11 +100,11 @@ PRODUCT_PACKAGES += \
     Gts6lwifiSettings
 
 # Keeps the interface's brightness under HDR with the sunlight boost on: loaded
-# by the display service, from the path in the framework's overlay
+# by the display service, from the path in the framework's overlay. Not in
+# PRODUCT_STANDALONE_SYSTEM_SERVER_JARS: the build looks for those outside of
+# any Soong namespace, and this tree is one.
 PRODUCT_PACKAGES += \
     gts6lwifi-display-plugin
-PRODUCT_STANDALONE_SYSTEM_SERVER_JARS += \
-    system_ext:gts6lwifi-display-plugin
 
 PRODUCT_SOONG_NAMESPACES += \
     device/samsung/gts6lwifi \
@@ -139,6 +139,12 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/init.gts6lwifi.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.$(TARGET_HARDWARE).rc \
     $(LOCAL_PATH)/init.gts6lwifi.usb.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.$(TARGET_HARDWARE).usb.rc \
     $(LOCAL_PATH)/ueventd.gts6lwifi.rc:$(TARGET_COPY_OUT_VENDOR)/etc/ueventd.rc
+
+# vold only mounts exFAT, which microSD cards above 32 GB and many USB sticks
+# come with, if it finds both of these
+PRODUCT_PACKAGES += \
+    fsck.exfat \
+    mkfs.exfat
 
 # Compressed swap (zram), half the size of the RAM, which Android's memory
 # management daemon sets up once the boot is complete. While the tablet is idle,
@@ -277,15 +283,18 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/gnss/gps_debug.conf:$(TARGET_COPY_OUT_VENDOR)/etc/gps_debug.conf \
     frameworks/native/data/etc/android.hardware.location.gps.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.location.gps.xml
 
-# USB-C: AOSP's USB HAL, which follows the kernel's Type-C port (the
-# S2MM005's) and switches its roles. The kernel does the host mode itself.
+# USB-C: this tablet's USB HAL (usb/), which follows the kernel's Type-C port
+# (the S2MM005's), switches its roles, turns USB data off when Android asks
+# for it, and tells of moisture in the connector. The kernel does the host
+# mode itself.
 PRODUCT_PACKAGES += \
-    android.hardware.usb-service.example
+    android.hardware.usb-service.gts6lwifi
 
 # Power and thermal: the Pixel HALs (pixel/, as AOSP last released them),
 # configured for this tablet. Power: libperfmgr's, which raises and caps the
 # CPU and GPU frequencies for Android's hints (power/powerhint.json, with
-# Google's SM8150 values) and boosts the threads of hint sessions (ADPF).
+# Google's SM8150 values) and boosts the threads of hint sessions (ADPF), and
+# caps them for the skin's heat, as the thermal HAL tells it.
 # Thermal: the kernel's thermal zones, and the skin temperature estimated from
 # the board's thermistors (thermal/thermal_info_config.json). No power
 # statistics HAL: AOSP's only reports made-up rails.
@@ -334,7 +343,7 @@ PRODUCT_VENDOR_PROPERTIES += \
 USE_XML_AUDIO_POLICY_CONF := 1
 PRODUCT_COPY_FILES += \
     hardware/interfaces/audio/aidl/default/audio_effects_config.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_effects_config.xml \
-    frameworks/av/services/audiopolicy/config/bluetooth_audio_policy_configuration_7_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/bluetooth_audio_policy_configuration_7_0.xml \
+    $(LOCAL_PATH)/audio/bluetooth_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/bluetooth_audio_policy_configuration.xml \
     frameworks/av/services/audiopolicy/config/r_submix_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/r_submix_audio_policy_configuration.xml \
     frameworks/av/services/audiopolicy/config/usb_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/usb_audio_policy_configuration.xml \
     frameworks/av/services/audiopolicy/config/default_volume_tables.xml:$(TARGET_COPY_OUT_VENDOR)/etc/default_volume_tables.xml \
@@ -510,8 +519,8 @@ PRODUCT_COPY_FILES += \
 # The Bluetooth profiles, which the stack only enables when told to (db845c's
 # set, less the ones that need a SIM or telephony: SIM access and the message
 # server), and the class of device: networking, capturing and object
-# transfer services, computer, tablet. No LE Audio: the controller and the
-# audio HAL have no support for it. The battery service client, which
+# transfer services, computer, tablet. No LE Audio: the controller has no
+# isochronous channels, which it needs. The battery service client, which
 # shows LE devices' battery levels, isn't LE Audio: it's on.
 PRODUCT_VENDOR_PROPERTIES += \
     bluetooth.device.class_of_device=26,1,28 \
@@ -527,6 +536,20 @@ PRODUCT_VENDOR_PROPERTIES += \
     bluetooth.profile.pan.nap.enabled=true \
     bluetooth.profile.pan.panu.enabled=true \
     bluetooth.profile.pbap.server.enabled=true
+
+# Calls (HFP): the controller has a link to the ADSP for their sound, which
+# nothing here drives. It goes over HCI instead, as the rest does: the stack
+# encodes mSBC and LC3 (the controller CVSD), and the audio HAL's Bluetooth
+# module has the streams, by which Android opens and closes the link.
+PRODUCT_VENDOR_PROPERTIES += \
+    bluetooth.hfp.software_datapath.enabled=true \
+    bluetooth.sco.managed_by_audio=true
+
+# The stack has Opus, but off by default. The property isn't one that /vendor
+# may set. AAC and the codecs above it are still preferred. A patch keeps it if
+# the user picks it (patches/packages/modules/Bluetooth).
+PRODUCT_PRODUCT_PROPERTIES += \
+    persist.bluetooth.opus.enabled=true
 
 DEVICE_MANIFEST_FILE := $(LOCAL_PATH)/manifest.xml
 

@@ -36,8 +36,15 @@ subsystem usbmisc
 # The secure world's trusted applications (qsee-supplicant)
 /dev/tee*                 0600   system     system
 
+# The Bluetooth HAL blocks Bluetooth while it's off, and unblocks it
+/dev/rfkill               0660   bluetooth  bluetooth
+
 # The panel's backlight. drm_hwcomposer (user system) sets the brightness
 # Android asks for, and turns the backlight off and on with the screen.
+# The USB-C port's data, which the USB HAL turns on and off
+/sys/bus/i2c/devices/1-0025    usb_data_enabled    0644   system   system
+/sys/bus/i2c/devices/5-0033    usb_data_enabled    0644   system   system
+
 /sys/class/backlight/*    brightness    0664   system   system
 /sys/class/backlight/*    bl_power      0664   system   system
 

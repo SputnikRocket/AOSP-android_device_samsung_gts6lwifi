@@ -3,6 +3,10 @@
 The touchscreen needs no HAL: the framework reads it as an input device, and
 the power HAL arms double tap to wake and the game mode.
 
+The kernel reports a contact that the controller takes for a palm as
+MT_TOOL_PALM, for which the framework cancels that touch, not the others. To be
+tested, with the S Pen, and in games, for fingers taken for a palm.
+
 See also: the kernel tree's bringup-notes/touchscreen.md, for the other tree's side, where it has one.
 
 ## Changelog

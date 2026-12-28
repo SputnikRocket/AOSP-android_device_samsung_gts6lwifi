@@ -3,7 +3,8 @@
 The AIDL audio HAL with this device's primary module: the four speakers with
 stereo that follows the rotation, stock's Sound Booster tuning (reimplemented
 from its decoded values), the amplifiers' calibration and protection settings,
-and the two microphones; a fast output for low-latency tracks beside a deep
+and the two microphones, with stock's processing for recordings (written from
+measurements of its library; to be tested); a fast output for low-latency tracks beside a deep
 buffer one for music, and one for 4.0 to 7.1.4 unmixed, on the four corners of
 the screen; and a display's speakers over DisplayPort, with music to them
 decoded by the ADSP (compressed offload; both to be tested). Bluetooth and USB
@@ -415,3 +416,40 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   Android's privacy switches, which cut every app off from the microphones or
   the cameras, are off unless the device says it supports them. The framework
   does the work: no driver or HAL is involved.
+
+- 2026-12-27 `b0d2a22` **audio: Add stock's processing of recordings, for the microphones**
+  Stock's recordings are up to 30 dB louder in quiet, with less wind and hiss.
+  The same, written from measurements of its library (lib_SamsungRec), run on a
+  PC: the library itself isn't used.
+
+- 2026-12-27 `b67f08b` **audio: Record with the microphones' tuning**
+  For plain recordings and videos only. To be tested: a voice at 1 and 3 m, a
+  loud sound and the quiet after it, and wind, each next to a recording with
+  `setprop vendor.audio.mic_tuning 0`.
+
+- 2026-12-27 `33ac835` **audio: Give each speaker its own equalizer, not the opposite one's**
+  Stock's tuning file has them as sets A to D, taken for FL, FR, RL and RR; its
+  engine, run on a PC, plays them the other way round: A on RR, D on FL.
+
+- 2026-12-27 `5137de4` **audio: Work the speakers' dynamics as stock's engine does**
+  Next to stock's engine, run on a PC, ours had up to 25 times its distortion
+  of full-scale bass (6.6 % at 75 Hz, against 0.26 %) and played it up to 2 dB
+  louder, which is likely what clicks at steps 14 and 15. Split and scale the
+  three lowest bands in time, as stock does, and match its levels: tones come
+  out within 0.4 dB of stock's, with its distortion. To be tested on the
+  tablet: loud, bass-heavy music at steps 13 to 15.
+
+- 2026-12-27 `d8bfa71` **audio: Stock's limiter at the top two volume steps again**
+  The -3 dB there was against the rattle, which the two changes above should
+  cure. If the speakers still rattle, `limiterDb` in `SpeakerTuning.cpp` is
+  where to turn it back.
+
+- 2026-12-28 `d694f63` **audio: Surround sound for the 24-bit Bluetooth codecs, too**
+  It was only applied to 16-bit sound: with aptX HD, LDAC and LHDC the setting
+  did nothing. Tried on a PC with the module on a made-up port.
+
+- 2026-12-28 `25f1134` **bluetooth: Calls and the microphone over Bluetooth headsets**
+  The hands-free profile had no ports in the audio policy, and its sound was
+  left to a link between the controller and the ADSP that nothing sets up. It
+  goes over HCI now. To be tested with a headset, first that the controller's
+  firmware sends the sound that way.

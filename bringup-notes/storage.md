@@ -180,3 +180,20 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-27 `4278231` **fstab: No setuid files or device nodes on an ext4 /data**
   As f2fs, /data had nosuid and nodev already. persist is noexec now, like the
   efs partitions.
+
+- 2026-12-27 `01c00ad` **storage: Mount exFAT cards**
+  vold needs fsck.exfat and mkfs.exfat to take exFAT at all. Not seen on the
+  tablet yet.
+
+- 2026-12-27 `2f43b1d` **fstab: Mount USB sticks**
+  As portable storage. Not seen on the tablet yet.
+
+- 2026-12-27 `de337a7` **init: Never write to efs, sec_efs and persist**
+  init replayed efs's journal and ran e2fsck on it, though the fstab said ro
+  and noload. The three are read-only in the kernel now, before init mounts
+  them itself. Not seen on the tablet yet.
+
+- 2026-12-27 `39fcad4` **init: Make the factory's partitions read-only one by one**
+  The kernel's lock wasn't set: toybox's blockdev refuses more than one device.
+  The mounts worked on the tablet: read-only, no journal replayed, no e2fsck,
+  and the contents unchanged. The lock is not seen on the tablet yet.

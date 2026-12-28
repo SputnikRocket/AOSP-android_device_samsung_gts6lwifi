@@ -26,8 +26,10 @@ Android's streams, and the software ISP has one RGB stream.
    meanwhile.
 
 The camera only stops for a new configuration of streams if that needs another
-sensor mode. libcamera, and with it the lens' supply, is only on while a camera
-is in use.
+sensor mode, or after three seconds without requests, to save power: the next
+request starts it again, with the exposure, white balance and focus that it
+had. libcamera, and with it the lens' supply, is only on while a camera is in
+use.
 
 ## What it can do
 

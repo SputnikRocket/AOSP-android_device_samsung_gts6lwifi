@@ -4,8 +4,12 @@ hexagonrpcd serves the SLPI its registry and files from the persist partition,
 and a sensors sub-HAL talks to Qualcomm's sensor core over QMI: accelerometer,
 gyroscope, magnetometer and light, restarting with the SLPI, with batching,
 flushes, direct channels, and lift to wake from Samsung's pickup gesture. A
-second sub-HAL has the two grip sensors, from the kernel's IIO driver, to be
-tested.
+second sub-HAL has the two grip sensors, from the kernel's IIO driver.
+
+On 2026-12-27, with kernel build 161, all of the sensors were there and both
+grip chips had values. VTS (VtsAidlHalSensorsTargetTest) passed 11 of 14
+tests. The commits of that day fix the other three, NoStaleEvents,
+DirectChannelAshmem and DirectChannelGralloc. **To be tested**: run it again.
 
 Only wake-up sensors (significant motion, tilt, lift to wake, and the vendor
 gestures) wake the tablet. The others' events wait in the sensor core while it
@@ -14,6 +18,18 @@ sleeps, which the kernel's `qcom_smp2p_sleepstate` driver tells the SLPI.
 steps don't wake it, and are all counted once it wakes; lift to wake still
 turns the screen on. "dumpsys sensorservice" says of each stream whether it
 wakes the tablet.
+
+Android rotates the screen by Samsung's `auto_rotation` algorithm on the SLPI,
+as on stock, rather than by the accelerometer. On the tablet, Android uses it
+and gets its first event. **To be tested**: turn the tablet to each of its
+four sides, with auto-rotate on, and see that the screen follows. "dumpsys
+window" names the sensor (`mSensorType`), and the log has "auto_rotation:
+streaming" and its first event. The request and the events are as in stock's
+`sensors.ssc.so` and `libsnsapi.so`. That the values are Android's, in the
+sensor core's frame, is inferred: if the screen turns to the wrong side,
+correct `ToAndroidOrientation()` in `SensorsSubHal.cpp`. If it doesn't turn at
+all, take the `auto_rotation` line out of `kStandard` there: Android then goes
+back to the accelerometer.
 
 What stock's grip library (sensors.grip.so) does, next to `sensors/grip`:
 - Its sensors are com.samsung.sensor.grip (type 65560) and
@@ -243,6 +259,60 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   The grip sensors' sub-HAL reads the names of all IIO devices, among them the
   PMICs' ADCs, which it may not and needn't.
 
+- 2026-12-27 `c3fecdd` **sensors: Ask for stock's algorithms as stock does**
+  Samsung's motion algorithms on the SLPI (flat, putdown, movement, free
+  fall, the activity tracker and others) don't take the requests of
+  Qualcomm's sensors. As stock's sensors.ssc.so has it, theirs has an ID of
+  its own, with the rate that the algorithm runs at, which is fixed for
+  each. Their events have a byte for each value, which were read as floats.
+
+- 2026-12-27 `c1d5c54` **sensors: Find the tilt detector, and take linear acceleration from the SLPI**
+  The tilt detector's data type is tilt_ss on stock. And the sensor core has
+  no sensor for linear acceleration: it comes after gravity, in the events
+  of that sensor. Android computed it on the processor instead.
+
+- 2026-12-27 `2bb4451` **sensors: Let the SLPI tell the screen's orientation**
+  Android rotates the screen by the accelerometer, whose events it goes
+  through on the processor for as long as the screen is on. Samsung's
+  auto_rotation algorithm does that on the SLPI, and has an event only when
+  the tablet is turned. Report it as Android's device orientation sensor, as
+  stock's HAL does, which Android then uses instead.
+
+  Its values count quarter turns in the sensor core's frame, which is a
+  quarter turn from Android's here.
+
 - 2026-12-27 `931b00f` **sensors: Give the grip sensors the power stock's library has**
   The power was a guess. Stock's sensors.grip.so gives 0.75 mA for each of
   the A96T3X6's two sensors.
+
+- 2026-12-27 `cd236c9` **sensors: Keep a stream's delivery when it is flushed**
+  Every request says whether the client's events are to wake the tablet, and
+  a flush said that they are. Android flushes a sensor as it starts it, so a
+  batched sensor that isn't a wake-up one went back to waking the tablet.
+  Stock has its flushes say the same as the sensor's request.
+
+- 2026-12-27 `b74ac2b` **sensors: Drop events from before a sensor was activated**
+  An activated accelerometer's first event could be one the sensor core
+  still had from the last time it streamed: VTS' NoStaleEvents found one
+  measured 19 ms after the last event of before, over a second old. A sensor
+  that streams now only has events measured since it was activated. A direct
+  report likewise starts with events measured after it was asked for.
+
+- 2026-12-27 `a6c4185` **sensors: Register direct channels as the interface asks**
+  A channel's memory is to be zeroed as it is registered: the reader takes a
+  counter left in it for an event. Memory of a kind no sensor takes is an
+  illegal argument, as others are supported, and unregistering a channel
+  that isn't there is no error. VTS' DirectChannelAshmem and
+  DirectChannelGralloc failed for these.
+
+- 2026-12-27 `d8dc849` **sensors: grip: Take handles that the sensor core's sensors don't have**
+  The multi-HAL hands a direct report request to the one sub-HAL that has
+  direct channels, with the sub-HAL's index cleared from the handle. One for
+  a grip sensor would have been taken for the accelerometer or the
+  gyroscope, rather than refused as VTS' direct channel tests expect.
+
+- 2026-12-27 `41e7510` **sepolicy: Quieten the sensors HAL on the charger's thermistor**
+  Another IIO device whose name the grip sensors' sub-HAL reads and needn't.
+
+- 2026-12-27 `594740f` **sepolicy: Quieten the sensors HAL on the processor's thermistor too**
+  The logs of build 163 name it, those of build 161 only the charger's.

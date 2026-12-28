@@ -31,6 +31,7 @@ genfscon sysfs   /devices/platform/soc@0/1d84000.ufshc/host0/target0:0:0/0:0:0:0
 genfscon sysfs   /devices/platform/soc@0/c263000.thermal-sensor/wakeup			u:object_r:sysfs_wakeup:s0
 genfscon sysfs   /devices/platform/soc@0/c265000.thermal-sensor/wakeup			u:object_r:sysfs_wakeup:s0
 genfscon sysfs   /devices/platform/soc@0/ac0000.geniqup/a8c000.i2c/i2c-2/2-0071/power_supply/sm5705-fuel-gauge/wakeup	u:object_r:sysfs_wakeup:s0
+genfscon sysfs   /devices/platform/soc@0/ac0000.geniqup/a8c000.i2c/i2c-2/2-0071/wakeup	u:object_r:sysfs_wakeup:s0
 genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0025/power_supply/sm5705-usb/wakeup	u:object_r:sysfs_wakeup:s0
 genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0025/wakeup	u:object_r:sysfs_wakeup:s0
 genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0049/power_supply/sm5705-charger/wakeup	u:object_r:sysfs_wakeup:s0
@@ -60,8 +61,16 @@ genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0049/
 genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c94000.i2c/i2c-5/5-0033/power_supply	u:object_r:sysfs_batteryinfo:s0
 genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c94000.i2c/i2c-5/5-0033/power_supply/s2mm005-typec/wakeup	u:object_r:sysfs_wakeup:s0
 genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c94000.i2c/i2c-5/5-0033/wakeup	u:object_r:sysfs_wakeup:s0
+# What is plugged into it, as the MUIC sees it, which system_server reads
+genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0025/extcon	u:object_r:sysfs_extcon:s0
+# Whether the port may carry USB data, which the USB HAL sets: its SuperSpeed
+# lines (the S2MM005's), and D+ and D- (the SM5705's MUIC, on I2C4)
+genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c94000.i2c/i2c-5/5-0033/usb_data_enabled	u:object_r:sysfs_gts6lwifi_usb_data:s0
+genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0025/usb_data_enabled	u:object_r:sysfs_gts6lwifi_usb_data:s0
 # The kernel's firmware search path, which tqftpserv reads
 genfscon sysfs   /module/firmware_class/parameters/path				u:object_r:sysfs_gts6lwifi_fw_path:s0
+# The Wi-Fi driver's MAC address, which init sets
+genfscon sysfs   /module/ath10k_core/parameters/mac_address			u:object_r:sysfs_gts6lwifi_wlan_mac:s0
 # The power key's and volume keys' wakeup source
 genfscon sysfs   /devices/platform/gpio-keys/wakeup				u:object_r:sysfs_wakeup:s0
 # The backlight class, which the composer lists to find the panel's
@@ -69,7 +78,7 @@ genfscon sysfs   /class/backlight							u:object_r:sysfs_gts6lwifi_backlight:s0
 # The kernel's swappiness and console log level, which init sets
 genfscon proc    /sys/vm/swappiness						u:object_r:proc_gts6lwifi_swappiness:s0
 genfscon proc    /sys/kernel/printk						u:object_r:proc_gts6lwifi_printk:s0
-# The grip sensors, on their two I2C buses (i2c-grip and i2c-grip-wifi), which
+# The grip sensors, on their two I2C buses (i2c-grip and i2c-gripwifi), which
 # the sensors HAL reads and sets
 genfscon sysfs   /devices/platform/i2c-grip						u:object_r:sysfs_gts6lwifi_grip:s0
 # The camera subsystem, and its I2C buses with the sensors and the lens, where
@@ -80,3 +89,7 @@ genfscon sysfs   /devices/platform/soc@0/ac4b000.cci					u:object_r:sysfs_gts6lw
 # The wakeup source of the SLPI's sleep state, through which it announces a
 # sensor's event that wakes the tablet
 genfscon sysfs   /devices/platform/slpi-sleepstate/wakeup				u:object_r:sysfs_wakeup:s0
+# The processor's and the charger's thermistors, on the PMICs' ADCs: IIO
+# devices, as the grip sensors are
+genfscon sysfs   /devices/platform/thermal-sensor-ap					u:object_r:sysfs_gts6lwifi_thermistor:s0
+genfscon sysfs   /devices/platform/thermal-sensor-charger				u:object_r:sysfs_gts6lwifi_thermistor:s0

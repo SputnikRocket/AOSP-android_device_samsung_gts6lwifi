@@ -27,10 +27,13 @@
 #include <libcamera/framebuffer_allocator.h>
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
+#include <future>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -66,6 +69,8 @@ class CameraSession : public ::aidl::android::hardware::camera::device::BnCamera
     ~CameraSession() override;
 
     bool isClosed() const { return mClosed; }
+    // Ready once the session has let go of the camera. To be called once.
+    std::future<void> released() { return mReleased.get_future(); }
 
     ndk::ScopedAStatus close() override;
     ndk::ScopedAStatus configureStreams(
@@ -160,6 +165,8 @@ class CameraSession : public ::aidl::android::hardware::camera::device::BnCamera
     void stopCamera() REQUIRES(mLock);
     bool configureCamera(Size frameSize) REQUIRES(mLock);
     void releaseCamera() REQUIRES(mLock);
+    // On a thread of its own: stops the camera when no requests come
+    void watchIdle();
     void removeBuffers(const std::vector<std::pair<int32_t, int64_t>>& keys) REQUIRES(mLock);
     Status processRequest(const CaptureRequest& request) REQUIRES(mLock);
     Status takeSettings(const CaptureRequest& request) REQUIRES(mLock);
@@ -167,6 +174,7 @@ class CameraSession : public ::aidl::android::hardware::camera::device::BnCamera
 
     Slot* waitForSlot();
     bool waitForAllSlots();
+    bool allSlotsFree();
     void returnSlot(Slot* slot);
 
     // On libcamera's thread
@@ -175,6 +183,8 @@ class CameraSession : public ::aidl::android::hardware::camera::device::BnCamera
     // On the processing thread
     void processFrame(Slot* slot);
     void failCapture(Capture* capture);
+    // Gives a buffer back to Android
+    static StreamBuffer finishBuffer(Output* output, bool filled);
     GpuProcessor::Settings processingSettings(const CameraMetadata& settings) const;
     bool drawPicture(const GpuProcessor::Frame& frame, GrallocBuffer& buffer, Size size,
                      const Rect& crop, Encoding encoding, GpuProcessor::Settings settings);
@@ -197,6 +207,7 @@ class CameraSession : public ::aidl::android::hardware::camera::device::BnCamera
     std::unique_ptr<MetadataQueue> mRequestQueue;
     std::unique_ptr<MetadataQueue> mResultQueue;  // for the processing thread
     std::atomic<bool> mClosed = false;
+    std::promise<void> mReleased;
 
     std::mutex mLock;
     std::map<int32_t, StreamInfo> mStreams GUARDED_BY(mLock);
@@ -206,6 +217,8 @@ class CameraSession : public ::aidl::android::hardware::camera::device::BnCamera
     std::unique_ptr<libcamera::CameraConfiguration> mConfiguration GUARDED_BY(mLock);
     std::unique_ptr<libcamera::FrameBufferAllocator> mAllocator GUARDED_BY(mLock);
     bool mRunning GUARDED_BY(mLock) = false;
+    std::chrono::steady_clock::time_point mLastRequest GUARDED_BY(mLock);
+    std::condition_variable mRunningChanged;  // or closed
 
     // These only change while no slot is in use
     Size mFrameSize;
@@ -227,6 +240,7 @@ class CameraSession : public ::aidl::android::hardware::camera::device::BnCamera
     // Last: their tasks use the others
     Worker mPhotoThread{"CameraPhoto"};
     Worker mProcessingThread{"CameraFrames"};
+    std::thread mIdleThread;
 };
 
 }  // namespace gts6lwifi

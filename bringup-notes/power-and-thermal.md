@@ -3,9 +3,22 @@
 Google's Pixel power HAL (libperfmgr) and thermal HAL, adapted and configured
 for this tablet's CPU clusters, GPU and thermistors: stock's touch, launch and
 game loading boosts, sustained performance mode, the touchscreen's game mode,
-and the charger slowed for heat. The skin temperature is moderate from 41
-degrees and severe from 43, as on stock, and critical from 45, two above severe
-as on the Pixel 4: the tablet then draws at most 30 frames per second.
+and the charger slowed for heat. The skin temperature is light from 38 degrees,
+moderate from 41 and severe from 43, as stock's steps, and critical from 45, two
+above severe as on the Pixel 4: the tablet then draws at most 30 frames per
+second. It is an emergency from 52, and Android shuts the tablet down from 56,
+both as on the Pixel 4 XL.
+
+For the skin's heat, stock's policy (`res/raw/siop_gts6lwifi_sm8150p.xml` in
+its SamsungDeviceHealthManagerService.apk) keeps the big and prime cores at
+1.71 GHz and the GPU at 427 MHz from 38 degrees until below 35, but while an
+app starts. So does ours. Not as stock:
+
+* Stock lets games go a step faster between 38 and 40 degrees, and lifts the
+  limit for some other uses; ours has one limit for all.
+* Stock limits the charging to 1 A from 38 degrees, but only with the screen
+  on, which the thermal HAL doesn't know. Ours limits it in two steps, at 41
+  and 43 degrees, screen on or off.
 
 See also: the kernel tree's bringup-notes/power-and-thermal.md, for the other tree's side, where it has one.
 
@@ -207,3 +220,47 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   which makes it smaller: more apps stay cached. It does so at most once an
   hour, only while the tablet is idle and its battery isn't low. The kernel
   has what it needs (CONFIG_ZRAM_MULTI_COMP, CONFIG_ZRAM_BACKEND_ZSTD).
+
+- 2026-12-27 `fd86a9d` **power: Let the kernel turn off the clocks nobody uses**
+  Not run on the tablet yet. If something stops working with it, or the screen
+  stays black, boot with `clk_ignore_unused` again: a driver then lacks a
+  clock that the bootloader had left on. `/sys/kernel/debug/clk/clk_summary`
+  lists the clocks that are on.
+
+- 2026-12-27 `9c1505b` **power: Don't run the small cores below 672 MHz, as stock**
+  This and the next two are from stock's `/vendor/bin/init.qcom.post_boot.sh`.
+  Not run on the tablet yet.
+
+- 2026-12-27 `05a15e3` **power: Let background tasks use all four small cores, as stock**
+
+- 2026-12-27 `160249f` **power: Read one page at a time from the compressed swap, as stock**
+
+- 2026-12-27 `e0f0c3d` **BoardConfig: Two of GKI's kernel options**
+  Less accounting on each task switch, and a few MB of memory.
+
+- 2026-12-27 `71ee20b` **thermal: Take the skin temperature's weights from this tablet's stock**
+  They were LineageOS's for the LTE model, with the Wi-Fi power amplifier's
+  thermistor among them. This model's stock has its own in
+  /vendor/etc/mercury.json, for the front and the back, from the AP's, the
+  battery's and the charger's temperatures. Not run on the tablet yet.
+
+- 2026-12-27 `10d1dff` **power, thermal: Slow the CPU and the GPU for the skin's heat, as stock**
+  Only the charger was slowed for it, so a long load could heat the tablet's
+  surface well past stock's. Not run on the tablet yet.
+
+- 2026-12-27 `ae92186` **thermal: Drop the power amplifier's temperature**
+  Its thermistor has read -20 degrees, the end of its table, in every boot, as
+  if nothing were connected, and this model's skin temperature doesn't use it.
+  The kernel drops its zone, too, and the HAL doesn't start if a zone of its
+  configuration is missing: this change has to come first.
+
+- 2026-12-27 `53e241b` **thermal: Set all of the skin's thresholds, as Android's tests want**
+  VTS's SkinTemperatureThresholdsTest wants each one, from light to shutdown.
+  From 38 degrees on, apps and Android's job scheduler are now told, too: it
+  holds back the least important background jobs. The limits at 38 degrees
+  worked on the tablet with a sensor of their own; not run on the tablet with
+  the skin's yet.
+
+- 2026-12-27 `2126fde` **power: Add the fixed performance mode**
+  The power HAL's test failed for want of it on the tablet (build 161). Not
+  run again yet.

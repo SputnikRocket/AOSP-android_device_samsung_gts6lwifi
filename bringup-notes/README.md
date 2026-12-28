@@ -13,21 +13,21 @@ instead, for the HALs that will use the [secure world](secure-world.md).
 | [Display](display.md) | 45 |
 | [Touchscreen](touchscreen.md) | 3 |
 | [S Pen](s-pen.md) | 0 |
-| [GPU](gpu.md) | 15 |
-| [Video codecs](video-codecs.md) | 26 |
-| [Cameras](cameras.md) | 14 |
-| [Audio](audio.md) | 60 |
-| [USB-C and DisplayPort](usb-c-and-displayport.md) | 13 |
-| [Battery and charging](battery-and-charging.md) | 23 |
-| [Wi-Fi](wifi.md) | 21 |
-| [Bluetooth](bluetooth.md) | 14 |
+| [GPU](gpu.md) | 16 |
+| [Video codecs](video-codecs.md) | 29 |
+| [Cameras](cameras.md) | 24 |
+| [Audio](audio.md) | 62 |
+| [USB-C and DisplayPort](usb-c-and-displayport.md) | 14 |
+| [Battery and charging](battery-and-charging.md) | 27 |
+| [Wi-Fi](wifi.md) | 22 |
+| [Bluetooth](bluetooth.md) | 22 |
 | [Remote processors](remote-processors.md) | 12 |
-| [Location](location.md) | 11 |
-| [Sensors](sensors.md) | 31 |
+| [Location](location.md) | 12 |
+| [Sensors](sensors.md) | 41 |
 | [Secure world](secure-world.md) | 3 |
 | [Vibrator](vibrator.md) | 12 |
 | [Keys and cover](keys-and-cover.md) | 8 |
-| [Storage](storage.md) | 22 |
-| [Power and thermal](power-and-thermal.md) | 27 |
-| [Boot and diagnostics](boot-and-diagnostics.md) | 23 |
-| [Build and CI](build-and-ci.md) | 26 |
+| [Storage](storage.md) | 26 |
+| [Power and thermal](power-and-thermal.md) | 38 |
+| [Boot and diagnostics](boot-and-diagnostics.md) | 25 |
+| [Build and CI](build-and-ci.md) | 33 |

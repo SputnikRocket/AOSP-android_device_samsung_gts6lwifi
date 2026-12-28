@@ -120,13 +120,6 @@
             "Multiplier": 0.001
         },
         {
-            "Name": "pa-thermal",
-            "Type": "POWER_AMPLIFIER",
-            "HotThreshold": ["NAN", "NAN", "NAN", "NAN", "NAN", "NAN", "NAN"],
-            "VrThreshold": "NAN",
-            "Multiplier": 0.001
-        },
-        {
             "Name": "charger-thermal",
             "Type": "UNKNOWN",
             "Hidden": true,
@@ -144,7 +137,7 @@
         {
             "Name": "sm5705-fuel-gauge",
             "Type": "BATTERY",
-            "HotThreshold": ["NAN", "NAN", "NAN", 80.0, "NAN", "NAN", 90.0],
+            "HotThreshold": ["NAN", "NAN", "NAN", 50.0, "NAN", "NAN", 80.0],
             "VrThreshold": "NAN",
             "Multiplier": 0.001
         },
@@ -154,9 +147,9 @@
             "Hidden": true,
             "VirtualSensor": true,
             "Formula": "WEIGHTED_AVG",
-            "Combination": ["ap-thermal", "sm5705-fuel-gauge", "charger-thermal", "pa-thermal"],
-            "Coefficient": ["0.297681", "0.213250", "-0.002795", "0.407237"],
-            "Offset": 2880.1,
+            "Combination": ["ap-thermal", "sm5705-fuel-gauge", "charger-thermal"],
+            "Coefficient": ["0.340653", "0.665184", "-0.004124"],
+            "Offset": 806.2,
             "HotThreshold": ["NAN", "NAN", "NAN", "NAN", "NAN", "NAN", "NAN"],
             "VrThreshold": "NAN",
             "Multiplier": 0.001
@@ -167,9 +160,9 @@
             "Hidden": true,
             "VirtualSensor": true,
             "Formula": "WEIGHTED_AVG",
-            "Combination": ["ap-thermal", "sm5705-fuel-gauge", "charger-thermal", "pa-thermal"],
-            "Coefficient": ["0.276954", "0.371262", "0.062073", "0.213835"],
-            "Offset": 2313.8,
+            "Combination": ["ap-thermal", "sm5705-fuel-gauge", "charger-thermal"],
+            "Coefficient": ["0.300516", "0.578930", "0.069002"],
+            "Offset": 1844.7,
             "HotThreshold": ["NAN", "NAN", "NAN", "NAN", "NAN", "NAN", "NAN"],
             "VrThreshold": "NAN",
             "Multiplier": 0.001
@@ -180,10 +173,11 @@
             "VirtualSensor": true,
             "Formula": "MAXIMUM",
             "Monitor": true,
+            "SendPowerHint": true,
             "Combination": ["skin-front", "skin-back"],
             "Coefficient": ["1.0", "1.0"],
-            "HotThreshold": ["NAN", "NAN", 41.0, 43.0, 45.0, "NAN", "NAN"],
-            "HotHysteresis": [0.0, 0.0, 2.0, 2.0, 2.0, 0.0, 0.0],
+            "HotThreshold": ["NAN", 38.0, 41.0, 43.0, 45.0, 52.0, 56.0],
+            "HotHysteresis": [0.0, 3.0, 2.0, 2.0, 2.0, 2.0, 2.0],
             "VrThreshold": "NAN",
             "Multiplier": 0.001,
             "PollingDelay": 10000,

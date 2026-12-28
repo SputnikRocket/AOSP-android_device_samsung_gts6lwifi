@@ -22,7 +22,8 @@ package {
 // four speakers, which play stereo, or each its own part of sound with more
 // channels, as the screen is turned (StreamOutSpeakers.cpp), with the stock
 // firmware's tuning for them (SpeakerDsp.h), protected by their amplifiers'
-// DSPs (SpeakerAmps.h); the two microphones (StreamInMics.cpp); and an
+// DSPs (SpeakerAmps.h); the two microphones (StreamInMics.cpp), with the stock
+// firmware's processing for recordings (MicTuning.h); and an
 // external display's speakers, over DisplayPort (StreamOutDisplayPort.cpp),
 // with music decoded by the ADSP (StreamOutDisplayPortOffload.cpp). Its
 // surround sound (SurroundSound.h) is for media on the speakers and for
@@ -81,6 +82,7 @@ cc_binary {
     srcs: [
         "BluetoothModule.cpp",
         "ChannelBed.cpp",
+        "MicTuning.cpp",
         "PrimaryModule.cpp",
         "SpeakerAmps.cpp",
         "SpeakerCalibration.cpp",
@@ -156,6 +158,23 @@ cc_test {
     srcs: [
         "SpeakerDsp.cpp",
         "SpeakerDspTest.cpp",
+        "SpeakerTuning.cpp",
+    ],
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+}
+
+// The microphones' tuning: the levels, the noise reduction and the limiter
+cc_test {
+    name: "gts6lwifi_mic_tuning_test",
+    host_supported: true,
+    srcs: [
+        "MicTuning.cpp",
+        "MicTuningTest.cpp",
+        "SpeakerDsp.cpp",
         "SpeakerTuning.cpp",
     ],
     cflags: [

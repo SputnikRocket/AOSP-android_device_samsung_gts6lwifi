@@ -19,6 +19,7 @@ python_library_host {
     ],
     libs: [
         "libcamera_mojom",
+        "libcamera_mojom_checks",
         "libcamera_mojom_diagnosis",
     ],
 }
@@ -66,10 +67,10 @@ python_binary_host {
 }
 
 genrule {
-    name: "libcamera_mojom_templates",
+    name: "libcamera_mojom_template_modules",
     srcs: ["generators/libcamera_templates/*.tmpl"],
     tools: ["libcamera_mojom_precompile"],
     cmd: "$(location libcamera_mojom_precompile) $(out) " +
-        "$$(dirname $(location generators/libcamera_templates/core_ipa_interface.h.tmpl))",
+        "$$(dirname $(in) | head -n 1)",
     out: ["libcamera_templates.zip"],
 }

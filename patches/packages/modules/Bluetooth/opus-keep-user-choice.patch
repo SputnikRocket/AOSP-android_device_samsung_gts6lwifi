@@ -1,0 +1,50 @@
+Bluetooth: Keep Opus if the user picked it
+
+Opus is Android's codec for low latency. Whenever a stream starts without
+that being asked for, the stack turns it off again, and doesn't look at who
+turned it on: chosen in the developer options, it was gone with the next
+sound.
+
+Only turn it off if the stack had turned it on for low latency itself.
+
+---
+diff --git a/system/btif/src/btif_av.cc b/system/btif/src/btif_av.cc
+index 3d2a723..987a6ab 100644
+--- a/system/btif/src/btif_av.cc
++++ b/system/btif/src/btif_av.cc
+@@ -386,6 +386,9 @@ public:
+   bool GetLowLatencyMode() const { return is_low_latency_mode_; }
+   void SetLowLatencyMode(bool is_low_latency_mode) { is_low_latency_mode_ = is_low_latency_mode; }
+ 
++  bool IsLowLatencyCodecSet() const { return is_low_latency_codec_set_; }
++  void SetLowLatencyCodecSet(bool is_set) { is_low_latency_codec_set_ = is_set; }
++
+   BtStatus SetReconfigureStreamData(btif_av_reconfig_req_t&& req) {
+     if (reconfig_req_ != std::nullopt) {
+       log::error("Reconfiguration already in progress");
+@@ -416,6 +419,7 @@ private:
+   bool mandatory_codec_preferred_ = false;
+   bool use_latency_mode_ = false;
+   bool is_low_latency_mode_ = false;
++  bool is_low_latency_codec_set_ = false;  // For low latency, not by the user
+   std::optional<btif_av_reconfig_req_t> reconfig_req_;
+ };
+ 
+@@ -905,7 +909,8 @@ static void btif_av_source_set_low_latency_codec_handler_delayed(bool is_low_lat
+     return;
+   }
+ 
+-  if (!is_low_latency && active_codec_config->codecIndex() != BTAV_A2DP_CODEC_INDEX_SOURCE_OPUS) {
++  if (!is_low_latency && (active_codec_config->codecIndex() != BTAV_A2DP_CODEC_INDEX_SOURCE_OPUS ||
++                          !peer->IsLowLatencyCodecSet())) {
+     log::debug("Low latency codec not required.", peer->PeerAddress());
+     return;
+   }
+@@ -925,6 +930,7 @@ static void btif_av_source_set_low_latency_codec_handler_delayed(bool is_low_lat
+     log::error("SetPeerReconfigureStreamData failed, status: {}", status);
+     return;
+   }
++  peer->SetLowLatencyCodecSet(is_low_latency);
+ 
+   BtifAvEvent btif_av_event(tBTA_AV_EVT::RECONFIGURE_REQ, nullptr, 0);
+   btif_av_handle_event(AVDT_TSEP_SNK, peer->PeerAddress(), kBtaHandleUnknown, btif_av_event);

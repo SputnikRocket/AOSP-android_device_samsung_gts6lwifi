@@ -146,3 +146,12 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-25 `facc73d` **sepolicy: Three libraries and a directory that are needed after all**
   Labels that the cleanup of db845c's policy had taken out: apps couldn't have
   loaded Mesa with SELinux enforcing.
+
+- 2026-12-27 `6a1de9f` **init: Restart the tablet when the kernel hangs**
+  After 20 to 30 s, by the hardware watchdog. Not seen on the tablet yet. To
+  test it, stop what feeds it, as root: `kill -STOP $(pidof watchdogd)`.
+
+- 2026-12-27 `8526f32` **BoardConfig: Enforce the SELinux policy**
+  Permissive until now. The tests on the tablet passed with `setenforce 1`,
+  but it hasn't been started this way yet. If it doesn't start, a boot.img
+  built with `TARGET_SELINUX_PERMISSIVE=true` goes back.

@@ -22,6 +22,25 @@ on early-fs
     mkdir /mnt/vendor/persist 0755 root root
 
 on fs
+    # The factory's data, on three of stock's partitions, never to be written.
+    # The kernel refuses writes to them from here on, root's too. Not in the
+    # fstab, whose ext4 partitions init mounts writable first, and has checked,
+    # if they weren't cleanly unmounted. noload leaves the journal alone, and
+    # doesn't mind one that would have to be replayed.
+    # toybox's blockdev takes one device at a time.
+    exec u:r:gts6lwifi_setro:s0 -- /vendor/bin/blockdev --setro /dev/block/by-name/persist
+    exec u:r:gts6lwifi_setro:s0 -- /vendor/bin/blockdev --setro /dev/block/by-name/sec_efs
+    exec u:r:gts6lwifi_setro:s0 -- /vendor/bin/blockdev --setro /dev/block/by-name/efs
+    # The sensors' registry
+    mount ext4 /dev/block/by-name/persist /mnt/vendor/persist ro nosuid nodev noexec noatime noload,context=u:object_r:gts6lwifi_persist_file:s0
+    # Samsung's /efs: the speakers' calibration (cirrus/), which the audio HAL
+    # reads. Its owners and modes are stock's, so the HAL (audioserver) can't
+    # read the rest. Named after the partition: /mnt/vendor/efs is another one.
+    mount ext4 /dev/block/by-name/sec_efs /mnt/vendor/sec_efs ro nosuid nodev noexec noatime noload,context=u:object_r:gts6lwifi_efs_file:s0
+    # Stock's /mnt/vendor/efs: the factory's Bluetooth address (bluetooth/),
+    # which set_bdaddr.sh reads, and Wi-Fi address (wifi/), below
+    mount ext4 /dev/block/by-name/efs /mnt/vendor/efs ro nosuid nodev noexec noatime noload,context=u:object_r:gts6lwifi_vendor_efs_file:s0
+
     mount_all /vendor/etc/fstab.${ro.hardware} --early
 
 on post-fs
@@ -47,6 +66,9 @@ on late-fs
 on post-fs-data
     # rmtfs and tqftpserv serve the modem (which also runs the WLAN firmware)
     mkdir /data/vendor/tmp
+    # The factory's Wi-Fi address, which the WLAN driver takes as the WLAN
+    # firmware starts: before the modem does. The driver checks it.
+    copy /mnt/vendor/efs/wifi/.mac.info /sys/module/ath10k_core/parameters/mac_address
     start tqftpserv
     start rmtfs
 
@@ -59,6 +81,9 @@ on boot
     # Stock's swappiness: unused apps' memory goes to zram sooner, rather
     # than code and data that would have to be read back from storage
     write /proc/sys/vm/swappiness 130
+    # One page at a time from zram, also stock's: reading its neighbours ahead
+    # saves a disk's seeks, but only costs zram's decompression
+    write /proc/sys/vm/page-cluster 0
 
 on property:sys.boot_completed=1
     # Kryo 485: cores 0-3 are the small ones, 4-6 big, 7 the prime core.
@@ -66,7 +91,7 @@ on property:sys.boot_completed=1
     # on the small cores, as stock has it, rather than on all eight
     write /dev/cpuset/foreground/cpus 0-6
     write /dev/cpuset/top-app/cpus 0-7
-    write /dev/cpuset/background/cpus 0-1
+    write /dev/cpuset/background/cpus 0-3
     write /dev/cpuset/system-background/cpus 0-3
     write /dev/cpuset/restricted/cpus 0-3
     # The kernel's console is behind Android's display from here on, but
@@ -134,3 +159,11 @@ service tqftpserv /vendor/bin/tqftpserv-gts6lwifi
     oneshot
     stdio_to_kmsg
 
+# Restarts the tablet when the kernel hangs: pings the hardware watchdog every
+# 10 s, which acts 20 s after a ping is due. The driver stops it for suspend,
+# and init keeps this running through a shutdown.
+service watchdogd /system/bin/watchdogd 10 20
+    class core
+    user root
+    group root
+    capabilities
