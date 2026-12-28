@@ -427,16 +427,21 @@ PRODUCT_PACKAGES += \
 
 # The sensors HAL: AOSP's multi-HAL, with this device's sub-HALs, which
 # hals.conf lists: for the sensor core (sensors/hal), for the grip sensors,
-# which the kernel drives (sensors/grip), and for the S Pen (sensors/spen)
+# which the kernel drives (sensors/grip), and for the S Pen (sensors/spen).
+# AOSP's own brings the sensors of Bluetooth and USB devices, such as
+# headphones that track the head.
 PRODUCT_PACKAGES += \
     android.hardware.sensors-service.multihal \
+    sensors.dynamic_sensor_hal \
     sensors.grip.gts6lwifi \
     sensors.spen.gts6lwifi \
     sensors.ssc.gts6lwifi \
     sensors.ssc.gts6lwifi.hals.conf
 
-# The sensors stock declares (as LineageOS's tree for the LTE model does)
+# The sensors stock declares (as LineageOS's tree for the LTE model does), and
+# head trackers
 PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.sensor.dynamic.head_tracker.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.dynamic.head_tracker.xml \
     frameworks/native/data/etc/android.hardware.sensor.gyroscope.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.gyroscope.xml \
     frameworks/native/data/etc/android.hardware.sensor.light.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.light.xml \
     frameworks/native/data/etc/android.hardware.sensor.stepcounter.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.stepcounter.xml \
