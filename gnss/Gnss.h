@@ -16,11 +16,15 @@
 
 #pragma once
 
+#include <atomic>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include <aidl/android/hardware/gnss/BnGnss.h>
+#include <android-base/thread_annotations.h>
 
 #include "CallbackHolder.h"
 #include "GnssBatching.h"
@@ -28,7 +32,9 @@
 #include "GnssDebug.h"
 #include "GnssGeofence.h"
 #include "GnssMeasurementInterface.h"
+#include "GnssPowerIndication.h"
 #include "GnssPsds.h"
+#include "GnssVisibilityControl.h"
 #include "LocEngine.h"
 #include "MinimalExtensions.h"
 
@@ -96,6 +102,7 @@ class Gnss : public aidl::android::hardware::gnss::BnGnss, private LocEngine::Li
                       const std::vector<SatelliteSignal>& used) override;
     void OnNmea(const std::string& sentence) override;
     void OnMeasurements(const MeasurementReport& report) override;
+    void OnSatelliteOrbit(const SatelliteOrbit& orbit) override;
     void OnTimeRequest() override;
     void OnPositionRequest() override;
     void OnOrbitsRequest() override;
@@ -103,7 +110,12 @@ class Gnss : public aidl::android::hardware::gnss::BnGnss, private LocEngine::Li
     void OnBatch(const std::vector<PositionReport>& reports) override;
     void OnGeofenceBreach(int id, const GeofenceBreach& breach) override;
     void OnGeofenceAvailability(bool available) override;
+    void OnEnergy(std::optional<double> energy_mj) override;
 
+    // Tells the framework of signals that the engine wasn't known to take
+    void LearnSignals(const std::vector<SatelliteInfo>& satellites) EXCLUDES(signals_mutex_);
+    void ReportCapabilities();
+    void ReportSignals() EXCLUDES(signals_mutex_);
     void ReportStatus(aidl_gnss::IGnssCallback::GnssStatusValue status);
 
     CallbackHolder<aidl_gnss::IGnssCallback> callback_;
@@ -111,7 +123,13 @@ class Gnss : public aidl::android::hardware::gnss::BnGnss, private LocEngine::Li
     const std::shared_ptr<GnssDebug> debug_;
     const std::shared_ptr<GnssGeofence> geofence_;
     const std::shared_ptr<GnssMeasurementInterface> measurement_;
+    const std::shared_ptr<GnssPowerIndication> power_;
     const std::shared_ptr<GnssPsds> psds_;
+
+    std::atomic<bool> has_orbits_ = false;
+
+    std::mutex signals_mutex_;
+    std::vector<Signal> signals_ GUARDED_BY(signals_mutex_);
 
     // Last, for its thread to stop before the rest goes
     LocEngine engine_;

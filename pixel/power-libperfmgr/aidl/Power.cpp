@@ -26,9 +26,11 @@
 #include <fmq/AidlMessageQueue.h>
 #include <fmq/EventFlag.h>
 #include <perfmgr/HintManager.h>
+#include <sched.h>
 #include <utils/Log.h>
 #include <utils/Trace.h>
 
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -261,8 +263,35 @@ binder_status_t Power::dump(int fd, const char **, uint32_t) {
     return STATUS_OK;
 }
 
-ndk::ScopedAStatus Power::getCpuHeadroom(const CpuHeadroomParams &_, CpuHeadroomResult *) {
-    return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
+ndk::ScopedAStatus Power::getCpuHeadroom(const CpuHeadroomParams &in_params,
+                                         CpuHeadroomResult *_aidl_return) {
+    if (in_params.tids.size() > static_cast<size_t>(mSupportInfo.headroom.cpuMaxTidCount)) {
+        return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
+    }
+
+    // The CPUs that the threads may use, by their affinity and their cpuset
+    std::optional<cpu_set_t> cpus;
+    for (const int32_t tid : in_params.tids) {
+        cpu_set_t allowed;
+        if (tid <= 0 || sched_getaffinity(tid, sizeof(allowed), &allowed) != 0) {
+            return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+        }
+        if (cpus && !CPU_EQUAL(&*cpus, &allowed)) {
+            return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
+        }
+        cpus = allowed;
+    }
+    if (!cpus) {
+        cpus.emplace();
+        for (int cpu = 0; cpu < CPU_SETSIZE; cpu++) {
+            CPU_SET(cpu, &*cpus);
+        }
+    }
+
+    _aidl_return->set<CpuHeadroomResult::globalHeadroom>(mCpuHeadroom.get(
+            *cpus, std::chrono::milliseconds(in_params.calculationWindowMillis),
+            in_params.calculationType == CpuHeadroomParams::CalculationType::AVERAGE));
+    return ndk::ScopedAStatus::ok();
 }
 
 ndk::ScopedAStatus Power::getGpuHeadroom(const GpuHeadroomParams &_, GpuHeadroomResult *) {

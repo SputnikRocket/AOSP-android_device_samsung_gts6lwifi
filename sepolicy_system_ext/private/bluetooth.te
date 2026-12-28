@@ -1,0 +1,2 @@
+# The high quality SBC, as the user set it (settings/)
+get_prop(bluetooth, gts6lwifi_settings_prop)
