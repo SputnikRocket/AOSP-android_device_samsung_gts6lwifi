@@ -37,3 +37,9 @@ modem:/image/				qcom/sm8150/samsung/gts6lwifi-modem/			gts6lwifi_modem
 # partition.)
 /firmware/cs35l41-dsp1-spk-prot.wmfw	cirrus/cs35l41-dsp1-spk-prot-samsung-gts6lwifi.wmfw	gts6lwifi_cs35l41-dsp1-spk-prot.wmfw
 /firmware/cs35l41-dsp1-spk-prot.bin	cirrus/cs35l41-dsp1-spk-prot-samsung-gts6lwifi.bin	gts6lwifi_cs35l41-dsp1-spk-prot.bin
+
+# The microphones' codec's DSP firmware, and its tuning: Cirrus's voice
+# control, which listens for a hotword. The kernel's CS48L32 driver loads them
+# when the audio HAL preloads the DSP.
+/firmware/cs48l32-dsp1-ctrl.wmfw	cirrus/cs48l32-dsp1-ctrl.wmfw				gts6lwifi_cs48l32-dsp1-ctrl.wmfw
+/firmware/cs48l32-dsp1-ctrl.bin		cirrus/cs48l32-dsp1-ctrl.bin				gts6lwifi_cs48l32-dsp1-ctrl.bin

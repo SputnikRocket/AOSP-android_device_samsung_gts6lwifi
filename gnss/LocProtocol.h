@@ -34,6 +34,7 @@
  * it went.
  */
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -75,9 +76,13 @@ enum LocMessage : uint16_t {
     kLocStopBatching = 0x007a,
     kLocReleaseBatch = 0x007b,
     kLocMeasurementReport = 0x0086,
+    kLocSatelliteOrbit = 0x0087,
     kLocSetMeasurementSystems = 0x0088,
     kLocInjectXtra = 0x00a7,
     kLocSetBlocklist = 0x00b6,
+    kLocGetEnergy = 0x00cc,
+    kLocSetSecondBand = 0x00e0,
+    kLocGetSecondBand = 0x00e1,
 };
 
 // What the service sends without being asked, to those who registered for it
@@ -92,6 +97,7 @@ enum LocEvent : uint64_t {
     kEventGeofenceBreach = 0x10000,
     kEventBatchFull = 0x80000,
     kEventMeasurements = 0x1000000,
+    kEventSatelliteOrbits = 0x2000000,
 };
 
 // How a request went: the service's own values, and ours above them
@@ -118,17 +124,24 @@ enum class LocStatus : uint32_t {
 
 const char* ToString(LocStatus status);
 
+// Whose requests for positions the engine refuses
 enum class LocLock : uint32_t {
     kNone = 1,
+    kNetwork = 3,  // those that come in over the mobile network
     kAll = 4,
+};
+
+enum class PowerMode : uint32_t {
+    kFullTracking = 1,  // the receiver stays on between measurements
+    kNormal = 2,
+    kLow = 4,  // for the background
 };
 
 struct SessionConfig {
     bool single = false;
     uint32_t interval_ms = 1000;
     uint32_t accuracy_m = 0;
-    // Keeps the receiver on between measurements
-    bool full_tracking = false;
+    PowerMode power = PowerMode::kNormal;
 
     bool operator==(const SessionConfig&) const = default;
 };
@@ -253,10 +266,65 @@ struct ReceiverClock {
     float drift_uncertainty_mps = 0;
 };
 
+// How much later one signal is measured than another that left at the same time
+struct SignalDelay {
+    std::optional<float> ms;
+    std::optional<float> uncertainty_ms;
+};
+
+// Between the main signals of two systems, or between a system's two bands.
+// The first one's time minus the second's.
+struct SignalDelays {
+    SignalDelay gps_glonass;
+    SignalDelay gps_beidou;
+    SignalDelay gps_galileo;
+    SignalDelay gps_navic;
+    SignalDelay gps_l1_l5;
+    SignalDelay galileo_e1_e5a;
+    SignalDelay beidou_b1i_b1c;
+    SignalDelay beidou_b1i_b2a;
+};
+
+// How much the receiver amplifies the band of a signal: less, the more noise
+// there is
+struct ReceiverGain {
+    SatelliteSystem system = SatelliteSystem::kUnknown;
+    Signal signal = Signal::kGpsL1Ca;
+    float db = 0;
+};
+
 struct MeasurementReport {
     ReceiverClock clock;
     bool full_tracking = false;
     std::vector<SignalMeasurement> measurements;
+    SignalDelays delays;
+    std::vector<ReceiverGain> gains;
+};
+
+// Where a satellite is around a time, in WGS 84's earth-fixed coordinates, and
+// what its clock is off by
+struct SatelliteOrbit {
+    enum class Source {
+        kUnknown,
+        kSatellite,
+        kPredicted,  // XTRA
+    };
+    using Polynomial = std::array<double, 4>;
+
+    Satellite satellite;
+    // In the system's own time. Which day or week it's in differs between
+    // systems, so it's only good within those.
+    double reference_time_s = 0;
+    // Of the seconds since then
+    std::array<Polynomial, 3> position_m = {};
+    Polynomial clock_bias_ms = {};
+    float uncertainty_m = 0;
+    // On the way from there to here, and how they change
+    std::optional<float> ionosphere_m;
+    float ionosphere_mps = 0;
+    std::optional<float> troposphere_m;
+    std::optional<uint16_t> issue_of_data;
+    Source source = Source::kUnknown;
 };
 
 struct GeofenceConfig {
@@ -327,6 +395,8 @@ std::optional<uint16_t> DecodeResponseError(const QmiFields& fields);
 LocStatus DecodeStatus(const QmiFields& fields);
 PositionReport DecodePositionReport(const QmiFields& fields);
 std::vector<SatelliteInfo> DecodeSatelliteReport(const QmiFields& fields);
+// Nothing if it lacks something that a position needs
+std::optional<SatelliteOrbit> DecodeSatelliteOrbit(const QmiFields& fields);
 std::string DecodeNmea(const QmiFields& fields);
 std::optional<OrbitLimits> DecodeOrbitsRequest(const QmiFields& fields);
 // Whether geofences are watched. Nothing if the alert is about something else.
@@ -334,6 +404,10 @@ std::optional<bool> DecodeGeofenceAlert(const QmiFields& fields);
 std::optional<GeofenceBreach> DecodeGeofenceBreach(const QmiFields& fields);
 // The answers to these requests
 std::optional<uint32_t> DecodeAddGeofence(const QmiFields& fields);  // the modem's ID for it
+// Whether the engine takes the second band, such as L5, of every system
+std::optional<bool> DecodeGetSecondBand(const QmiFields& fields);
+// What the engine has used since the tablet's first start ever, in millijoules
+std::optional<double> DecodeGetEnergy(const QmiFields& fields);
 uint32_t DecodeGetBatchSize(const QmiFields& fields);
 std::vector<PositionReport> DecodeReadBatch(const QmiFields& fields);
 
@@ -346,7 +420,10 @@ std::vector<uint8_t> EncodeInjectPosition(double latitude, double longitude, flo
 std::vector<uint8_t> EncodeSetEngineLock(LocLock lock);
 std::vector<uint8_t> EncodeSetNmeaTypes();
 std::vector<uint8_t> EncodeSetStandaloneMode();
+// Those to report measurements and orbits of
 std::vector<uint8_t> EncodeSetMeasurementSystems();
+// Of every system
+std::vector<uint8_t> EncodeEnableSecondBand();
 // In place of the one before
 std::vector<uint8_t> EncodeSetBlocklist(const SatelliteBlocklist& blocklist);
 // Both kLocInjectOrbits' and kLocInjectXtra's. Parts count from 1.

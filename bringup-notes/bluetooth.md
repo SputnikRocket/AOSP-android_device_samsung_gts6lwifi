@@ -5,7 +5,9 @@ device's address set at boot. The stack encodes music on the CPU: SBC, AAC,
 Opus, aptX, aptX HD, aptX Low Latency, aptX Adaptive and Samsung's SSC
 (patches), LDAC and LHDC 5. Calls take their sound over HCI, in CVSD, mSBC or
 LC3 (to be tested). No LE Audio: by the log of build 163, the controller has no
-isochronous channels.
+isochronous channels. Off at first, in the tablet's settings: SBC at a higher
+bit rate, music on two headphones at once, and the tablet as a speaker for other
+devices (all to be tested).
 
 See also: the kernel tree's bringup-notes/bluetooth.md, for the other tree's side, where it has one.
 
@@ -139,3 +141,22 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   The codec's first release, with an encoder of our own: a patch to the
   Bluetooth stack. Tried on a PC, where its frames were compared to the bit with
   those of stock's encoder. To be tested with headphones.
+
+- 2026-12-28 `559facb` **bluetooth: Offer high quality SBC**
+  SBC's Dual Channel mode, at up to 552 kbit/s instead of 328, for devices with
+  nothing better: a patch to the Bluetooth stack and a switch in the tablet's
+  settings. Tried on a PC with the stack's SBC sources: 14 dB less noise with
+  pink noise in stereo. To be tested with headphones, as some don't cope.
+
+- 2026-12-28 `814ff70` **bluetooth: Let the tablet be a Bluetooth speaker**
+  AOSP's A2DP sink and AVRCP controller, off unless turned on in the tablet's
+  settings, with the audio focus taken as the sound starts. To be tested. If the
+  sound stays silent, suspect the overlay for the focus
+  (rro_overlays/BluetoothOverlay).
+
+- 2026-12-28 `57beaaf` **bluetooth: Play to two headphones at once**
+  Stock's Dual Audio, off unless turned on in the tablet's settings: a patch to
+  the Bluetooth stack. Only its check of which devices can share a stream was
+  tried on a PC. To be tested with two headphones: if the second stays silent,
+  look for "active_peer" and "Dual Audio" in the log. It isn't started if its
+  highest bitpool is below the active one's.

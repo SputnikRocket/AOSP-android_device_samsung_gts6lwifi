@@ -1,0 +1,491 @@
+Bluetooth: Stream to two headphones at once
+
+Android's Bluetooth stack keeps two headphones connected, but only sends sound
+to the active one. Its AVDTP and BTA layers still can send the same packets to
+several streams. Use that if persist.bluetooth.a2dp_dual_audio is set: as the
+active device's stream starts, start the one of another connected device that
+can decode the same packets, and suspend it when the active one's ends.
+
+The encoder runs once, for the active device, so everything has to suit both:
+only SBC is negotiated, as every sink has it, and the packets are sized for the
+device with the lower limits. A device whose highest bitpool is below that of
+the active one stays silent. The second device's volume isn't controlled from
+here, as Android sends the volume to the active device.
+
+Samsung's stack does the same (Dual Audio).
+
+---
+diff --git a/system/btif/co/bta_av_co.cc b/system/btif/co/bta_av_co.cc
+index d20a32d..8cca1eb 100644
+--- a/system/btif/co/bta_av_co.cc
++++ b/system/btif/co/bta_av_co.cc
+@@ -55,6 +55,7 @@
+ #include "stack/include/a2dp_constants.h"
+ #include "stack/include/a2dp_ext.h"
+ #include "stack/include/a2dp_hardware_codec_manager.h"
++#include "stack/include/a2dp_sbc.h"
+ #include "stack/include/a2dp_vendor.h"
+ #include "stack/include/avdt_api.h"
+ #include "stack/include/bt_hdr.h"
+@@ -770,22 +771,30 @@ void BtaAvCo::GetPeerEncoderParameters(const RawAddress& peer_address,
+ 
+   std::lock_guard<std::recursive_mutex> lock(peer_cache_->codec_lock_);
+ 
++  const bool dual_audio = btif_av_is_dual_audio_enabled();
++  bool is_edr = btif_av_is_peer_edr(peer_address, A2dpType::kSource);
++  bool supports_3mbps = btif_av_peer_supports_3mbps(peer_address, A2dpType::kSource);
++
+   // Compute the MTU
+   for (size_t i = 0; i < BTA_AV_CO_NUM_ELEMENTS(peer_cache_->peers_); i++) {
+     const BtaAvCoPeer* p_peer = &peer_cache_->peers_[i];
+     if (!p_peer->opened) {
+       continue;
+     }
+-    if (p_peer->addr != peer_address) {
++    // Packets for Dual Audio have to suit every sink that may get them
++    const bool is_dual_audio_peer = dual_audio && p_peer->p_sink != nullptr;
++    if (p_peer->addr != peer_address && !is_dual_audio_peer) {
+       continue;
+     }
+     if (p_peer->mtu < min_mtu) {
+       min_mtu = p_peer->mtu;
+     }
++    is_edr &= btif_av_is_peer_edr(p_peer->addr, A2dpType::kSource);
++    supports_3mbps &= btif_av_peer_supports_3mbps(p_peer->addr, A2dpType::kSource);
+   }
+   p_peer_params->peer_mtu = min_mtu;
+-  p_peer_params->is_peer_edr = btif_av_is_peer_edr(peer_address, A2dpType::kSource);
+-  p_peer_params->peer_supports_3mbps = btif_av_peer_supports_3mbps(peer_address, A2dpType::kSource);
++  p_peer_params->is_peer_edr = is_edr;
++  p_peer_params->peer_supports_3mbps = supports_3mbps;
+   log::debug("peer_address={} peer_mtu={} is_peer_edr={} peer_supports_3mbps={}", peer_address,
+              p_peer_params->peer_mtu, p_peer_params->is_peer_edr,
+              p_peer_params->peer_supports_3mbps);
+@@ -1196,10 +1205,15 @@ const BtaAvCoSep* BtaAvCo::SelectSourceCodec(BtaAvCoPeer* p_peer) {
+   // Query the preferred codec configuration for software codecs.
+   auto ordered_source_codecs = p_peer->GetCodecs()->orderedSourceCodecs();
+   A2dpCodecConfig* software_codec_config = nullptr;
++  const bool dual_audio = btif_av_is_dual_audio_enabled();
+   for (const auto& iter : ordered_source_codecs) {
+     if (iter->isHardwareProviderCodec()) {
+       continue;
+     }
++    // Dual Audio needs a codec that every sink has
++    if (dual_audio && iter->codecIndex() != BTAV_A2DP_CODEC_INDEX_SOURCE_SBC) {
++      continue;
++    }
+ 
+     // Find the peer Sink for the codec
+     uint8_t new_codec_config[AVDT_CODEC_SIZE];
+@@ -1706,6 +1720,14 @@ void bta_av_co_set_optional_codecs_enabled(const RawAddress& peer_address, bool
+ 
+ void btif_a2dp_codec_debug_dump(int fd) { bta_av_co_cb.DebugDump(fd); }
+ 
++bool bta_av_co_can_share_stream(const RawAddress& stream_address, const RawAddress& peer_address) {
++  std::lock_guard<std::recursive_mutex> lock(bta_av_co_cb.peer_cache_->codec_lock_);
++  BtaAvCoPeer* p_stream_peer = bta_av_co_cb.peer_cache_->FindPeer(stream_address);
++  BtaAvCoPeer* p_peer = bta_av_co_cb.peer_cache_->FindPeer(peer_address);
++  return p_stream_peer != nullptr && p_peer != nullptr && p_stream_peer->opened && p_peer->opened &&
++         A2DP_CanDecodeStreamSbc(p_peer->getCodecConfig(), p_stream_peer->getCodecConfig());
++}
++
+ uint8_t* bta_av_co_get_codec_config(const RawAddress& peer_address) {
+   BtaAvCoPeer* p_peer = bta_av_co_cb.peer_cache_->FindPeer(peer_address);
+   if (p_peer != nullptr) {
+diff --git a/system/btif/include/btif_av.h b/system/btif/include/btif_av.h
+index d13d21a..c77a197 100644
+--- a/system/btif/include/btif_av.h
++++ b/system/btif/include/btif_av.h
+@@ -388,6 +388,14 @@ void btif_av_connect_sink_delayed(uint8_t handle, const RawAddress& peer_address
+  */
+ bool btif_av_both_enable(void);
+ bool btif_av_src_sink_coexist_enabled(void);
++
++/**
++ * Check whether the user wants Dual Audio: music for two connected A2DP Sink
++ * devices at once.
++ *
++ * @return true if Dual Audio is enabled
++ */
++bool btif_av_is_dual_audio_enabled(void);
+ bool btif_av_peer_is_connected_sink(const RawAddress& peer_address);
+ bool btif_av_peer_is_connected_source(const RawAddress& peer_address);
+ bool btif_av_peer_is_sink(const RawAddress& peer_address);
+diff --git a/system/btif/include/btif_av_co.h b/system/btif/include/btif_av_co.h
+index 18e14a8..9075ba6 100644
+--- a/system/btif/include/btif_av_co.h
++++ b/system/btif/include/btif_av_co.h
+@@ -115,6 +115,16 @@ void btif_a2dp_codec_debug_dump(int fd);
+  */
+ uint8_t* bta_av_co_get_codec_config(const RawAddress& peer_address);
+ 
++/**
++ * Check whether a peer can play the packets that are made for another one, for
++ * Dual Audio.
++ *
++ * @param stream_address the address of the peer that the packets are made for
++ * @param peer_address the address of the other peer
++ * @return true if the other peer can play them
++ */
++bool bta_av_co_can_share_stream(const RawAddress& stream_address, const RawAddress& peer_address);
++
+ /**
+  * Report the codec configuration change for a specific peer.
+  * This can be used to trigger a codec configuration update to the upper layers.
+diff --git a/system/btif/src/btif_av.cc b/system/btif/src/btif_av.cc
+index 987a6ab..2573119 100644
+--- a/system/btif/src/btif_av.cc
++++ b/system/btif/src/btif_av.cc
+@@ -289,6 +289,15 @@ public:
+    */
+   bool IsActivePeer() const { return PeerAddress() == ActivePeerAddress(); }
+ 
++  /**
++   * Check whether this peer is being started for Dual Audio, along with the
++   * active peer.
++   */
++  bool IsStartingDualAudio() const {
++    return IsSink() && !IsActivePeer() && CheckFlags(kFlagStarting) &&
++           btif_av_is_dual_audio_enabled();
++  }
++
+   /**
+    * Get the address of the active peer.
+    *
+@@ -615,6 +624,18 @@ public:
+    */
+   void DispatchSuspendStreamEvent(tBTA_AV_EVT event);
+ 
++  /**
++   * With Dual Audio, start the stream of one more connected peer that can play
++   * what is sent to the active peer. Does nothing unless the active peer
++   * streams.
++   */
++  void StartDualAudioPeer();
++
++  /**
++   * With Dual Audio, suspend the streams of all peers but the active one.
++   */
++  void SuspendDualAudioPeers();
++
+   /**
+    * Set peer reconfigure stream data.
+    *
+@@ -1415,6 +1436,53 @@ void BtifAvSource::DispatchSuspendStreamEvent(tBTA_AV_EVT event) {
+   }
+ }
+ 
++void BtifAvSource::StartDualAudioPeer() {
++  if (!btif_av_is_dual_audio_enabled() || !btif_av_stream_started_ready(A2dpType::kSource)) {
++    return;
++  }
++
++  std::vector<RawAddress> candidates;
++  {
++    std::lock_guard<std::recursive_mutex> lock(btifavsource_peers_lock_);
++    for (const auto& [peer_address, peer] : peers_) {
++      if (peer->IsActivePeer()) {
++        continue;
++      }
++      if (peer->StateMachine().StateId() == BtifAvStateMachine::kStateStarted ||
++          peer->CheckFlags(BtifAvPeer::kFlagStarting)) {
++        return;  // There is one already, or it will be back here once suspended
++      }
++      if (peer->StateMachine().StateId() == BtifAvStateMachine::kStateOpened &&
++          !peer->IsInSilenceMode() && !peer->CheckFlags(BtifAvPeer::kFlagReconfiguring)) {
++        candidates.push_back(peer_address);
++      }
++    }
++  }
++
++  // Without the lock: BtaAvCo takes it with its own lock held
++  for (const RawAddress& peer_address : candidates) {
++    if (bta_av_co_can_share_stream(active_peer_, peer_address)) {
++      log::info("peer={} active_peer={}", peer_address, active_peer_);
++      btif_av_source_dispatch_sm_event(peer_address, tBTA_AV_EVT::START_STREAM_REQ);
++      return;
++    }
++  }
++}
++
++void BtifAvSource::SuspendDualAudioPeers() {
++  if (!btif_av_is_dual_audio_enabled()) {
++    return;
++  }
++
++  std::lock_guard<std::recursive_mutex> lock(btifavsource_peers_lock_);
++  for (const auto& [peer_address, peer] : peers_) {
++    if (!peer->IsActivePeer() &&
++        peer->StateMachine().StateId() == BtifAvStateMachine::kStateStarted) {
++      btif_av_source_dispatch_sm_event(peer_address, tBTA_AV_EVT::SUSPEND_STREAM_REQ);
++    }
++  }
++}
++
+ void BtifAvSource::DeleteIdlePeers() {
+   std::lock_guard<std::recursive_mutex> lock(btifavsource_peers_lock_);
+   for (auto it = peers_.begin(); it != peers_.end();) {
+@@ -2376,11 +2444,15 @@ bool BtifAvStateMachine::StateOpened::ProcessEvent(tBTA_AV_EVT event, void* p_da
+       // If A2DP is Sink and call is active, then disconnect the AVDTP
+       // channel.
+       bool should_suspend = false;
++      // Started along with the active peer: the encoder and the audio HAL's
++      // request are the active peer's.
++      const bool is_dual_audio_peer = peer_.IsStartingDualAudio();
+       if (peer_.IsSink()) {
+         if (!peer_.CheckFlags(BtifAvPeer::kFlagStarting | BtifAvPeer::kFlagRemoteSuspended)) {
+           log::warn("Peer {} : trigger Suspend as remote initiated", peer_.PeerAddress());
+           should_suspend = true;
+-        } else if (!peer_.IsActivePeer()) {
++        } else if (!peer_.IsActivePeer() &&
++                   !(is_dual_audio_peer && btif_av_stream_started_ready(A2dpType::kSource))) {
+           log::warn("Peer {} : trigger Suspend as non-active", peer_.PeerAddress());
+           should_suspend = true;
+         }
+@@ -2391,7 +2463,10 @@ bool BtifAvStateMachine::StateOpened::ProcessEvent(tBTA_AV_EVT event, void* p_da
+ 
+       // Remain in Open state if status failed
+       if (p_av->start.status != BTA_AV_SUCCESS) {
+-        if (peer_.IsSink() && !should_suspend) {
++        if (is_dual_audio_peer) {
++          log::warn("Peer {} : cannot start Dual Audio", peer_.PeerAddress());
++          peer_.ClearFlags(BtifAvPeer::kFlagStarting);
++        } else if (peer_.IsSink() && !should_suspend) {
+           if (p_av->start.initiator) {
+             log::error("Peer {} A2DP start request failed", peer_.PeerAddress());
+             bluetooth::audio::a2dp::ack_stream_started(bluetooth::audio::a2dp::Status::FAILURE);
+@@ -2419,7 +2494,7 @@ bool BtifAvStateMachine::StateOpened::ProcessEvent(tBTA_AV_EVT event, void* p_da
+ 
+       peer_.StateMachine().TransitionTo(BtifAvStateMachine::kStateStarted);
+ 
+-      if (peer_.IsSink() && !should_suspend) {
++      if (peer_.IsSink() && !should_suspend && !is_dual_audio_peer) {
+         if (btif_a2dp_source_is_hal_offloading()) {
+           btif_av_stream_start_offload();
+         } else {
+@@ -2430,6 +2505,7 @@ bool BtifAvStateMachine::StateOpened::ProcessEvent(tBTA_AV_EVT event, void* p_da
+           if (p_av->start.initiator) {
+             bluetooth::audio::a2dp::ack_stream_started(bluetooth::audio::a2dp::Status::SUCCESS);
+           }
++          btif_av_source.StartDualAudioPeer();
+         }
+       }
+       break;
+@@ -2457,7 +2533,9 @@ bool BtifAvStateMachine::StateOpened::ProcessEvent(tBTA_AV_EVT event, void* p_da
+                                    BtifStatus(), BTA_AV_SUCCESS,
+                                    peer_.IsSource() ? A2dpType::kSink : A2dpType::kSource);
+       // Change state to Idle, send acknowledgement if start is pending
+-      if (com_android_bluetooth_flags_a2dp_defer_start_during_reconfig()) {
++      if (peer_.IsStartingDualAudio()) {
++        log::warn("Peer {} : closed while starting Dual Audio", peer_.PeerAddress());
++      } else if (com_android_bluetooth_flags_a2dp_defer_start_during_reconfig()) {
+         if (peer_.CheckFlags(BtifAvPeer::kFlagStarting | BtifAvPeer::kFlagPendingStart)) {
+           log::warn("Peer {} : failed pending start request", peer_.PeerAddress());
+           bluetooth::audio::a2dp::ack_stream_started(bluetooth::audio::a2dp::Status::FAILURE);
+@@ -2664,6 +2742,9 @@ void BtifAvStateMachine::StateStarted::OnEnter() {
+ 
+ void BtifAvStateMachine::StateStarted::OnExit() {
+   log::info("state=Started peer={}, flags={}", peer_.PeerAddress(), peer_.FlagsToString());
++  if (peer_.IsSink() && peer_.IsActivePeer()) {
++    btif_av_source.SuspendDualAudioPeers();
++  }
+   if (com_android_bluetooth_flags_a2dp_ack_start_failure_during_suspend() &&
+       peer_.CheckFlags(BtifAvPeer::kFlagPendingOffloadStart)) {
+     log::warn("Peer {} : bailing out pending offload start on Started state exit",
+@@ -2693,6 +2774,15 @@ bool BtifAvStateMachine::StateStarted::ProcessEvent(tBTA_AV_EVT event, void* p_d
+         if (!bluetooth::headset::IsCallIdle()) {
+           log::error("peer {} call in progress, do not start A2DP stream", peer_.PeerAddress());
+           status = bluetooth::audio::a2dp::Status::FAILURE;
++        } else if (btif_av_is_dual_audio_enabled() && !btif_a2dp_source_is_streaming()) {
++          // The stream was started for Dual Audio, with the encoder running for
++          // the peer that was active until now.
++          if (peer_.CheckFlags(BtifAvPeer::kFlagSuspending)) {
++            log::warn("peer {} is still suspending for Dual Audio", peer_.PeerAddress());
++            status = bluetooth::audio::a2dp::Status::FAILURE;
++          } else {
++            btif_a2dp_source_start_audio_req();
++          }
+         }
+         /* just ack back a local start request, do not start the media encoder since
+          * this is not for tBTA_AV_EVT::START. */
+@@ -2796,6 +2886,11 @@ bool BtifAvStateMachine::StateStarted::ProcessEvent(tBTA_AV_EVT event, void* p_d
+                               peer_.IsSource() ? A2dpType::kSink : A2dpType::kSource);
+       // Suspend completed, clear local pending flags while entering Opened
+       peer_.StateMachine().TransitionTo(BtifAvStateMachine::kStateOpened);
++
++      // The active peer may have started again in the meantime
++      if (p_av->suspend.initiator && peer_.IsSink() && !peer_.IsActivePeer()) {
++        btif_av_source.StartDualAudioPeer();
++      }
+     } break;
+ 
+     case tBTA_AV_EVT::STOP:
+@@ -3538,6 +3633,10 @@ static void btif_av_handle_bta_av_event(tAVDT_TSEP peer_sep, const BtifAvEvent&
+   btif_av_handle_event(peer_sep, peer_address, bta_handle, btif_av_event);
+ }
+ 
++bool btif_av_is_dual_audio_enabled(void) {
++  return bluetooth::os::GetSystemPropertyBool("persist.bluetooth.a2dp_dual_audio", false);
++}
++
+ bool btif_av_both_enable(void) { return btif_av_sink.Enabled() && btif_av_source.Enabled(); }
+ 
+ static bool is_a2dp_source_property_enabled(void) {
+diff --git a/system/stack/a2dp/a2dp_sbc.cc b/system/stack/a2dp/a2dp_sbc.cc
+index 98db122..90132a9 100644
+--- a/system/stack/a2dp/a2dp_sbc.cc
++++ b/system/stack/a2dp/a2dp_sbc.cc
+@@ -428,6 +428,24 @@ bool A2DP_CodecTypeEqualsSbc(const uint8_t* p_codec_info_a, const uint8_t* p_cod
+   return (codec_type_a == codec_type_b) && (codec_type_a == A2DP_MEDIA_CT_SBC);
+ }
+ 
++bool A2DP_CanDecodeStreamSbc(const uint8_t* p_codec_info, const uint8_t* p_stream_codec_info) {
++  tA2DP_SBC_CIE sbc_cie;
++  tA2DP_SBC_CIE stream_cie;
++
++  if (!A2DP_CodecTypeEqualsSbc(p_codec_info, p_stream_codec_info) ||
++      A2DP_ParseInfoSbc(&sbc_cie, p_codec_info, false) != A2DP_SUCCESS ||
++      A2DP_ParseInfoSbc(&stream_cie, p_stream_codec_info, false) != A2DP_SUCCESS) {
++    return false;
++  }
++
++  return sbc_cie.samp_freq == stream_cie.samp_freq && sbc_cie.ch_mode == stream_cie.ch_mode &&
++         sbc_cie.block_len == stream_cie.block_len &&
++         sbc_cie.num_subbands == stream_cie.num_subbands &&
++         sbc_cie.alloc_method == stream_cie.alloc_method &&
++         sbc_cie.min_bitpool <= stream_cie.min_bitpool &&
++         sbc_cie.max_bitpool >= stream_cie.max_bitpool;
++}
++
+ bool A2DP_CodecEqualsSbc(const uint8_t* p_codec_info_a, const uint8_t* p_codec_info_b) {
+   tA2DP_SBC_CIE sbc_cie_a;
+   tA2DP_SBC_CIE sbc_cie_b;
+diff --git a/system/stack/avdt/avdt_scb.cc b/system/stack/avdt/avdt_scb.cc
+index 05e6291..cd53013 100644
+--- a/system/stack/avdt/avdt_scb.cc
++++ b/system/stack/avdt/avdt_scb.cc
+@@ -31,6 +31,7 @@
+ #include <cstdint>
+ 
+ #include "avdt_int.h"
++#include "btif/include/btif_av.h"
+ #include "internal_include/bt_target.h"
+ #include "osi/include/alarm.h"
+ #include "stack/include/avdt_api.h"
+@@ -784,7 +785,8 @@ void avdt_scb_event(AvdtpScb* p_scb, uint8_t event, tAVDT_SCB_EVT* p_data) {
+ 
+   if (num_st_streams == 1) {
+     avdtp_cb.ccb[ccb_index].scb[scb_index].curr_stream = true;
+-  } else if (num_st_streams > 1 && !p_scb->curr_stream && event == AVDT_SCB_API_WRITE_REQ_EVT) {
++  } else if (num_st_streams > 1 && !p_scb->curr_stream && event == AVDT_SCB_API_WRITE_REQ_EVT &&
++             !btif_av_is_dual_audio_enabled()) {
+     log::error("ignore AVDT_SCB_API_WRITE_REQ_EVT");
+     avdt_scb_free_pkt(p_scb, p_data);
+     return;
+diff --git a/system/stack/include/a2dp_sbc.h b/system/stack/include/a2dp_sbc.h
+index 82cd11e..3590aaa 100644
+--- a/system/stack/include/a2dp_sbc.h
++++ b/system/stack/include/a2dp_sbc.h
+@@ -97,6 +97,12 @@ bool A2DP_CodecTypeEqualsSbc(const uint8_t* p_codec_info_a, const uint8_t* p_cod
+ // If the codec type is not SBC, the return value is false.
+ bool A2DP_CodecEqualsSbc(const uint8_t* p_codec_info_a, const uint8_t* p_codec_info_b);
+ 
++// Checks whether a sink that is configured with |p_codec_info| can decode a
++// stream made for the configuration |p_stream_codec_info|: they have the same
++// format, and the stream's bitpool range is within the sink's.
++// Returns false if either isn't an SBC configuration.
++bool A2DP_CanDecodeStreamSbc(const uint8_t* p_codec_info, const uint8_t* p_stream_codec_info);
++
+ // Gets the track sample rate value for the A2DP SBC codec.
+ // |p_codec_info| is a pointer to the SBC codec_info to decode.
+ // Returns the track sample rate on success, or -1 if |p_codec_info|
+diff --git a/system/stack/test/a2dp/a2dp_sbc_unittest.cc b/system/stack/test/a2dp/a2dp_sbc_unittest.cc
+index 768a913..bbf8599 100644
+--- a/system/stack/test/a2dp/a2dp_sbc_unittest.cc
++++ b/system/stack/test/a2dp/a2dp_sbc_unittest.cc
+@@ -361,5 +361,21 @@ TEST_F(A2dpSbcDualChannelTest, whole_frames_fill_the_packets) {
+   }
+ }
+ 
++TEST_F(A2dpSbcTest, can_decode_stream) {
++  uint8_t sink[AVDT_CODEC_SIZE];
++  memcpy(sink, kCodecInfoSbcCapability, sizeof(sink));
++  ASSERT_TRUE(A2DP_CanDecodeStreamSbc(sink, kCodecInfoSbcCapability));
++
++  // A sink that takes less than what the stream may have
++  sink[6] = 35;
++  ASSERT_FALSE(A2DP_CanDecodeStreamSbc(sink, kCodecInfoSbcCapability));
++  ASSERT_TRUE(A2DP_CanDecodeStreamSbc(kCodecInfoSbcCapability, sink));
++
++  // Another sample rate
++  memcpy(sink, kCodecInfoSbcCapability, sizeof(sink));
++  sink[3] = 0x10 | 0x01;
++  ASSERT_FALSE(A2DP_CanDecodeStreamSbc(sink, kCodecInfoSbcCapability));
++}
++
+ }  // namespace testing
+ }  // namespace bluetooth
+diff --git a/system/stack/test/stack_avdtp_test.cc b/system/stack/test/stack_avdtp_test.cc
+index 37d0b8e..fd08e3e 100644
+--- a/system/stack/test/stack_avdtp_test.cc
++++ b/system/stack/test/stack_avdtp_test.cc
+@@ -35,6 +35,7 @@ bluetooth::common::MessageLoopThread* get_main_thread() { return nullptr; }
+ // TODO: remove dependency on BTA symbols.
+ int BTA_AvObtainPeerChannelIndex(RawAddress const&) { return 0; }
+ bool bta_av_optional_codecs_enabled(const RawAddress&) { return false; }
++bool btif_av_is_dual_audio_enabled(void) { return false; }
+ 
+ class StackAvdtpTest : public ::testing::Test {
+ protected:
+diff --git a/system/test/mock/mock_btif_av.cc b/system/test/mock/mock_btif_av.cc
+index 6246ab4..b5c0c39 100644
+--- a/system/test/mock/mock_btif_av.cc
++++ b/system/test/mock/mock_btif_av.cc
+@@ -65,6 +65,7 @@ struct btif_av_sink_execute_service btif_av_sink_execute_service;
+ struct btif_av_source_active_peer btif_av_source_active_peer;
+ struct btif_av_source_execute_service btif_av_source_execute_service;
+ struct btif_av_src_sink_coexist_enabled btif_av_src_sink_coexist_enabled;
++struct btif_av_is_dual_audio_enabled btif_av_is_dual_audio_enabled;
+ struct btif_av_stream_is_starting btif_av_stream_is_starting;
+ struct btif_av_stream_ready btif_av_stream_ready;
+ struct btif_av_stream_start btif_av_stream_start;
+@@ -104,6 +105,7 @@ BtStatus btif_av_sink_execute_service::return_value = BtifStatus();
+ RawAddress btif_av_source_active_peer::return_value;
+ BtStatus btif_av_source_execute_service::return_value = BtifStatus();
+ bool btif_av_src_sink_coexist_enabled::return_value = false;
++bool btif_av_is_dual_audio_enabled::return_value = false;
+ bool btif_av_stream_is_starting::return_value = false;
+ bool btif_av_stream_ready::return_value = false;
+ bool btif_av_stream_started_ready::return_value = false;
+@@ -223,6 +225,10 @@ bool btif_av_src_sink_coexist_enabled(void) {
+   inc_func_call_count(__func__);
+   return test::mock::btif_av::btif_av_src_sink_coexist_enabled();
+ }
++bool btif_av_is_dual_audio_enabled(void) {
++  inc_func_call_count(__func__);
++  return test::mock::btif_av::btif_av_is_dual_audio_enabled();
++}
+ bool btif_av_stream_is_starting(const A2dpType local_a2dp_type) {
+   inc_func_call_count(__func__);
+   return test::mock::btif_av::btif_av_stream_is_starting(local_a2dp_type);
+diff --git a/system/test/mock/mock_btif_av.h b/system/test/mock/mock_btif_av.h
+index 3189ccc..aa23bed 100644
+--- a/system/test/mock/mock_btif_av.h
++++ b/system/test/mock/mock_btif_av.h
+@@ -350,6 +350,16 @@ struct btif_av_src_sink_coexist_enabled {
+ };
+ extern struct btif_av_src_sink_coexist_enabled btif_av_src_sink_coexist_enabled;
+ 
++// Name: btif_av_is_dual_audio_enabled
++// Params: void
++// Return: bool
++struct btif_av_is_dual_audio_enabled {
++  static bool return_value;
++  std::function<bool(void)> body{[](void) { return return_value; }};
++  bool operator()(void) { return body(); }
++};
++extern struct btif_av_is_dual_audio_enabled btif_av_is_dual_audio_enabled;
++
+ // Name: btif_av_stream_is_starting
+ // Params: const A2dpType local_a2dp_type
+ // Return: bool

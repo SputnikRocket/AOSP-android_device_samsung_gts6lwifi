@@ -1,0 +1,4 @@
+service vendor.power.stats-gts6lwifi /vendor/bin/hw/android.hardware.power.stats-service.gts6lwifi
+    class hal
+    user system
+    group system

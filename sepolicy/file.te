@@ -92,3 +92,7 @@ type sysfs_gts6lwifi_grip, sysfs_type, fs_type;
 
 # The processor's and the charger's thermistors
 type sysfs_gts6lwifi_thermistor, sysfs_type, fs_type;
+
+# How long the SoC, its remote processors and devices were in their power
+# states, which the power statistics HAL reads
+type sysfs_gts6lwifi_power_stats, sysfs_type, fs_type;
