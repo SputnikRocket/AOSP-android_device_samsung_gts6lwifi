@@ -406,6 +406,14 @@ The microphones are recorded in 20 ms periods too. AudioFlinger mixes (and
 reads) a period at a time. Android's low-latency audio feature isn't declared
 until the round trip is measured on the tablet.
 
+The speakers get 24 bits a sample, from AudioFlinger's mix in floating point
+to the amplifiers, where stock plays 16.
+
+If the ADSP crashes, the kernel restarts it, and the sound card goes and comes
+back with it. A stream then plays nothing, or records silence, until it can
+open the new card, which it tries each second. The HAL has no device of the
+card open without a stream: the ADSP waits for them all to be closed.
+
 A display on the USB-C port plays through its own output
 ([`StreamOutDisplayPort.cpp`](audio/StreamOutDisplayPort.cpp)), stereo as
 Android mixes it, to the ADSP's DisplayPort port. Android connects it as its

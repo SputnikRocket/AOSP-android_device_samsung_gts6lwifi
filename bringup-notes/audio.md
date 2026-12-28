@@ -453,3 +453,12 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   left to a link between the controller and the ADSP that nothing sets up. It
   goes over HCI now. To be tested with a headset, first that the controller's
   firmware sends the sound that way.
+
+- 2026-12-28 `a944403` **audio: Play and record again after the ADSP restarts**
+  Found by reading the kernel's code: the HAL's open mixer kept the ADSP from
+  coming back at all. To be tested: make the ADSP crash while music plays, and
+  see that the sound comes back, with "speaker protection loaded" in the log.
+
+- 2026-12-28 `44c685b` **audio: Play 24 bits on the speakers**
+  With the kernel's commit of the same day. To be tested: the speakers are as
+  loud as before.
