@@ -291,6 +291,11 @@ PRODUCT_COPY_FILES += \
 PRODUCT_PACKAGES += \
     android.hardware.usb-service.gts6lwifi
 
+# What the tablet is to a computer: the USB gadget HAL (usb/gadget/), over the
+# functions in init.gts6lwifi.usb.rc.
+PRODUCT_PACKAGES += \
+    android.hardware.usb.gadget-service.gts6lwifi
+
 # Power and thermal: the Pixel HALs (pixel/, as AOSP last released them),
 # configured for this tablet. Power: libperfmgr's, which raises and caps the
 # CPU and GPU frequencies for Android's hints (power/powerhint.json, with
