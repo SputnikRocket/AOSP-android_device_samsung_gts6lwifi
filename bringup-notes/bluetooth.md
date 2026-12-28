@@ -140,3 +140,15 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   The codec's first release, with an encoder of our own: a patch to the
   Bluetooth stack. Tried on a PC, where its frames were compared to the bit with
   those of stock's encoder. To be tested with headphones.
+
+- 2026-12-28 `559facb` **bluetooth: Offer high quality SBC**
+  SBC's Dual Channel mode, at up to 552 kbit/s instead of 328, for devices with
+  nothing better: a patch to the Bluetooth stack and a switch in the tablet's
+  settings. Tried on a PC with the stack's SBC sources: 14 dB less noise with
+  pink noise in stereo. To be tested with headphones, as some don't cope.
+
+- 2026-12-28 `814ff70` **bluetooth: Let the tablet be a Bluetooth speaker**
+  AOSP's A2DP sink and AVRCP controller, off unless turned on in the tablet's
+  settings, with the audio focus taken as the sound starts. To be tested. If the
+  sound stays silent, suspect the overlay for the focus
+  (rro_overlays/BluetoothOverlay).
