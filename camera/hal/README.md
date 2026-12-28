@@ -50,6 +50,7 @@ It is a `LIMITED` device, with the `MANUAL_SENSOR`, `READ_SENSOR_SETTINGS`,
 * the app's tone curve; the lens shading's correction on or off, and its map;
 * raw frames, in Android's `RAW_SENSOR` format, beside the other streams, with
   what a DNG file needs;
+* video stabilisation, of the video or of all pictures (see below);
 * zoom up to 4 times, in the middle; noise reduction and sharpening, off, fast
   or in high quality.
 
@@ -71,19 +72,37 @@ Qualcomm's defaults or give no noise at low gain.
 Video in 3840x2160 comes from the main rear camera. Whether the GPU makes 30 such
 frames per second is to be measured on the tablet.
 
-There is no flash: the tablet has none. Not yet: reprocessing streams, faces and
-video stabilisation.
+There is no flash: the tablet has none. Not yet: reprocessing streams and faces.
 
 Automatic flicker avoidance takes 50 Hz mains, unless
 `persist.vendor.gts6lwifi.mains_hz` is 60.
+
+## Video stabilisation
+
+The lenses have no stabilisation of their own, so it is done in the picture, from
+the gyroscope, which `Gyroscope` gets from Android's sensor service while an app
+wants stable pictures. `Stabilizer` adds up its rates to how the camera was
+turned at each of the sensor's lines, and lets a smooth camera follow. The GPU
+then draws what that one would see, over a grid of 4 by 16 fields, so that lines
+that the sensor read at different times are corrected on their own.
+
+Stable pictures show 85% of the usual ones in each direction. The rest is the
+margin: about 3 degrees either way for wide video of the main camera, and more
+with zoom. Android's `ON` stabilises the stream for the video encoder,
+`PREVIEW_STABILIZATION` the preview and photos too, so that they show the same.
+
+Only turning is corrected, not moving sideways, which matters for near things.
+The directions of the axes follow from Android's definitions and the cameras'
+orientations. Should pictures shake more with stabilisation than without it,
+`toImageAxes()` is the place to look.
 
 ## Testing
 
 On the tablet:
 
 * `VtsAidlHalCameraProvider_TargetTest`, Android's test of camera HALs;
-* `gts6lwifi_camera_hal_test`, the geometry, the tone curves, and the GPU's
-  processing against its formula, with its time.
+* `gts6lwifi_camera_hal_test`, the geometry, the stabilisation, the tone curves, and
+  the GPU's processing against its formula, with its time.
 
 The HAL itself has only run on a PC so far, where the same Android test passes
 with simulated cameras. Whether the pictures are upright, in the right

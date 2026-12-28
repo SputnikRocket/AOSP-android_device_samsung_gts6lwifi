@@ -159,3 +159,10 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-28 `295645c` **camera: Record 4K video**
   3840x2160 at 30 frames per second with the main rear camera, at stock's 48 Mbit/s.
+
+- 2026-12-28 `92fd9d7` **camera/hal: Let pictures show a warped part of the frame**
+  Needed for video stabilisation.
+
+- 2026-12-28 `becb0a2` **camera/hal: Stabilise videos with the gyroscope**
+  Against turning, line by line, with 85% of the field of view. Tested on a PC
+  with a simulated gyroscope only: the directions are to be checked on the tablet.
