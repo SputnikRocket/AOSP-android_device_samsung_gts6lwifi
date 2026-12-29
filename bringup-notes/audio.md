@@ -517,3 +517,11 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   screen, moving it makes no clicks, and with the switch off, all is as before.
   How far away the listener is, and how far off the screen's middle, is a guess:
   `kListenerMetres` and `kFlatDegrees` in `SurroundSound.cpp`.
+
+- 2026-12-29 `3d73a2d` **audio: Fix the build**
+  Found with the first build with Android since the sound trigger HAL and the
+  echo canceller were added.
+
+- 2026-12-29 `23caade` **audio: Fix the distortion's measurement in the speaker tuning's test**
+  All of the HAL's tests that run on a PC pass there with Android's kind of C++
+  library (libc++) as well now.
