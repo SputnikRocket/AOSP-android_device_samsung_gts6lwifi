@@ -126,6 +126,7 @@ cc_binary {
         "-Wall",
         "-Wextra",
         "-Werror",
+        "-Wno-unused-parameter", // WebRTC's headers
         "-Wthread-safety",
         "-DBACKEND_NDK",
     ],

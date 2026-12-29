@@ -148,7 +148,7 @@ ndk::ScopedAStatus SoundTrigger::loadPhraseSoundModel(
         return error(Status::OPERATION_NOT_SUPPORTED);
     }
     if (soundModel.phrases.size() != 1) return illegalArgument("not one phrase");
-    if (common.dataSize <= 0 || !common.data.has_value()) return illegalArgument("an empty model");
+    if (common.dataSize <= 0 || common.data.get() < 0) return illegalArgument("an empty model");
 
     std::lock_guard<std::mutex> d(mDspLock);
     {
@@ -156,7 +156,7 @@ ndk::ScopedAStatus SoundTrigger::loadPhraseSoundModel(
         if (mModel.has_value()) return error(Status::RESOURCE_CONTENTION);
     }
     const auto size = static_cast<size_t>(common.dataSize);
-    void* const data = mmap(nullptr, size, PROT_READ, MAP_SHARED, common.data->get(), 0);
+    void* const data = mmap(nullptr, size, PROT_READ, MAP_SHARED, common.data.get(), 0);
     if (data == MAP_FAILED) {
         PLOG(ERROR) << __func__ << ": cannot map the model";
         return illegalArgument("an unreadable model");
