@@ -1,0 +1,3 @@
+# The input service reads the battery of each input device: the S Pen's is its
+# digitizer's
+r_dir_file(system_server, sysfs_gts6lwifi_spen_battery)
