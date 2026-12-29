@@ -319,3 +319,6 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-28 `343f947` **overlay: Offer to turn the screen off with a double tap**
   Settings, System, Gestures.
+
+- 2026-12-29 `0f280cb` **graphics: Build the composer without the library of the tone curves**
+  The build stopped at two versions of the composer's interface.
