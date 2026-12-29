@@ -1,0 +1,25 @@
+libtonemap: Let drm_hwcomposer build the sources
+
+drm_hwcomposer sets the display controller's planes up with the tone curves of
+libtonemap, for a patch of its own. It can't link the library, which is built
+with the latest version of composer3: Soong refuses a second version of an AIDL
+interface next to the service's own.
+
+---
+diff --git a/libs/tonemap/Android.bp b/libs/tonemap/Android.bp
+index d569ac3..7a26922 100644
+--- a/libs/tonemap/Android.bp
++++ b/libs/tonemap/Android.bp
+@@ -22,6 +22,12 @@ package {
+     default_team: "trendy_team_android_core_graphics_stack",
+ }
+ 
++filegroup {
++    name: "libtonemap_srcs",
++    srcs: ["tonemap.cpp"],
++    visibility: ["//external/drm_hwcomposer"],
++}
++
+ cc_library_static {
+     name: "libtonemap",
+     defaults: [

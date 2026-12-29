@@ -49,6 +49,7 @@ $(call gts6lwifi-check-patch,external/drm_hwcomposer/compositor/CompositionPlann
 $(call gts6lwifi-check-patch,external/drm_hwcomposer/utils/properties.cpp,panel_color_mode_path)
 $(call gts6lwifi-check-patch,external/drm_hwcomposer/drm/DrmDisplayPipeline.cpp,CanClone)
 $(call gts6lwifi-check-patch,external/drm_hwcomposer/utils/properties.cpp,convert_layer_colors)
+$(call gts6lwifi-check-patch,external/drm_hwcomposer/Android.bp,libtonemap_srcs)
 $(call gts6lwifi-check-patch,external/drm_hwcomposer/utils/properties.cpp,backlight_lit_at_zero)
 $(call gts6lwifi-check-patch,external/minigbm/msm.c,MSM_BO_CACHED_COHERENT)
 $(call gts6lwifi-check-patch,external/minigbm/msm.c,video encoder take the 10 bit)
@@ -65,6 +66,7 @@ $(call gts6lwifi-check-patch,external/v4l2_codec2/v4l2/V4L2Decoder.cpp,DISPLAY_D
 $(call gts6lwifi-check-patch,external/v4l2_codec2/v4l2/V4L2Decoder.cpp,V4L2_PIX_FMT_QC08C)
 $(call gts6lwifi-check-patch,external/webrtc/Android.bp,//device/samsung/gts6lwifi/audio)
 $(call gts6lwifi-check-patch,frameworks/native/opengl/libs/hooks.h,GL_EXTENSIONS 512)
+$(call gts6lwifi-check-patch,frameworks/native/libs/tonemap/Android.bp,libtonemap_srcs)
 $(call gts6lwifi-check-patch,vendor/mesa3d/src/freedreno/vulkan/tu_knl_drm.cc,64 \* 1024)
 $(call gts6lwifi-check-patch,vendor/mesa3d/src/freedreno/vulkan/tu_image.cc,G10X6_B10X6R10X6_2PLANE_420)
 
