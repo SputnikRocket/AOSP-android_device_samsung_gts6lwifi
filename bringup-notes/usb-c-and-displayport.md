@@ -146,3 +146,9 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-28 `ea71ec9` **usb: Let the USB controller sleep while nothing is plugged in**
   To save power while the tablet is awake. The controller's path is another now.
+
+- 2026-12-29 `6fc2232` **usb: Declare version 2 of the USB gadget interface**
+  The HAL didn't build: accessory mode's control function is new in version 2.
+
+- 2026-12-29 `cd49810` **sepolicy: Let the USB gadget HAL find the USB device controller**
+  With SELinux enforcing, the tablet never showed up on a computer.
