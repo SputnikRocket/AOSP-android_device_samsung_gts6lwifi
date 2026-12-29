@@ -41,10 +41,7 @@ class ControlTranslator {
     ControlTranslator(const CameraInfo& info, const libcamera::ControlInfoMap& available,
                       Size frameSize);
 
-    // Exposure and focus follow a face, in the active array, if there is one and
-    // the settings have no regions
-    libcamera::ControlList toControls(const CameraMetadata& settings,
-                                      const std::optional<Rect>& face);
+    libcamera::ControlList toControls(const CameraMetadata& settings);
 
     // Adds a frame's values to its settings, which make the result
     void toResult(const libcamera::ControlList& metadata, CameraMetadata* result);
@@ -54,15 +51,11 @@ class ControlTranslator {
   private:
     // Has libcamera's exposure, or white balance and colours, or focus, follow
     // the settings
-    void exposureControls(const CameraMetadata& settings, const std::optional<Rect>& face,
-                          libcamera::ControlList* controls) const;
+    void exposureControls(const CameraMetadata& settings, libcamera::ControlList* controls) const;
     void colorControls(const CameraMetadata& settings, libcamera::ControlList* controls) const;
-    void focusControls(const CameraMetadata& settings, const std::optional<Rect>& face,
-                       libcamera::ControlList* controls);
+    void focusControls(const CameraMetadata& settings, libcamera::ControlList* controls);
     // The part of the active array that a metering region measures, if any
     std::optional<Rect> meteringRegion(const CameraMetadata& settings, uint32_t tag) const;
-    // The part of a rectangle that the zoom shows, if any
-    std::optional<Rect> visiblePart(const Rect& rect, const CameraMetadata& settings) const;
     // Sets a control, if the camera has it
     template <typename Control, typename Value>
     void set(libcamera::ControlList* controls, const Control& control, const Value& value) const;

@@ -39,7 +39,6 @@
 
 #include "CameraInfo.h"
 #include "ControlTranslator.h"
-#include "FaceDetector.h"
 #include "GpuProcessor.h"
 #include "GrallocBuffer.h"
 #include "Gyroscope.h"
@@ -209,15 +208,6 @@ class CameraSession : public ::aidl::android::hardware::camera::device::BnCamera
                        const GpuProcessor::Frame& frame, const Rect& crop,
                        const GpuProcessor::Settings& settings);
 
-    // On the processing thread
-    // Has the GPU draw a picture to find faces in, if it is time for one.
-    // Returns the part of the active array that it shows.
-    std::optional<Rect> drawFacePicture(const GpuProcessor::Frame& frame, const Rect& region,
-                                        const CameraMetadata& settings);
-    void addFaces(CameraMetadata* metadata);
-    // On the face thread
-    void findFaces(const Rect& shown);
-
     // On the photo thread
     void compressPhoto(Photo* photo);
 
@@ -256,7 +246,6 @@ class CameraSession : public ::aidl::android::hardware::camera::device::BnCamera
     std::unique_ptr<ControlTranslator> mTranslator;
     std::vector<std::unique_ptr<Slot>> mSlots;
     std::unique_ptr<Stabilizer> mStabilizer;
-    Size mFacePictureSize;
 
     std::mutex mSlotLock;
     std::condition_variable mSlotReturned;
@@ -265,23 +254,12 @@ class CameraSession : public ::aidl::android::hardware::camera::device::BnCamera
     // For the processing thread
     std::unique_ptr<GpuProcessor> mProcessor;
     int64_t mLastTimestampNs = 0;
-    int64_t mLastFacePictureNs = 0;
-
-    // The picture is the face thread's while it is busy, and otherwise the
-    // processing thread's
-    std::atomic<bool> mFindingFaces = false;
-    std::shared_ptr<GrallocBuffer> mFacePicture;
-    std::unique_ptr<FaceDetector> mFaceDetector;  // for the face thread
-    int mPicturesWithoutFaces = 0;                // for the face thread
-    std::mutex mFaceLock;
-    std::vector<Face> mFaces GUARDED_BY(mFaceLock);  // in the active array
 
     std::mutex mPhotoLock;
     std::vector<PhotoBuffers> mPhotoBuffers GUARDED_BY(mPhotoLock);  // for reuse
 
     // Last: their tasks use the others
     Worker mPhotoThread{"CameraPhoto"};
-    Worker mFaceThread{"CameraFaces"};
     Worker mProcessingThread{"CameraFrames"};
     std::thread mIdleThread;
 };

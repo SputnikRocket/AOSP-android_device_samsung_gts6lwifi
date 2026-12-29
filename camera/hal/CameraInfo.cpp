@@ -37,7 +37,6 @@
 #include <utility>
 
 #include "DngColors.h"
-#include "FaceDetector.h"
 
 namespace gts6lwifi {
 
@@ -498,7 +497,7 @@ void CameraInfo::addCapabilities(const libcamera::Camera& camera) {
             {ANDROID_SENSOR_TEST_PATTERN_MODE_OFF});
 
     // Exposure
-    setBytes(info, ANDROID_CONTROL_AVAILABLE_MODES, {ANDROID_CONTROL_MODE_AUTO, ANDROID_CONTROL_MODE_USE_SCENE_MODE});
+    setBytes(info, ANDROID_CONTROL_AVAILABLE_MODES, {ANDROID_CONTROL_MODE_AUTO});
     setBytes(info, ANDROID_CONTROL_AE_AVAILABLE_MODES, {ANDROID_CONTROL_AE_MODE_ON});
     setBytes(info, ANDROID_CONTROL_AE_AVAILABLE_ANTIBANDING_MODES,
              {ANDROID_CONTROL_AE_ANTIBANDING_MODE_OFF, ANDROID_CONTROL_AE_ANTIBANDING_MODE_50HZ,
@@ -529,24 +528,16 @@ void CameraInfo::addCapabilities(const libcamera::Camera& camera) {
     // Exposure, white balance and focus
     setInts(info, ANDROID_CONTROL_MAX_REGIONS, {1, 0, mHasAutofocus ? 1 : 0});
 
-    // Faces: where they are, and exposure and focus for them. The overrides
-    // aren't used with this scene mode.
-    setBytes(info, ANDROID_STATISTICS_INFO_AVAILABLE_FACE_DETECT_MODES,
-             {ANDROID_STATISTICS_FACE_DETECT_MODE_OFF, ANDROID_STATISTICS_FACE_DETECT_MODE_SIMPLE});
-    setInts(info, ANDROID_STATISTICS_INFO_MAX_FACE_COUNT, {FaceDetector::kMaxFaces});
-    setBytes(info, ANDROID_CONTROL_AVAILABLE_SCENE_MODES,
-             {ANDROID_CONTROL_SCENE_MODE_FACE_PRIORITY});
-    setBytes(info, ANDROID_CONTROL_SCENE_MODE_OVERRIDES,
-             {ANDROID_CONTROL_AE_MODE_ON, ANDROID_CONTROL_AWB_MODE_AUTO,
-              static_cast<uint8_t>(mHasAutofocus ? ANDROID_CONTROL_AF_MODE_CONTINUOUS_PICTURE
-                                                 : ANDROID_CONTROL_AF_MODE_OFF)});
-
     // What the cameras don't have
     setBytes(info, ANDROID_FLASH_INFO_AVAILABLE, {ANDROID_FLASH_INFO_AVAILABLE_FALSE});
     setBytes(info, ANDROID_CONTROL_AVAILABLE_EFFECTS, {ANDROID_CONTROL_EFFECT_MODE_OFF});
+    setBytes(info, ANDROID_CONTROL_AVAILABLE_SCENE_MODES, {ANDROID_CONTROL_SCENE_MODE_DISABLED});
     setBytes(info, ANDROID_COLOR_CORRECTION_AVAILABLE_ABERRATION_MODES,
              {ANDROID_COLOR_CORRECTION_ABERRATION_MODE_OFF});
     setBytes(info, ANDROID_HOT_PIXEL_AVAILABLE_HOT_PIXEL_MODES, {ANDROID_HOT_PIXEL_MODE_OFF});
+    setBytes(info, ANDROID_STATISTICS_INFO_AVAILABLE_FACE_DETECT_MODES,
+             {ANDROID_STATISTICS_FACE_DETECT_MODE_OFF});
+    setInts(info, ANDROID_STATISTICS_INFO_MAX_FACE_COUNT, {0});
     setBytes(info, ANDROID_STATISTICS_INFO_AVAILABLE_HOT_PIXEL_MAP_MODES,
              {ANDROID_STATISTICS_HOT_PIXEL_MAP_MODE_OFF});
     setBytes(info, ANDROID_STATISTICS_INFO_AVAILABLE_LENS_SHADING_MAP_MODES,
@@ -597,8 +588,7 @@ void CameraInfo::addManualPostProcessing() {
               ANDROID_CONTROL_AWB_MODE_DAYLIGHT, ANDROID_CONTROL_AWB_MODE_CLOUDY_DAYLIGHT});
     if (mHasManualSensor) {
         setBytes(info, ANDROID_CONTROL_AVAILABLE_MODES,
-                 {ANDROID_CONTROL_MODE_OFF, ANDROID_CONTROL_MODE_AUTO,
-                  ANDROID_CONTROL_MODE_USE_SCENE_MODE});
+                 {ANDROID_CONTROL_MODE_OFF, ANDROID_CONTROL_MODE_AUTO});
     }
     setBytes(info, ANDROID_TONEMAP_AVAILABLE_TONE_MAP_MODES,
              {ANDROID_TONEMAP_MODE_CONTRAST_CURVE, ANDROID_TONEMAP_MODE_FAST,
@@ -693,7 +683,6 @@ void CameraInfo::addKeys() {
                        ANDROID_REQUEST_PIPELINE_DEPTH, ANDROID_SENSOR_EXPOSURE_TIME,
                        ANDROID_SENSOR_FRAME_DURATION, ANDROID_SENSOR_SENSITIVITY,
                        ANDROID_SENSOR_ROLLING_SHUTTER_SKEW, ANDROID_SENSOR_TIMESTAMP,
-                       ANDROID_STATISTICS_FACE_RECTANGLES, ANDROID_STATISTICS_FACE_SCORES,
                        ANDROID_STATISTICS_SCENE_FLICKER});
     if (hasFocusDistance()) resultKeys.push_back(ANDROID_LENS_FOCUS_RANGE);
     if (mHasManualPostProcessing) resultKeys.push_back(ANDROID_STATISTICS_LENS_SHADING_MAP);
@@ -753,7 +742,7 @@ CameraMetadata CameraInfo::defaultSettings(RequestTemplate type) const {
     setBytes(&settings, ANDROID_CONTROL_MODE,
              {static_cast<uint8_t>(manual ? ANDROID_CONTROL_MODE_OFF : ANDROID_CONTROL_MODE_AUTO)});
     setBytes(&settings, ANDROID_CONTROL_EFFECT_MODE, {ANDROID_CONTROL_EFFECT_MODE_OFF});
-    setBytes(&settings, ANDROID_CONTROL_SCENE_MODE, {ANDROID_CONTROL_SCENE_MODE_FACE_PRIORITY});
+    setBytes(&settings, ANDROID_CONTROL_SCENE_MODE, {ANDROID_CONTROL_SCENE_MODE_DISABLED});
     setBytes(&settings, ANDROID_CONTROL_VIDEO_STABILIZATION_MODE,
              {ANDROID_CONTROL_VIDEO_STABILIZATION_MODE_OFF});
 
