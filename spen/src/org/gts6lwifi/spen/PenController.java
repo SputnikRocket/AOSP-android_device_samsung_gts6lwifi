@@ -16,6 +16,7 @@
 
 package org.gts6lwifi.spen;
 
+import android.Manifest;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothManager;
@@ -28,6 +29,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.PackageManager;
 import android.database.ContentObserver;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
@@ -213,7 +215,7 @@ class PenController implements PenConnection.Listener, SensorEventListener {
 
     /** Connects to the pen, looks for it, or does neither, as things are now */
     private void update() {
-        final boolean wanted = mSettings.isConnectEnabled()
+        final boolean wanted = mSettings.isConnectEnabled() && mayUseBluetooth()
                 && mAdapter.getState() == BluetoothAdapter.STATE_ON;
         final BluetoothDevice pen = wanted ? getKnownPen() : null;
 
@@ -231,6 +233,21 @@ class PenController implements PenConnection.Listener, SensorEventListener {
         } else if (wanted && pen == null && Boolean.TRUE.equals(mAttached)) {
             startScan();
         }
+    }
+
+    /**
+     * Android grants a persistent system app its permissions, but only at the first
+     * start of a build with another fingerprint
+     */
+    private boolean mayUseBluetooth() {
+        for (String permission : List.of(Manifest.permission.BLUETOOTH_SCAN,
+                Manifest.permission.BLUETOOTH_CONNECT)) {
+            if (mContext.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
+                Log.w(TAG, "Can't connect to the pen without " + permission);
+                return false;
+            }
+        }
+        return true;
     }
 
     private BluetoothDevice getKnownPen() {
