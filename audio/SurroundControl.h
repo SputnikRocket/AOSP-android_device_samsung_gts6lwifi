@@ -36,14 +36,18 @@ class SurroundControl {
     void setTracks(const ::aidl::android::hardware::audio::common::SourceMetadata& metadata);
     // Before each piece of sound, on the thread that processes it
     void apply(SurroundSound& surround);
+    // Whether the tablet's speakers are to follow its pitch
+    bool followsPitch();
 
   private:
+    static bool isOn(::android::base::CachedProperty& property);
     bool isEnabled();
 
     const bool mMultichannel;
     ::android::base::CachedProperty mEnabledProperty;
     ::android::base::CachedProperty mMultichannelProperty;
     ::android::base::CachedProperty mModeProperty;
+    ::android::base::CachedProperty mPitchProperty;
     std::atomic<SurroundSound::Content> mContent = SurroundSound::Content::kUnknown;
     std::atomic<float> mGain = 1;
 };

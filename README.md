@@ -629,6 +629,16 @@ blocks, in about 20 bands, it
   are a little louder at the top, and the ambience at the bottom, where it is
   also a little later. They go through the rotation and the speakers' tuning
   like all sound. Bluetooth gets two channels;
+* with the switch to follow the tablet's tilt on, goes by how far the top of the
+  screen is raised, however it is turned, instead of playing the same in any
+  position. Lying flat, the bottom of the screen is nearer to the listener: it
+  plays the middle 2 dB quieter and 0.3 ms later (3 dB and 0.5 ms with the screen
+  upright), so that voices still come from the middle of the screen. As the
+  tablet is raised, that goes away by 50 degrees, where it faces them, and the
+  ambience moves from the bottom to the top. Where the listener is, is a guess: 45
+  cm away. The accelerometer is read five times a second for this, through
+  Android's sensor service, and only while media plays
+  ([`GravitySensor.cpp`](audio/GravitySensor.cpp));
 * with the switch for sound with 4 or more channels on, takes that as well: the
   centre is in the middle, and the front and the surround channels play at both
   ends of their side, 5 dB louder at their own;
@@ -644,10 +654,12 @@ detector for speech; Movie, Music and Voice are fixed. It delays the sound by
 primary output, with games and touch sounds on the speakers, goes without.
 It takes about 45 million instructions per second of sound for Bluetooth, 65
 million for the speakers and 100 million from 5.1, counted on a PC.
-`atest gts6lwifi_surround_sound_test` checks it. The settings are
+`atest gts6lwifi_surround_sound_test` checks it, and
+`gts6lwifi_screen_pitch_test` the tablet's tilt. The settings are
 `persist.sys.gts6lwifi.surround` (1 or 0), `.surround_mode` (`auto`, `movie`,
-`music`, `voice`) and `.surround_multichannel` (1 or 0, for sound with 4 or
-more channels), which take effect at once.
+`music`, `voice`), `.surround_pitch` (1 or 0, to follow the tilt) and
+`.surround_multichannel` (1 or 0, for sound with 4 or more channels), which take
+effect at once.
 
 Stock has Dolby Atmos here: a library of Dolby's, licensed for this model, and
 decoders for Dolby's formats (AC-3, E-AC-3 with Atmos, AC-4). Neither is used.

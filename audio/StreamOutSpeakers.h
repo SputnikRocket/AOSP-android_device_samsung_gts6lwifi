@@ -28,6 +28,7 @@
 
 #include "ChannelBed.h"
 #include "EchoCanceller.h"
+#include "GravitySensor.h"
 #include "SoundCard.h"
 #include "SpeakerAmps.h"
 #include "SpeakerDsp.h"
@@ -62,7 +63,8 @@ class StreamOutSpeakers final : public StreamOut,
             const std::optional<::aidl::android::media::audio::common::AudioOffloadInfo>&
                     offloadInfo,
             const SpeakerPcm& pcm, std::shared_ptr<const RotationState> rotation,
-            std::shared_ptr<SpeakerAmps> amps, std::shared_ptr<EchoReference> echo);
+            std::shared_ptr<SpeakerAmps> amps, std::shared_ptr<EchoReference> echo,
+            std::shared_ptr<GravitySensor> gravity);
     ~StreamOutSpeakers();
 
     // DriverInterface, on the stream's worker thread
@@ -95,6 +97,7 @@ class StreamOutSpeakers final : public StreamOut,
     Routing currentRouting() const;
     void applyHwVolume();
     void applySurround(size_t frameCount);
+    void applyPitch(Rotation rotation);
     void tellEchoCanceller(const Routing& routing, size_t frameCount);
     void reserve(size_t frameCount);
     ::android::status_t play(size_t frameCount);
@@ -118,6 +121,7 @@ class StreamOutSpeakers final : public StreamOut,
     PcmRetry mRetry;
     ChannelBed mBed;
     std::unique_ptr<SurroundSound> mSurround;  // null but for media
+    GravitySensor::Reader mGravity;
     SpeakerRouter mRouter;
     std::unique_ptr<SpeakerTuner> mTuner;
     bool mTuningEnabled = true;  // vendor.audio.speaker_tuning, read at each start

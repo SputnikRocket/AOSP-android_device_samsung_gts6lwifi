@@ -62,7 +62,9 @@ float distortionDb(const float* samples, size_t count, float frequencyHz) {
     double power = 0;
     for (size_t n = 0; n < count; n++) {
         const double x = samples[n];
-        bin += std::polar(x, -2 * std::numbers::pi * frequencyHz * static_cast<double>(n) / kRate);
+        // Not polar(x, ...): a negative magnitude has no defined result
+        bin += x * std::polar(1.0,
+                              -2 * std::numbers::pi * frequencyHz * static_cast<double>(n) / kRate);
         power += x * x;
     }
     const double tone = 2 * std::norm(bin) / static_cast<double>(count);

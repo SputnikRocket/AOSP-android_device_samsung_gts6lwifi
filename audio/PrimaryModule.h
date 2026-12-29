@@ -19,6 +19,7 @@
 #include <memory>
 
 #include "EchoCanceller.h"
+#include "GravitySensor.h"
 #include "HotwordDsp.h"
 #include "MicInput.h"
 #include "SoundCard.h"
@@ -69,6 +70,7 @@ class PrimaryModule final : public Module {
     const std::shared_ptr<DisplayPortOwner> mDisplayPort;
     const std::shared_ptr<SharedPcm> mSharedPcm;
     const std::shared_ptr<EchoReference> mEcho;  // what the outputs play, for the microphones
+    const std::shared_ptr<GravitySensor> mGravity;
 };
 
 }  // namespace aidl::android::hardware::audio::core::gts6lwifi

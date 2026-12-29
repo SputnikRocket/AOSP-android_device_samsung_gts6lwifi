@@ -26,8 +26,9 @@
  * corners by the screen's rotation (SpeakerRouting.cpp), and through the
  * speakers' tuning for the volume (SpeakerDsp.cpp). The surround sound
  * (SurroundSound.cpp) makes the four corners from media instead, if the user
- * turned it on. Sound with more channels has its surround already, and goes
- * without, unless the user turned it on for that as well.
+ * turned it on, and has it follow how the tablet is held (GravitySensor.cpp),
+ * with another switch. Sound with more channels has its surround already, and
+ * goes without, unless the user turned it on for that as well.
  */
 
 #define LOG_TAG "AHAL_StreamOutSpeakers"
@@ -95,7 +96,8 @@ StreamOutSpeakers::StreamOutSpeakers(StreamContext&& context, const SourceMetada
                                      const SpeakerPcm& pcm,
                                      std::shared_ptr<const RotationState> rotation,
                                      std::shared_ptr<SpeakerAmps> amps,
-                                     std::shared_ptr<EchoReference> echo)
+                                     std::shared_ptr<EchoReference> echo,
+                                     std::shared_ptr<GravitySensor> gravity)
     : StreamOut(std::move(context), offloadInfo),
       StreamCommonImpl(&mContextInstance, sourceMetadata),
       StreamOutHwVolumeHelper(&mContextInstance),
@@ -106,6 +108,7 @@ StreamOutSpeakers::StreamOutSpeakers(StreamContext&& context, const SourceMetada
       mSurroundControl(pcm.direct),
       mBed(channelMask(getContext().getChannelLayout()),
            static_cast<float>(std::max(mSampleRate, 1))),
+      mGravity(std::move(gravity)),
       mRouter(currentRouting()),
       mEcho(std::move(echo)) {
     if (mPcmConfig.direct) {
@@ -299,7 +302,26 @@ void StreamOutSpeakers::applySurround(size_t frameCount) {
     mSurround->setOutput(wide ? SurroundSound::Output::kSpeakersWide
                               : SurroundSound::Output::kSpeakersNarrow);
     mSurroundControl.apply(*mSurround);
+    applyPitch(rotation);
     mSurround->process(mBedFrames.data(), mCornerFrames.data(), frameCount);
+}
+
+// The sensor is only on while the user has the surround sound follow it, and
+// something plays
+void StreamOutSpeakers::applyPitch(Rotation rotation) {
+    const bool follows = mSurroundControl.followsPitch();
+    mGravity.setActive(follows);
+    if (!follows) {
+        mSurround->setPitch(std::nullopt);
+        return;
+    }
+    // Without a pitch, with the tablet on its side, the last one stays
+    const std::optional<Gravity> gravity = mGravity.gravity();
+    if (gravity.has_value()) {
+        if (const auto pitch = screenPitchDegrees(*gravity, rotation); pitch.has_value()) {
+            mSurround->setPitch(pitch);
+        }
+    }
 }
 
 Routing StreamOutSpeakers::currentRouting() const {
@@ -420,6 +442,7 @@ void StreamOutSpeakers::closePcm(bool lost) {
 }
 
 void StreamOutSpeakers::shutdown() {
+    mGravity.setActive(false);
     closePcm();
     mStarted = false;
 }

@@ -33,6 +33,8 @@ public class SoundSettingsActivity extends PageActivity {
     static final String MODE_PROPERTY = "persist.sys.gts6lwifi.surround_mode";
     /** Whether sound with more channels than stereo gets it as well */
     static final String MULTICHANNEL_PROPERTY = "persist.sys.gts6lwifi.surround_multichannel";
+    /** Whether the tablet's speakers follow how far it is raised */
+    static final String PITCH_PROPERTY = "persist.sys.gts6lwifi.surround_pitch";
     /** The modes' names for the HAL, the default first: their preferences' keys, too */
     static final String[] MODES = {"auto", "movie", "music", "voice"};
 
@@ -46,6 +48,7 @@ public class SoundSettingsActivity extends PageActivity {
                     SelectorWithWidgetPreference.OnClickListener {
         private MainSwitchPreference mSurround;
         private Preference mModes;
+        private SwitchPreferenceCompat mPitch;
         private SwitchPreferenceCompat mMultichannel;
 
         @Override
@@ -58,6 +61,8 @@ public class SoundSettingsActivity extends PageActivity {
                 SelectorWithWidgetPreference button = findPreference(mode);
                 button.setOnClickListener(this);
             }
+            mPitch = findPreference("surround_pitch");
+            mPitch.setOnPreferenceChangeListener(this);
             mMultichannel = findPreference("surround_multichannel");
             mMultichannel.setOnPreferenceChangeListener(this);
         }
@@ -69,11 +74,13 @@ public class SoundSettingsActivity extends PageActivity {
             mSurround.setChecked(on);
             enableChoices(on);
             showMode(SystemProperties.get(MODE_PROPERTY, MODES[0]));
+            mPitch.setChecked(SystemProperties.getBoolean(PITCH_PROPERTY, false));
             mMultichannel.setChecked(SystemProperties.getBoolean(MULTICHANNEL_PROPERTY, false));
         }
 
         private void enableChoices(boolean on) {
             mModes.setEnabled(on);
+            mPitch.setEnabled(on);
             mMultichannel.setEnabled(on);
         }
 
@@ -87,7 +94,9 @@ public class SoundSettingsActivity extends PageActivity {
         @Override
         public boolean onPreferenceChange(Preference preference, Object value) {
             boolean on = (Boolean) value;
-            if (preference == mMultichannel) {
+            if (preference == mPitch) {
+                SystemProperties.set(PITCH_PROPERTY, on ? "1" : "0");
+            } else if (preference == mMultichannel) {
                 SystemProperties.set(MULTICHANNEL_PROPERTY, on ? "1" : "0");
             } else {
                 SystemProperties.set(SURROUND_PROPERTY, on ? "1" : "0");

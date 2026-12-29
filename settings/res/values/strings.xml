@@ -45,6 +45,9 @@
     <string name="surround_music_summary">A little wider, and closer to the recording</string>
     <string name="surround_voice">Voice</string>
     <string name="surround_voice_summary">For podcasts, audiobooks and talks</string>
+    <string name="surround_speakers">Tablet\'s speakers</string>
+    <string name="surround_pitch">Follow the tablet\'s tilt</string>
+    <string name="surround_pitch_summary">Keeps the sound centered on the screen for you, and moves the surroundings, as you lay the tablet down or raise it. Uses the motion sensor while sound plays.</string>
     <string name="surround_videos">Videos with surround sound of their own</string>
     <string name="surround_multichannel">Use for 4 or more channels</string>
     <string name="surround_multichannel_summary">Films in 5.1 and the like get surround sound too, with each channel on more speakers. When off, each channel keeps to its own corner.</string>

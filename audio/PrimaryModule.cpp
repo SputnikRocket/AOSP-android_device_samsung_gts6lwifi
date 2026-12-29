@@ -120,7 +120,8 @@ PrimaryModule::PrimaryModule(std::unique_ptr<Configuration>&& config,
       mHotwordDsp(std::move(hotwordDsp)),
       mDisplayPort(std::make_shared<DisplayPortOwner>()),
       mSharedPcm(std::make_shared<SharedPcm>()),
-      mEcho(std::make_shared<EchoReference>()) {}
+      mEcho(std::make_shared<EchoReference>()),
+      mGravity(std::make_shared<GravitySensor>()) {}
 
 // Android reports the rotation when ro.audio.monitorRotation is set
 ndk::ScopedAStatus PrimaryModule::updateScreenRotation(ScreenRotation rotation) {
@@ -187,7 +188,8 @@ ndk::ScopedAStatus PrimaryModule::createOutputStream(
                 mDisplayPort, mSharedPcm, mEcho);
     }
     return createStreamInstance<StreamOutSpeakers>(result, std::move(context), sourceMetadata,
-                                                   offloadInfo, *pcm, mRotation, mAmps, mEcho);
+                                                   offloadInfo, *pcm, mRotation, mAmps, mEcho,
+                                                   mGravity);
 }
 
 // The sound card's buffer, and the speakers' tuning's delay

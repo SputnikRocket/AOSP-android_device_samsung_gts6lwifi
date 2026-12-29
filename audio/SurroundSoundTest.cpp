@@ -21,6 +21,7 @@
 #include <complex>
 #include <functional>
 #include <numbers>
+#include <optional>
 #include <random>
 #include <tuple>
 #include <utility>
@@ -337,6 +338,124 @@ TEST(SurroundSoundTest, AmbienceIsDifferentAtEachCorner) {
         for (size_t b = 0; b < a; b++) {
             EXPECT_LT(std::abs(correlation(out[a], out[b], from)), 0.5) << a << " and " << b;
         }
+    }
+}
+
+// By how many seconds the second sound is later than the first, from a tone's
+// phase
+double lag(const std::vector<float>& first, const std::vector<float>& second, float hz,
+           size_t from) {
+    const std::complex<double> ratio =
+            tone(first, hz, from, from + 9600) / tone(second, hz, from, from + 9600);
+    return std::arg(ratio) / (2 * std::numbers::pi * hz);
+}
+
+// With a pitch: lying flat, the nearer bottom plays the middle quieter and
+// later, by what its way to the listener is shorter; and facing them, both ends
+// play alike, however far it is raised beyond that, also over a listener who
+// lies. Both ends together are as loud in any position.
+TEST(SurroundSoundTest, PitchKeepsTheMiddleInTheMiddle) {
+    constexpr float kHz = 700;  // whose period is longer than any lag
+    for (const auto& [output, quieterDb, laterMs] :
+         {std::tuple{Output::kSpeakersWide, 2.1, 0.32}, {Output::kSpeakersNarrow, 3.3, 0.49}}) {
+        for (float pitch : {-30.f, 0.f, 25.f, 50.f, 90.f, 130.f, 180.f, -170.f}) {
+            SurroundSound surround = make(Mode::kMovie, output, Content::kMovie);
+            surround.setPitch(pitch);
+            surround.reset();
+            const std::vector<float> voice = sine(kHz, 0.1f, 3 * kSecond);
+            const Channels out = play(surround, Channels{voice, voice});
+            const double top = std::abs(tone(out[kTopLeft], kHz, 2 * kSecond, 2 * kSecond + 9600));
+            const double bottom =
+                    std::abs(tone(out[kBottomLeft], kHz, 2 * kSecond, 2 * kSecond + 9600));
+            const double later = lag(out[kTopLeft], out[kBottomLeft], kHz, 2 * kSecond) * 1000;
+            const bool faces = pitch >= 50 || pitch < -90;
+            if (faces) {
+                EXPECT_NEAR(db(top / bottom), 0, 0.05) << pitch;
+                EXPECT_NEAR(later, 0, 0.005) << pitch;
+            } else if (pitch <= 0) {
+                EXPECT_NEAR(db(top / bottom), quieterDb, 0.1) << pitch;
+                EXPECT_NEAR(later, laterMs, 0.01) << pitch;
+            } else {
+                EXPECT_GT(db(top / bottom), 0.5) << pitch;
+                EXPECT_LT(db(top / bottom), quieterDb - 0.5) << pitch;
+                EXPECT_GT(later, 0.05) << pitch;
+                EXPECT_LT(later, laterMs - 0.05) << pitch;
+            }
+
+            SurroundSound without = make(Mode::kMovie, output, Content::kMovie);
+            const Channels same = play(without, Channels{voice, voice});
+            const double each =
+                    std::abs(tone(same[kTopLeft], kHz, 2 * kSecond, 2 * kSecond + 9600));
+            EXPECT_NEAR(db(std::hypot(top, bottom) / each), db(std::sqrt(2)), 0.1) << pitch;
+        }
+    }
+}
+
+// ... and the ambience, as loud as it arrives, goes from the bottom to the top as
+// the tablet is raised
+TEST(SurroundSoundTest, PitchMovesTheAmbience) {
+    const Channels in = {pinkNoise(6 * kSecond, 0.05f, 40), pinkNoise(6 * kSecond, 0.05f, 41)};
+    const auto topOverBottomDb = [&](float pitch) {
+        SurroundSound surround = make(Mode::kMovie, Output::kSpeakersWide, Content::kMovie);
+        surround.setPitch(pitch);
+        surround.reset();
+        const Channels out = play(surround, in);
+        return db(rms(out[kTopLeft], 3 * kSecond, out[kTopLeft].size()) /
+                  rms(out[kBottomLeft], 3 * kSecond, out[kBottomLeft].size()));
+    };
+    constexpr float kNearerBottomDb = 2.1f;
+    EXPECT_LT(topOverBottomDb(0) - kNearerBottomDb, -1);
+    EXPECT_GT(topOverBottomDb(90), 1);
+}
+
+// Without one again after some, it plays as if there never was one, but for
+// rounding; and so do outputs other than the tablet's speakers
+TEST(SurroundSoundTest, NothingOfThePitchStays) {
+    const std::vector<float> shared = pinkNoise(12 * kSecond, 0.05f, 42);
+    Channels in = {pinkNoise(12 * kSecond, 0.03f, 43), pinkNoise(12 * kSecond, 0.03f, 44)};
+    for (std::vector<float>& channel : in) {
+        for (size_t i = 0; i < channel.size(); i++) channel[i] += shared[i];
+    }
+    for (Output output : {Output::kHeadphones, Output::kSpeakersWide, Output::kSpeakersNarrow}) {
+        SurroundSound never = make(Mode::kMovie, output);
+        SurroundSound once = make(Mode::kMovie, output);
+        const size_t half = in[0].size() / 2;
+        std::vector<float> from(2 * half);
+        const size_t channels = never.outputChannels();
+        std::vector<float> expected(channels * half), actual(channels * half);
+        for (size_t part = 0; part < 2; part++) {
+            once.setPitch(part == 0 ? std::optional(20.0f) : std::nullopt);
+            for (size_t i = 0; i < half; i++) {
+                for (size_t c = 0; c < 2; c++) from[2 * i + c] = in[c][part * half + i];
+            }
+            never.process(from.data(), expected.data(), half);
+            once.process(from.data(), actual.data(), half);
+        }
+        // The last second: the limiter and the glide have settled
+        const size_t settled = channels * (half - kSecond);
+        for (size_t i = settled; i < expected.size(); i++) {
+            ASSERT_NEAR(actual[i], expected[i], 1e-5) << static_cast<int>(output);
+        }
+    }
+}
+
+// Moving the tablet doesn't click: a tone stays one
+TEST(SurroundSoundTest, FollowsThePitchWithoutClicks) {
+    SurroundSound surround = make(Mode::kMusic, Output::kSpeakersNarrow);
+    const std::vector<float> steady = sine(440, 0.2f, 4 * kSecond);
+    std::vector<float> in(2 * steady.size()), out(kCornerCount * steady.size());
+    for (size_t i = 0; i < steady.size(); i++) in[2 * i] = in[2 * i + 1] = steady[i];
+    constexpr size_t kPiece = 960;
+    for (size_t i = 0; i < steady.size(); i += kPiece) {
+        // Back and forth, all the way at once, twice a second
+        surround.setPitch(i / (kSecond / 2) % 2 == 0 ? 0.0f : 90.0f);
+        surround.process(&in[2 * i], &out[kCornerCount * i], kPiece);
+    }
+    // What a tone's samples are off from those before them, by its recurrence
+    const float turn = 2 * std::cos(2 * std::numbers::pi_v<float> * 440 / kRate);
+    for (size_t i = 2 * kSecond; i < steady.size(); i++) {
+        const float* x = &out[kCornerCount * i + kBottomLeft];
+        ASSERT_NEAR(x[0], turn * x[-4] - x[-8], 2e-3) << i;
     }
 }
 
