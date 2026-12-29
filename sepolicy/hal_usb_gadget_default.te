@@ -6,3 +6,6 @@ allow hal_usb_gadget_default functionfs:file watch;
 # The kernel tells of a USB device controller that came back, as the port went
 # from host to device
 allow hal_usb_gadget_default self:netlink_kobject_uevent_socket create_socket_perms_no_ioctl;
+
+# Whether the controller is there, and the speed it agreed on with the host
+r_dir_file(hal_usb_gadget_default, sysfs_udc)
