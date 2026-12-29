@@ -4596,7 +4596,7 @@ index 0000000..1a90c94
 +void a2dp_vendor_ssc_encoder_dump(int fd);
 diff --git a/system/stack/test/a2dp/a2dp_vendor_ssc_unittest.cc b/system/stack/test/a2dp/a2dp_vendor_ssc_unittest.cc
 new file mode 100644
-index 0000000..d2b7c8b
+index 0000000..1273089
 --- /dev/null
 +++ b/system/stack/test/a2dp/a2dp_vendor_ssc_unittest.cc
 @@ -0,0 +1,280 @@
@@ -4802,7 +4802,7 @@ index 0000000..d2b7c8b
 +      ASSERT_EQ(packet.data.size(), test.frame_bytes);
 +      EXPECT_EQ(packet.data[0], 0xff);
 +      EXPECT_EQ(packet.data[1], 0xee);
-+      EXPECT_EQ(packet.data[2] >> 4, (count - 1) % 16);
++      EXPECT_EQ(static_cast<uint32_t>(packet.data[2] >> 4), (count - 1) % 16);
 +    }
 +  }
 +}

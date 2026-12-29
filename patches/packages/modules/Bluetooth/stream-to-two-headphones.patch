@@ -426,10 +426,18 @@ index 768a913..bbf8599 100644
  }  // namespace testing
  }  // namespace bluetooth
 diff --git a/system/stack/test/stack_avdtp_test.cc b/system/stack/test/stack_avdtp_test.cc
-index 37d0b8e..fd08e3e 100644
+index 37d0b8e..ceb6f95 100644
 --- a/system/stack/test/stack_avdtp_test.cc
 +++ b/system/stack/test/stack_avdtp_test.cc
-@@ -35,6 +35,7 @@ bluetooth::common::MessageLoopThread* get_main_thread() { return nullptr; }
+@@ -23,6 +23,7 @@
+ #include <cstring>
+ 
+ #include "bta/include/bta_av_api.h"
++#include "btif/include/btif_av.h"
+ #include "osi/include/allocator.h"
+ #include "stack/avdt/avdt_int.h"
+ #include "stack/include/avdt_api.h"
+@@ -35,6 +36,7 @@ bluetooth::common::MessageLoopThread* get_main_thread() { return nullptr; }
  // TODO: remove dependency on BTA symbols.
  int BTA_AvObtainPeerChannelIndex(RawAddress const&) { return 0; }
  bool bta_av_optional_codecs_enabled(const RawAddress&) { return false; }
