@@ -166,3 +166,6 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-28 `becb0a2` **camera/hal: Stabilise videos with the gyroscope**
   Against turning, line by line, with 85% of the field of view. Tested on a PC
   with a simulated gyroscope only: the directions are to be checked on the tablet.
+
+- 2026-12-29 `452cdbf` **camera/libcamera: Link the library with the compute shaders' functions**
+  They are in libGLESv3, so libcamera didn't link in an Android build.

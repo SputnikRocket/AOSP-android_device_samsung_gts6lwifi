@@ -426,6 +426,7 @@ cc_library_shared {
     shared_libs: [
         "libEGL",
         "libGLESv2",
+        "libGLESv3", // Compute shaders
         "libcamera-base",
     ],
     export_shared_lib_headers: ["libcamera-base"],
