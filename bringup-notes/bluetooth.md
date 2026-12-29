@@ -160,3 +160,8 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   tried on a PC. To be tested with two headphones: if the second stays silent,
   look for "active_peer" and "Dual Audio" in the log. It isn't started if its
   highest bitpool is below the active one's.
+
+- 2026-12-29 `da80daf` **bluetooth: Fix the build of the codec patches' tests**
+  net_test_stack_a2dp_codecs_native didn't build with build 179, by a comparison
+  in SSC's test. Two more errors of that kind were found with Android's warnings
+  turned on on a PC. Only tests change.

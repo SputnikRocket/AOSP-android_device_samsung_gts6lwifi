@@ -2579,7 +2579,7 @@ index 0000000..6f39dc9
 +void a2dp_vendor_aptx_adaptive_encoder_dump(int fd);
 diff --git a/system/stack/test/a2dp/a2dp_vendor_aptx_adaptive_unittest.cc b/system/stack/test/a2dp/a2dp_vendor_aptx_adaptive_unittest.cc
 new file mode 100644
-index 0000000..cb75496
+index 0000000..0014898
 --- /dev/null
 +++ b/system/stack/test/a2dp/a2dp_vendor_aptx_adaptive_unittest.cc
 @@ -0,0 +1,296 @@
@@ -2845,7 +2845,7 @@ index 0000000..cb75496
 +                             &config));
 +  packets.clear();
 +  Send(1);
-+  EXPECT_NEAR(packets.size(), 48000 / 480, 1);
++  EXPECT_NEAR(static_cast<double>(packets.size()), 48000 / 480, 1);
 +  for (const Packet& packet : packets) {
 +    ASSERT_EQ(packet.data.size(), kLowLatencySize);
 +    EXPECT_EQ(packet.data[6] << 8 | packet.data[7], 480);
