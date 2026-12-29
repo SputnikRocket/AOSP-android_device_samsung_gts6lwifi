@@ -58,11 +58,11 @@ genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c80000.i2c/i2c-3/3-0049/
 genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c80000.i2c/i2c-3/3-0049/external_display	u:object_r:sysfs_gts6lwifi_touch_control:s0
 genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c80000.i2c/i2c-3/3-0049/glove_mode	u:object_r:sysfs_gts6lwifi_touch_control:s0
 # The S Pen's digitizer (I2C14, bus 6): its wakeup sources, the pen's battery,
-# which the health HAL lists, and what the sensors HAL sets: whether the pen may
-# wake the tablet, and whether it may be charged
+# and what the sensors HAL sets: whether the pen may wake the tablet, and
+# whether it may be charged
 genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c90000.i2c/i2c-6/6-0056/wakeup	u:object_r:sysfs_wakeup:s0
 genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c90000.i2c/i2c-6/6-0056/power/wakeup	u:object_r:sysfs_gts6lwifi_spen_control:s0
-genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c90000.i2c/i2c-6/6-0056/power_supply	u:object_r:sysfs_batteryinfo:s0
+genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c90000.i2c/i2c-6/6-0056/power_supply	u:object_r:sysfs_gts6lwifi_spen_battery:s0
 genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c90000.i2c/i2c-6/6-0056/power_supply/wacom-w9000-pen/charge_behaviour	u:object_r:sysfs_gts6lwifi_spen_control:s0
 genfscon sysfs   /devices/platform/soc@0/cc0000.geniqup/c90000.i2c/i2c-6/6-0056/power_supply/wacom-w9000-pen/wakeup	u:object_r:sysfs_wakeup:s0
 # The SM5705's charger (I2C4), which the health HAL lists

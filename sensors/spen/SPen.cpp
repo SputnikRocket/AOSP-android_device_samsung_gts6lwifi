@@ -146,7 +146,12 @@ int SPen::SetChargingAllowed(bool allowed) {
 }
 
 int SPen::SetWakeupAllowed(bool allowed) {
-    return WriteSysfs(kWakeup, allowed ? "enabled" : "disabled");
+    const char* const value = allowed ? "enabled" : "disabled";
+    std::string current;
+    // Even if it is enabled, the kernel would make a wakeup source to do so, and
+    // announce that it comes and goes
+    if (ReadFileToString(kWakeup, &current) && Trim(current) == value) return 0;
+    return WriteSysfs(kWakeup, value);
 }
 
 }  // namespace gts6lwifi::sensors

@@ -105,6 +105,10 @@ type sysfs_gts6lwifi_grip, sysfs_type, fs_type;
 # the sensors HAL sets (sensors/spen)
 type sysfs_gts6lwifi_spen_control, sysfs_type, fs_type;
 
+# The S Pen's battery. Not sysfs_batteryinfo, as the tablet's is: that is only
+# for the health HAL, but Android reads the batteries of input devices itself
+type sysfs_gts6lwifi_spen_battery, sysfs_type, fs_type;
+
 # The processor's and the charger's thermistors
 type sysfs_gts6lwifi_thermistor, sysfs_type, fs_type;
 

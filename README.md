@@ -173,8 +173,13 @@ and 64 GB of RAM.
    ```bash
    source build/envsetup.sh
    lunch gts6lwifi-cp4a-userdebug
+   export BUILD_NUMBER=$(date +%Y%m%d%H%M%S)
    m
    ```
+
+   The build number tells Android that an update was installed. Without one,
+   all builds look the same to it, and apps that an update adds don't get
+   their permissions: the S Pen's app then can't use Bluetooth.
 
    `cp4a` is this release's configuration. With `trunk_staging`, the
    same sources build a development platform.

@@ -1,3 +1,5 @@
 # The off-mode charger's screen: minui finds the display's DRM device in
 # /dev/dri
 allow charger_vendor dri_device:dir search;
+# It goes through all power supplies, as the health HAL does
+r_dir_file(charger_vendor, sysfs_gts6lwifi_spen_battery)
