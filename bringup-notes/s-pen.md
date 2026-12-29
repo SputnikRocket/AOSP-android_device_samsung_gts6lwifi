@@ -37,6 +37,11 @@ To check:
 - `adb shell dumpsys input` lists "Wacom W9021 Digitizer", with the source
   STYLUS and the device type TOUCH_SCREEN; Developer options, Pointer location
   draws its events.
+- `adb shell dumpsys package org.gts6lwifi.spen` has BLUETOOTH_SCAN and
+  BLUETOOTH_CONNECT with `granted=true`. Without them, which happens after an
+  update to a build without a build number (see the README's "Building"), the
+  log says so: `adb shell pm grant org.gts6lwifi.spen` and the permission's
+  name, for each, then turn Bluetooth off and on.
 - `adb shell dumpsys sensorservice` lists the four sensors, and has their last
   events as the pen is put on the back, taken off, and its button pressed.
 - Settings, Connected devices, S Pen says "Connected" within a minute of the
@@ -86,3 +91,18 @@ See also: the kernel tree's bringup-notes/s-pen.md, which has the driver's chang
   stylus button with which Android opens the default notes app, also over
   the lock screen, have both wake the tablet, and turn on the default notes
   app, which AOSP leaves off.
+
+- 2026-12-29 `8737c26` **sepolicy: Let Android read the S Pen's battery**
+  Android's input service reads the battery of each input device itself, but
+  may not read the tablet's (`sysfs_batteryinfo`), whose type the pen's had.
+  The pen's now has its own.
+
+- 2026-12-29 `bc3f0f2` **spen: Do without Bluetooth while Android hasn't permitted it**
+  In build 179 the app started again five times a second once Bluetooth was
+  on, as it had no permission to scan: Android grants it only when a build's
+  fingerprint is new, and all builds without a build number have the same.
+  The app now does without the connection then, and the README's build
+  instructions set a build number.
+
+- 2026-12-29 `cdf08c0` **sensors: Enable the S Pen's wakeup only if it isn't**
+  Enabling it again made a wakeup source come and go each time.
