@@ -11,7 +11,9 @@ gamma LUT there and in all planes. This takes the pipelines one by one instead:
 
  - matrix, 1D LUT, 3D LUT for YUV and HDR layers. The matrix converts YUV, as KMS
    hides COLOR_ENCODING and COLOR_RANGE from clients that know color pipelines.
-   The LUTs tonemap with the client's own curves, from libtonemap.
+   The LUTs tonemap with the client's own curves, from the sources of libtonemap:
+   the library itself is built with another version of composer3 than this
+   service.
  - 1D LUT, matrix, 1D LUT for the gamut and brightness of other layers.
 
 A layer falls back to the client if there is no plane left that has what it
@@ -23,21 +25,22 @@ Test: drm_hwcomposer_unittests
 
 ---
 diff --git a/Android.bp b/Android.bp
-index 3295389..de587ad 100644
+index 3295389..0c2b1df 100644
 --- a/Android.bp
 +++ b/Android.bp
-@@ -42,6 +42,11 @@ cc_library_headers {
+@@ -42,7 +42,12 @@ cc_library_headers {
  cc_defaults {
      name: "hwcomposer.drm_defaults",
  
 +    defaults: [
 +        "android.hardware.graphics.common-ndk_shared",
-+        "android.hardware.graphics.composer3-ndk_shared",
 +    ],
 +
      shared_libs: [
++        "android.hardware.graphics.composer3-V5-ndk",
          "drm_hwcomposer_atom_reporter",
  
+         "libbase",
 @@ -52,6 +57,7 @@ cc_defaults {
          "libhidlbase",
          "liblog",
@@ -46,11 +49,13 @@ index 3295389..de587ad 100644
          "libsync",
          "libui",
          "libutils",
-@@ -61,10 +67,12 @@ cc_defaults {
+@@ -59,12 +65,14 @@ cc_defaults {
+ 
+     static_libs: [
          "libaidlcommonsupport",
++        "libarect",
          "libdisplay_info",
          "libmath",
-+        "libtonemap",
      ],
  
      header_libs: [
@@ -67,7 +72,7 @@ index 3295389..de587ad 100644
          "drm/DrmMode.cpp",
          "drm/DrmPlane.cpp",
          "drm/DrmProperty.cpp",
-@@ -146,9 +155,11 @@ filegroup {
+@@ -146,11 +155,17 @@ filegroup {
  
          "utils/BacklightController.cpp",
          "utils/ColorUtil.cpp",
@@ -78,8 +83,14 @@ index 3295389..de587ad 100644
 +        "utils/Tonemapping.cpp",
          "utils/fd.cpp",
          "utils/properties.cpp",
++
++        // Not the library, libtonemap, which brings in another version of
++        // composer3 than the service's.
++        ":libtonemap_srcs",
      ],
-@@ -353,6 +364,7 @@ cc_test_host {
+ }
+ 
+@@ -353,6 +368,7 @@ cc_test_host {
          "drm/DrmDisplayPipelineTest.cpp",
          "drm/DrmEncoder.cpp",
          "drm/DrmFbImporter.cpp",
@@ -87,7 +98,7 @@ index 3295389..de587ad 100644
          "drm/DrmMode.cpp",
          "drm/DrmPlane.cpp",
          "drm/DrmProperty.cpp",
-@@ -371,6 +383,8 @@ cc_test_host {
+@@ -371,6 +387,8 @@ cc_test_host {
          "utils/BacklightControllerTest.cpp",
          "utils/ColorUtil.cpp",
          "utils/ColorUtilTest.cpp",
