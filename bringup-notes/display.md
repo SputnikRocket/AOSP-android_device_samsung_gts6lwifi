@@ -63,6 +63,21 @@ client goes away, as after each of these tests, the log has fence timeouts of
 500 ms: the composer clears its colour matrix then, for which the kernel
 restarts the panel. Switching the screen on and off doesn't do that.
 
+With build 181, the display controller converts the colours, and they are right
+on the panel. Two things were not:
+
+- The circles that show touches (Developer options) had a white square around
+  them, unless the GPU drew them. Why isn't known. The GPU draws them now, and
+  the mouse pointer (a patch to drm_hwcomposer, and
+  `vendor.hwc.drm.compose_cursor_with_gpu`; to be tested). To look into it, see
+  the kernel tree's notes.
+- An HDR10 video was oversaturated on an external monitor with a wide gamut
+  (Samsung LS49AG95), and right on the panel. The composer tells Android nothing
+  about a monitor's colours, so Android converts everything to sRGB for it, HDR
+  as well, and by the code it does so correctly. A monitor that shows sRGB in
+  its own wide gamut makes all colours too strong, unless it is set to sRGB in
+  its menu. To be confirmed, with a photo or an SDR video on both.
+
 The tablet draws up to 60 frames per second, Android's default, also in Battery
 Saver, where Android's limit is 60, too. When it is critically hot, from 45
 degrees at the skin on, the display's configuration limits it to 30.
@@ -322,3 +337,6 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-29 `0f280cb` **graphics: Build the composer without the library of the tone curves**
   The build stopped at two versions of the composer's interface.
+
+- 2026-12-30 `86d15e4` **graphics: Have the GPU draw the circles that show touches**
+  They had a white square around them.
