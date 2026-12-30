@@ -6,6 +6,7 @@ get_prop(surfaceflinger, vendor_mesa_prop)
 get_prop(system_server, vendor_mesa_prop)
 get_prop(hal_graphics_composer_default, vendor_mesa_prop)
 get_prop(mediacodec, vendor_mesa_prop)
+get_prop(mediaserver, vendor_mesa_prop)
 get_prop(hal_camera_default, vendor_mesa_prop)
 
 # The video codecs' service and the camera HAL process pictures on the GPU.

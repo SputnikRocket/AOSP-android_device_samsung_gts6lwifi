@@ -165,3 +165,7 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-30 `2fd3944` **usb: Let the USB PHY sleep with the controller**
   The kernel now has the PHY in the controller's power domain.
+
+- 2026-12-30 `28532f5` **sepolicy: Label the devices on the USB port**
+  system_server was denied the numbers of the devices plugged in on build 181.
+  Not run on the tablet yet.

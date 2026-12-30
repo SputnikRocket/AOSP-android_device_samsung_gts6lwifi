@@ -87,6 +87,10 @@ genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0025/
 # The USB device controller, whose speed the USB gadget HAL reads. Android labels
 # /sys/class/udc, and its tests want the same label here.
 genfscon sysfs   /devices/platform/soc@0/a600000.usb/udc	u:object_r:sysfs_udc:s0
+# The devices plugged into it, by which system_server tells one from another. The
+# number after xhci-hcd isn't always the same: a label is for all paths that
+# start like it.
+genfscon sysfs   /devices/platform/soc@0/a600000.usb/xhci-hcd.	u:object_r:sysfs_usb:s0
 # How much the tablet may draw from the port, which the USB HAL sets
 genfscon sysfs   /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-1/1-0025/power_supply/sm5705-usb/input_current_limit	u:object_r:sysfs_gts6lwifi_usb_power:s0
 # The kernel's firmware search path, which tqftpserv reads
