@@ -84,15 +84,10 @@ void toInt16(const float* samples, int16_t* out, size_t count);
 void toFloat(const int16_t* samples, float* out, size_t count);
 
 // The same for 24-bit samples, each packed in three bytes, and 32-bit ones,
-// of which a float keeps the upper 24 bits
+// of which a float keeps the upper 24 bits, all that the sound card uses
 void toInt24(const float* samples, uint8_t* out, size_t count);
 void toFloat24(const uint8_t* samples, float* out, size_t count);
 void toInt32(const float* samples, int32_t* out, size_t count);
 void toFloat(const int32_t* samples, float* out, size_t count);
-
-// 24-bit samples as the sound card takes them, each in the lower three bytes
-// of a 32-bit word
-void toInt24(const float* samples, int32_t* out, size_t count);
-void toFloat24(const int32_t* samples, float* out, size_t count);
 
 }  // namespace aidl::android::hardware::audio::core::gts6lwifi

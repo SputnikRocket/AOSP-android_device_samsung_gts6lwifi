@@ -278,10 +278,10 @@ cc_test {
         "HotwordDspTest.cpp",
         "MicInput.cpp",
     ],
+    include_dirs: ["external/tinycompress/include"], // without the library itself
     shared_libs: [
         "libbase",
         "liblog",
-        "libtinycompress",
     ],
     cflags: [
         "-Wall",

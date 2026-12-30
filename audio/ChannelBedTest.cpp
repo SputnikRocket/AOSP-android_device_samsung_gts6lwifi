@@ -159,10 +159,6 @@ TEST(ChannelBedTest, ConversionHoldsToWhatFits) {
     toInt24(in.data(), out24.data(), in.size());
     EXPECT_EQ(out24, (std::vector<uint8_t>{0, 0, 0, 0xff, 0xff, 0x7f, 0, 0, 0x80,  //
                                            0xff, 0xff, 0x7f, 0, 0, 0x80, 0, 0, 0x40}));
-    std::vector<int32_t> out24In32(in.size());
-    toInt24(in.data(), out24In32.data(), in.size());
-    EXPECT_EQ(out24In32, (std::vector<int32_t>{0, (1 << 23) - 1, -(1 << 23), (1 << 23) - 1,
-                                               -(1 << 23), 1 << 22}));
 
     std::vector<int32_t> out32(in.size());
     toInt32(in.data(), out32.data(), in.size());
