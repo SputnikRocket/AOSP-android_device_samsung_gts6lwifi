@@ -234,6 +234,7 @@ void LocEngine::OnDisconnected() {
     events_.reset();
     lock_.reset();
     plain_sessions_only_ = false;
+    orbit_message_ = kLocInjectOrbits;
     assembler_ = {};
     batching_.OnDisconnected();
     geofences_.OnDisconnected();
@@ -398,7 +399,7 @@ void LocEngine::StartOrbitTransfer(std::vector<uint8_t> file) {
         return;
     }
     orbits_ = std::make_unique<OrbitTransfer>(OrbitTransfer{.file = std::move(file),
-                                                            .message = kLocInjectOrbits,
+                                                            .message = orbit_message_,
                                                             .part_size = part_size,
                                                             .parts = static_cast<uint16_t>(parts)});
     SendOrbitPart();
@@ -423,7 +424,8 @@ void LocEngine::OnOrbitPartDone(LocStatus status) {
     if (orbits_->message == kLocInjectOrbits && orbits_->part == 1 &&
         (status == LocStatus::kUnsupported || status == LocStatus::kRejected)) {
         // Later modems have a message of its own for XTRA data
-        orbits_->message = kLocInjectXtra;
+        orbit_message_ = kLocInjectXtra;
+        orbits_->message = orbit_message_;
         SendOrbitPart();
         return;
     }

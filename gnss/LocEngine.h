@@ -176,6 +176,8 @@ class LocEngine {
     std::vector<SatelliteSignal> signals_used_;
     MeasurementAssembler assembler_;
     OrbitLimits orbit_limits_;
+    // The one of two that the modem supports, once that's known
+    LocMessage orbit_message_ = kLocInjectOrbits;
     std::unique_ptr<OrbitTransfer> orbits_;
     // Sent after the one that's underway
     std::vector<uint8_t> next_orbits_;
