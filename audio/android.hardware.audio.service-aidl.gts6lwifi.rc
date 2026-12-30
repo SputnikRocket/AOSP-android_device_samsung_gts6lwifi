@@ -1,8 +1,5 @@
-# AOSP's audio APEX (com.android.hardware.audio) defines this service too,
-# with its own core service: init reads /vendor/etc/init before the APEXes'
-# scripts and ignores the later definition, so this one runs in its place,
-# from this device's APEX (see Android.bp). The AOSP APEX's effects service
-# runs as defined there.
+# As AOSP's core audio service (hardware/interfaces/audio/aidl/default,
+# android.hardware.audio.service-aidl.example.rc), from this device's APEX
 service vendor.audio-hal-aidl /apex/com.android.hardware.audio.gts6lwifi/bin/hw/android.hardware.audio.service-aidl.gts6lwifi
     class hal
     user audioserver
