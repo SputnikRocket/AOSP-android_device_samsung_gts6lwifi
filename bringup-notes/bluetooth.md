@@ -165,3 +165,10 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   net_test_stack_a2dp_codecs_native didn't build with build 179, by a comparison
   in SSC's test. Two more errors of that kind were found with Android's warnings
   turned on on a PC. Only tests change.
+
+- 2026-12-30 `243d466` **bluetooth: Play a phone's sound, and show its media controls**
+  As a Bluetooth speaker, build 181 paused the phone at once: Android 17's new
+  MediaAudioServer doesn't read the overlay's setting for the audio focus. A
+  patch has it read that, and posts a notification, from which SystemUI makes
+  the media controls. To be tested: "canAutomaticallyRequestFocus(): true" in
+  the log, sound, and the controls in the quick settings.
