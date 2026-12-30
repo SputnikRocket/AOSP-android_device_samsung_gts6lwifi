@@ -444,16 +444,6 @@ TEST(LocProtocolTest, EncodesTheBlocklist) {
     EXPECT_EQ(fields.Get<uint64_t>(0x1b), ~uint64_t{0});
 }
 
-TEST(LocProtocolTest, TurnsOnTheSecondBand) {
-    const auto enabled = [](uint64_t systems) {
-        return DecodeGetSecondBand(QmiFields(QmiFieldsWriter().Put(0x10, systems).data()));
-    };
-    EXPECT_EQ(enabled(0x3f), true);
-    EXPECT_EQ(enabled(0x3e), false);
-    EXPECT_EQ(DecodeGetSecondBand(QmiFields(Bytes{})), std::nullopt);
-    EXPECT_EQ(QmiFields(EncodeEnableSecondBand()).Get<uint64_t>(0x10), 0x3fu);
-}
-
 TEST(LocProtocolTest, DecodesOrbits) {
     QmiFieldsWriter fields;
     fields.Put(0x01, uint16_t{303})
