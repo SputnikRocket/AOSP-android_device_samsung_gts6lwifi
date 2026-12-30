@@ -48,6 +48,10 @@ class PenConnection extends BluetoothGattCallback {
             UUID.fromString("edfec62e-9910-0bac-5241-d8bda6932a2f"),
             UUID.fromString("edfec62e-9910-0bac-5241-d8bda6932a30"));
 
+    /** What a pen says of itself in its advertisements: Samsung's company ID, and "SPEN02" */
+    static final int MANUFACTURER = 0x0075;
+    static final byte[] MANUFACTURER_DATA = {0x01, 'S', 'P', 'E', 'N', '0', '2'};
+
     private static final UUID BATTERY_LEVEL =
             UUID.fromString("5a87b4ef-3bfa-76a8-e642-92933c31434f");
     private static final UUID BUTTON_EVENT =
