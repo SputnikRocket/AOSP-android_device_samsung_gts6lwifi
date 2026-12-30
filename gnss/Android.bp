@@ -51,7 +51,6 @@ cc_binary {
         "GnssDebug.cpp",
         "GnssGeofence.cpp",
         "GnssMeasurementInterface.cpp",
-        "GnssPowerIndication.cpp",
         "GnssPsds.cpp",
         "LocBatching.cpp",
         "LocClient.cpp",

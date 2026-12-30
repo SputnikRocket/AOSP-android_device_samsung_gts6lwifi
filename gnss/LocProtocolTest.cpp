@@ -454,16 +454,6 @@ TEST(LocProtocolTest, TurnsOnTheSecondBand) {
     EXPECT_EQ(QmiFields(EncodeEnableSecondBand()).Get<uint64_t>(0x10), 0x3fu);
 }
 
-TEST(LocProtocolTest, DecodesTheEnergyUsed) {
-    const auto energy = [](uint64_t value) {
-        const auto fields = QmiFieldsWriter().Put(0x01, uint64_t{0}).Put(0x02, value);
-        return DecodeGetEnergy(QmiFields(fields.data()));
-    };
-    EXPECT_EQ(energy(25), 2.5);
-    EXPECT_EQ(energy(UINT64_MAX), std::nullopt);
-    EXPECT_EQ(DecodeGetEnergy(QmiFields(Bytes{})), std::nullopt);
-}
-
 TEST(LocProtocolTest, DecodesOrbits) {
     QmiFieldsWriter fields;
     fields.Put(0x01, uint16_t{303})

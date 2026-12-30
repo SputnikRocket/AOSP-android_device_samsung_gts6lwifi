@@ -80,7 +80,6 @@ enum LocMessage : uint16_t {
     kLocSetMeasurementSystems = 0x0088,
     kLocInjectXtra = 0x00a7,
     kLocSetBlocklist = 0x00b6,
-    kLocGetEnergy = 0x00cc,
     kLocSetSecondBand = 0x00e0,
     kLocGetSecondBand = 0x00e1,
 };
@@ -406,8 +405,6 @@ std::optional<GeofenceBreach> DecodeGeofenceBreach(const QmiFields& fields);
 std::optional<uint32_t> DecodeAddGeofence(const QmiFields& fields);  // the modem's ID for it
 // Whether the engine takes the second band, such as L5, of every system
 std::optional<bool> DecodeGetSecondBand(const QmiFields& fields);
-// What the engine has used since the tablet's first start ever, in millijoules
-std::optional<double> DecodeGetEnergy(const QmiFields& fields);
 uint32_t DecodeGetBatchSize(const QmiFields& fields);
 std::vector<PositionReport> DecodeReadBatch(const QmiFields& fields);
 

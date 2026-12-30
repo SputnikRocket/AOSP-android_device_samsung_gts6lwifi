@@ -74,10 +74,6 @@ class LocEngine {
         virtual void OnGeofenceBreach(int id, const GeofenceBreach& breach) = 0;
         // Whether geofences are watched
         virtual void OnGeofenceAvailability(bool available) = 0;
-        // What the engine has used, since long ago, in millijoules: when the
-        // modem starts, and as the answer to each ReadEnergy(). Nothing if
-        // the modem doesn't tell.
-        virtual void OnEnergy(std::optional<double> energy_mj) = 0;
     };
 
     // The listener has to outlive the engine
@@ -122,9 +118,6 @@ class LocEngine {
     void RemoveGeofence(int id, Done done);
     void RemoveAllGeofences();
 
-    // Without the modem, the answer comes once it's there
-    void ReadEnergy();
-
     // utc_ms was the time at elapsed_ms, on the clock that counts since boot
     void InjectTime(int64_t utc_ms, int64_t elapsed_ms, uint32_t uncertainty_ms);
     void InjectPosition(double latitude, double longitude, float accuracy_m);
@@ -152,7 +145,6 @@ class LocEngine {
     void Update();
     void StartSession(const SessionConfig& config);
     void EnableSecondBand();
-    void RequestEnergy();
     void StartOrbitTransfer(std::vector<uint8_t> file);
     void SendOrbitPart();
     void OnOrbitPartDone(LocStatus status);

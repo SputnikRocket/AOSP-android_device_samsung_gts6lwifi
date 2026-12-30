@@ -185,12 +185,6 @@ void LocEngine::RemoveAllGeofences() {
     });
 }
 
-void LocEngine::ReadEnergy() {
-    client_.Post([this] {
-        if (client_.connected()) RequestEnergy();
-    });
-}
-
 void LocEngine::InjectTime(int64_t utc_ms, int64_t elapsed_ms, uint32_t uncertainty_ms) {
     client_.Post([=, this] {
         client_.Request(
@@ -230,7 +224,6 @@ void LocEngine::OnConnected() {
     client_.Request(kLocSetNmeaTypes, EncodeSetNmeaTypes());
     client_.Request(kLocSetMeasurementSystems, EncodeSetMeasurementSystems());
     EnableSecondBand();
-    RequestEnergy();
     // Even if it's empty: the engine may have kept one
     client_.Request(kLocSetBlocklist, EncodeSetBlocklist(blocklist_));
     batching_.OnConnected();
@@ -388,14 +381,6 @@ void LocEngine::EnableSecondBand() {
         if (status != LocStatus::kSuccess || DecodeGetSecondBand(fields).value_or(true)) return;
         LOG(INFO) << "Turning on the second band";
         client_.Request(kLocSetSecondBand, EncodeEnableSecondBand());
-    });
-}
-
-void LocEngine::RequestEnergy() {
-    client_.Request(kLocGetEnergy, {}, [this](LocStatus status, const QmiFields& fields) {
-        // It's asked again when the modem is back
-        if (status == LocStatus::kDisconnected) return;
-        listener_->OnEnergy(status == LocStatus::kSuccess ? DecodeGetEnergy(fields) : std::nullopt);
     });
 }
 
