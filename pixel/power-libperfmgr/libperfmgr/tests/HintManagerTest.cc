@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <thread>
 
+#include "FlagTestHelper.h"
 #include "perfmgr/AdpfConfig.h"
 #include "perfmgr/FileNode.h"
 #include "perfmgr/HintManager.h"
@@ -1309,6 +1310,7 @@ TEST_F(HintManagerTest, ParseBadHintConditions) {
 }
 
 TEST_F(HintManagerTest, EnableFlag) {
+    SKIP_IF_FLAGS_ARE_READ_ONLY();
     TemporaryFile json_file;
     ASSERT_TRUE(android::base::WriteStringToFile(kJSON_RAW, json_file.path)) << strerror(errno);
     HintManager *hm = HintManager::GetFromJSON(json_file.path, true);
@@ -1329,6 +1331,7 @@ TEST_F(HintManagerTest, EnableFlag) {
 }
 
 TEST_F(HintManagerTest, DisableFlag) {
+    SKIP_IF_FLAGS_ARE_READ_ONLY();
     TemporaryFile json_file;
     ASSERT_TRUE(android::base::WriteStringToFile(kJSON_RAW, json_file.path)) << strerror(errno);
     HintManager *hm = HintManager::GetFromJSON(json_file.path, true);

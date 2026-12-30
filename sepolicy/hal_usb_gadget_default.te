@@ -9,3 +9,6 @@ allow hal_usb_gadget_default self:netlink_kobject_uevent_socket create_socket_pe
 
 # Whether the controller is there, and the speed it agreed on with the host
 r_dir_file(hal_usb_gadget_default, sysfs_udc)
+
+# adbd needn't try to use USB while the port is a host's
+set_prop(hal_usb_gadget_default, vendor_gts6lwifi_usb_prop)

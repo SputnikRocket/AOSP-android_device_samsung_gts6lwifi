@@ -1,0 +1,234 @@
+Bluetooth: Play a phone's sound, and show its media controls
+
+Both are for devices that play the sound of others, as a Bluetooth speaker.
+
+The new MediaAudioServer only takes the audio focus as a phone starts to play if
+the device is a television, an embedded or an XR one, and pauses the phone
+otherwise. The setting a2dp_sink_automatically_request_audio_focus, which the
+code that it replaces follows, was left behind. Follow it here, too.
+
+SystemUI makes media controls from notifications, which nothing posts for the
+Bluetooth media session: televisions and cars have controls of their own. Post
+one while the session is active.
+
+---
+diff --git a/android/app/src/com/android/bluetooth/media_audio/sink/BluetoothMediaBrowserService.java b/android/app/src/com/android/bluetooth/media_audio/sink/BluetoothMediaBrowserService.java
+index 64b0a4a..feee60c 100644
+--- a/android/app/src/com/android/bluetooth/media_audio/sink/BluetoothMediaBrowserService.java
++++ b/android/app/src/com/android/bluetooth/media_audio/sink/BluetoothMediaBrowserService.java
+@@ -21,12 +21,16 @@ import static android.Manifest.permission.BLUETOOTH_CONNECT;
+ import android.annotation.NonNull;
+ import android.annotation.Nullable;
+ import android.annotation.RequiresPermission;
++import android.app.Notification;
++import android.app.NotificationChannel;
++import android.app.NotificationManager;
+ import android.app.PendingIntent;
+ import android.content.BroadcastReceiver;
+ import android.content.Context;
+ import android.content.Intent;
+ import android.content.IntentFilter;
+ import android.media.AudioManager;
++import android.media.session.MediaSession;
+ import android.net.Uri;
+ import android.os.Bundle;
+ import android.os.Handler;
+@@ -88,12 +92,17 @@ public class BluetoothMediaBrowserService extends MediaBrowserServiceCompat {
+     public static final String ERROR_RESOLUTION_ACTION_LABEL =
+             "android.media.extras.ERROR_RESOLUTION_ACTION_LABEL";
+ 
++    // The notification that SystemUI makes the media controls from
++    private static final String NOTIFICATION_CHANNEL = "bluetooth_media_audio";
++    private static final int NOTIFICATION_ID = 1;
++
+     private static final Object INSTANCE_LOCK = new Object();
+ 
+     @GuardedBy("INSTANCE_LOCK")
+     private static BluetoothMediaBrowserService sService;
+ 
+     private MediaSessionCompat mSession;
++    private NotificationManager mNotificationManager;
+ 
+     // Receiver for making sure our error message text matches the system locale
+     private class LocaleChangedReceiver extends BroadcastReceiver {
+@@ -164,6 +173,13 @@ public class BluetoothMediaBrowserService extends MediaBrowserServiceCompat {
+         super.onCreate();
+         Log.d(TAG, "Service Created");
+ 
++        mNotificationManager = getSystemService(NotificationManager.class);
++        mNotificationManager.createNotificationChannel(
++                new NotificationChannel(
++                        NOTIFICATION_CHANNEL,
++                        getString(R.string.bluetooth_media_audio_app_name),
++                        NotificationManager.IMPORTANCE_LOW));
++
+         // Create and configure the MediaSessionCompat
+         mSession = new MediaSessionCompat(this, TAG);
+         setSessionToken(mSession.getSessionToken());
+@@ -199,6 +215,7 @@ public class BluetoothMediaBrowserService extends MediaBrowserServiceCompat {
+         super.onDestroy();
+         unregisterReceiver(mReceiver);
+         mReceiver = null;
++        mNotificationManager.cancel(TAG, NOTIFICATION_ID);
+         mSession.release();
+         mSession = null;
+         setInstance(null);
+@@ -569,6 +586,46 @@ public class BluetoothMediaBrowserService extends MediaBrowserServiceCompat {
+     private synchronized void setActive(boolean active) {
+         Log.d(TAG, "setActive(active=" + active + ")");
+         mSession.setActive(active);
++        updateNotification();
++    }
++
++    // Notification
++
++    /**
++     * Shows the media session in a notification while it is active and has a player.
++     *
++     * <p>SystemUI only makes media controls for sessions that a notification refers to. It follows
++     * the session's playback state by itself, but takes the track from it as the notification is
++     * posted. This is to be called as either changes, but not for the playback position alone.
++     */
++    private synchronized void updateNotification() {
++        PlaybackStateCompat playbackState = getPlaybackState();
++        if (!isActive()
++                || playbackState == null
++                || playbackState.getState() == PlaybackStateCompat.STATE_ERROR) {
++            mNotificationManager.cancel(TAG, NOTIFICATION_ID);
++            return;
++        }
++
++        Notification.Builder builder =
++                new Notification.Builder(this, NOTIFICATION_CHANNEL)
++                        .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
++                        .setShowWhen(false)
++                        .setLocalOnly(true)
++                        .setOngoing(playbackState.getState() == PlaybackStateCompat.STATE_PLAYING)
++                        .setStyle(
++                                new Notification.MediaStyle()
++                                        .setMediaSession(
++                                                (MediaSession.Token)
++                                                        mSession.getSessionToken().getToken()));
++
++        MediaMetadataCompat metadata = getMetadata();
++        if (metadata != null) {
++            builder.setContentTitle(metadata.getDescription().getTitle())
++                    .setContentText(metadata.getDescription().getSubtitle());
++        }
++
++        mNotificationManager.notify(TAG, NOTIFICATION_ID, builder.build());
+     }
+ 
+     // Metadata
+@@ -582,6 +639,7 @@ public class BluetoothMediaBrowserService extends MediaBrowserServiceCompat {
+         MediaMetadataCompat track = toMediaMetadataCompat(metadata);
+         Log.d(TAG, "setMetadata(track=" + (track != null ? track.getDescription() : null) + ")");
+         mSession.setMetadata(track);
++        updateNotification();
+     }
+ 
+     // Playback State
+@@ -600,12 +658,16 @@ public class BluetoothMediaBrowserService extends MediaBrowserServiceCompat {
+             return;
+         }
+ 
++        PlaybackStateCompat oldState = getPlaybackState();
+         PlaybackStateCompat state = toPlaybackStateCompat(status);
+         int shuffleInt = toShuffleInt(status.getShuffleMode());
+         int repeatInt = toRepeatInt(status.getRepeatMode());
+         mSession.setPlaybackState(state);
+         mSession.setShuffleMode(shuffleInt);
+         mSession.setRepeatMode(repeatInt);
++        if (oldState == null || oldState.getState() != state.getState()) {
++            updateNotification();
++        }
+     }
+ 
+     private synchronized void setErrorPlaybackState() {
+@@ -632,6 +694,7 @@ public class BluetoothMediaBrowserService extends MediaBrowserServiceCompat {
+                         .build();
+ 
+         mSession.setPlaybackState(errorState);
++        updateNotification();
+     }
+ 
+     // Shuffle/Repeat
+diff --git a/android/app/src/com/android/bluetooth/media_audio/sink/MediaAudioServer.kt b/android/app/src/com/android/bluetooth/media_audio/sink/MediaAudioServer.kt
+index f2934af..559f909 100644
+--- a/android/app/src/com/android/bluetooth/media_audio/sink/MediaAudioServer.kt
++++ b/android/app/src/com/android/bluetooth/media_audio/sink/MediaAudioServer.kt
+@@ -616,6 +616,11 @@ class MediaAudioServer(private val context: Context) {
+             return true
+         }
+ 
++        if (context.resources.getBoolean(R.bool.a2dp_sink_automatically_request_audio_focus)) {
++            Log.d(TAG, "canAutomaticallyRequestFocus(): true, due to device configuration")
++            return true
++        }
++
+         Log.d(TAG, "canAutomaticallyRequestFocus(): false")
+         return false
+     }
+diff --git a/android/app/tests/unit/src/com/android/bluetooth/media_audio/sink/MediaAudioServerTest.kt b/android/app/tests/unit/src/com/android/bluetooth/media_audio/sink/MediaAudioServerTest.kt
+index aee8ffb..5dd705f 100644
+--- a/android/app/tests/unit/src/com/android/bluetooth/media_audio/sink/MediaAudioServerTest.kt
++++ b/android/app/tests/unit/src/com/android/bluetooth/media_audio/sink/MediaAudioServerTest.kt
+@@ -19,10 +19,12 @@ package com.android.bluetooth.media_audio.sink
+ import android.content.Context
+ import android.content.Intent
+ import android.content.pm.PackageManager
++import android.content.res.Resources
+ import android.media.AudioManager
+ import android.media.MediaPlayer
+ import androidx.test.espresso.intent.matcher.IntentMatchers.hasComponent
+ import androidx.test.rule.ServiceTestRule
++import com.android.bluetooth.R
+ import com.android.bluetooth.TestUtils
+ import com.android.bluetooth.a2dpsink.A2dpSinkService
+ import com.android.bluetooth.avrcpcontroller.AvrcpControllerService
+@@ -67,6 +69,7 @@ class MediaAudioServerTest {
+     @Mock private lateinit var mockContext: Context
+     @Mock private lateinit var mockAudioManager: AudioManager
+     @Mock private lateinit var mockPackageManager: PackageManager
++    @Mock private lateinit var mockResources: Resources
+     @Mock private lateinit var mockMediaBrowserService: BluetoothMediaBrowserService
+     @Mock private lateinit var mockMediaPlayer: TestMediaPlayer
+ 
+@@ -104,6 +107,7 @@ class MediaAudioServerTest {
+             .getSystemService(eq(PackageManager::class.java))
+         doReturn(mockPackageManager).whenever(mockContext).packageManager
+         doReturn("com.android.bluetooth").whenever(mockContext).packageName
++        doReturn(mockResources).whenever(mockContext).resources
+         mockIotDeviceType(false)
+         mockTvDeviceType(false)
+         mockXrDeviceType(false)
+@@ -2928,6 +2932,29 @@ class MediaAudioServerTest {
+         verify(mockAudioManager).requestAudioFocus(any())
+     }
+ 
++    /* Test: A device's configuration can allow to automatically request focus, whatever the type of
++     * the device is. A focus request will be sent as the audio stream starts, and no pause.
++     */
++    @Test
++    fun onAudioStreamStateChanged_toStreamingNoFocusConfiguredToGrab_focusRequested() {
++        doReturn(true)
++            .whenever(mockResources)
++            .getBoolean(eq(R.bool.a2dp_sink_automatically_request_audio_focus))
++        mediaAudioServer = makeServer(mediaEnabled = true, audioEnabled = true)
++
++        setStreamStateForSource(audioSourceClassic, AudioSource.StreamState.IDLE)
++        val classicCallback = addAudioSource(audioSourceClassic)
++
++        // Add media source for pause testing
++        addMediaSource(mediaSourceClassic)
++
++        setStreamStateForSource(audioSourceClassic, AudioSource.StreamState.STREAMING)
++        classicCallback.onStreamStateChanged(AudioSource.StreamState.STREAMING)
++
++        verify(mediaSourceClassic, never()).onPause()
++        verify(mockAudioManager).requestAudioFocus(any())
++    }
++
+     /* Test: Audio stream state changes to STREAMING from an Audio Source that is not the
+      * active/preferred source when we do not have focus should be sent a pause
+      */

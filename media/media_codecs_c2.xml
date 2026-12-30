@@ -19,8 +19,14 @@
      codecs (OMX.qcom.video.*), without its OMX quirks. A constant quality (CQ)
      makes every frame a key frame, as it is for photos (HEIC). Stock's decoders
      take up to 8192x4320, but v4l2_codec2 and the driver no more than 4096x4096.
-     No secure decoders: there is no TEE for protected content. -->
+     No secure decoders: there is no TEE for protected content.
+     Venus hangs in MPEG-2 video, so its decoder (c2.v4l2.mpeg2.decoder) isn't
+     here and Android's software one takes its place. That one is all there is
+     in the "tv" domain, which is off unless a device turns it on. -->
 <MediaCodecs>
+    <Settings>
+        <Domain name="tv" enabled="true" update="true" />
+    </Settings>
     <Decoders>
         <MediaCodec name="c2.v4l2.avc.decoder" type="video/avc">
             <Limit name="size" min="96x96" max="4096x4096" />
@@ -55,17 +61,6 @@
             <Limit name="performance-point-3840x2160" value="120" />
             <Limit name="performance-point-1920x1088" value="480" />
             <Limit name="performance-point-1280x720" value="480" />
-        </MediaCodec>
-        <MediaCodec name="c2.v4l2.mpeg2.decoder" type="video/mpeg2">
-            <Limit name="size" min="96x96" max="1920x1088" />
-            <Limit name="alignment" value="2x2" />
-            <Limit name="block-size" value="16x16" />
-            <Limit name="blocks-per-second" min="36" max="244800" />
-            <Limit name="bitrate" range="1-40000000" />
-            <Limit name="frame-rate" range="1-30" />
-            <Limit name="concurrent-instances" max="16" />
-            <Feature name="adaptive-playback" />
-            <Limit name="performance-point-1920x1080" value="30" />
         </MediaCodec>
         <MediaCodec name="c2.v4l2.vp8.decoder" type="video/x-vnd.on2.vp8">
             <Limit name="size" min="96x96" max="4096x2304" />

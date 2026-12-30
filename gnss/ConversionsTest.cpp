@@ -171,6 +171,18 @@ TEST(MeasurementConverterTest, FollowsTheCarrierPhase) {
     // The receiver restarted
     EXPECT_EQ(convert(at(100, 1500, 4)).accumulatedDeltaRangeState,
               M::ADR_STATE_VALID | M::ADR_STATE_RESET);
+    // What happens in between counts too
+    converter.Skip(at(200, 1550, 4), kElapsedNs);
+    EXPECT_EQ(convert(at(300, 1550, 4)).accumulatedDeltaRangeState, M::ADR_STATE_VALID);
+    converter.Skip(at(400, 1550, 5), kElapsedNs);
+    EXPECT_EQ(convert(at(500, 1550, 5)).accumulatedDeltaRangeState,
+              M::ADR_STATE_VALID | M::ADR_STATE_CYCLE_SLIP);
+    converter.Skip(at(600, std::nullopt, 5), kElapsedNs);
+    EXPECT_EQ(convert(at(700, 1550, 5)).accumulatedDeltaRangeState,
+              M::ADR_STATE_VALID | M::ADR_STATE_RESET);
+    converter.Skip(at(100, 1550, 5), kElapsedNs);
+    EXPECT_EQ(convert(at(800, 1550, 5)).accumulatedDeltaRangeState,
+              M::ADR_STATE_VALID | M::ADR_STATE_RESET);
     converter.ForgetPhases();
     EXPECT_EQ(convert(at(1100, 1600, 4)).accumulatedDeltaRangeState,
               M::ADR_STATE_VALID | M::ADR_STATE_RESET);

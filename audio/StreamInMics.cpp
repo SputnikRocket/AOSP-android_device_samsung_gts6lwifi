@@ -224,7 +224,7 @@ void StreamInMics::openPcm() {
     struct pcm_config config = {};
     config.channels = kPcmChannels;
     config.rate = mSampleRate;
-    config.format = mHighResolution ? PCM_FORMAT_S24_LE : PCM_FORMAT_S16_LE;
+    config.format = mHighResolution ? PCM_FORMAT_S32_LE : PCM_FORMAT_S16_LE;
     config.period_size = mPeriodFrames;
     config.period_count = kPeriodCount;
 
@@ -277,7 +277,7 @@ void StreamInMics::openPcm() {
     }
     // Floats keep the samples of either format as they are
     if (mHighResolution) {
-        toFloat24(mFrames.data(), mSamples.data(), frameCount * kPcmChannels);
+        toFloat(mFrames.data(), mSamples.data(), frameCount * kPcmChannels);
     } else {
         toFloat(reinterpret_cast<const int16_t*>(mFrames.data()), mSamples.data(),
                 frameCount * kPcmChannels);

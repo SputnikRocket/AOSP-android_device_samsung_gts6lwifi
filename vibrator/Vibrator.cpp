@@ -118,17 +118,9 @@ struct DirCloser {
     return {};
 }
 
-// An effect's length, for its strength
-int32_t effectMs(int32_t ms, EffectStrength strength) {
-    switch (strength) {
-        case EffectStrength::LIGHT:
-            return std::max(ms * 7 / 10, kMinPulseMs);
-        case EffectStrength::MEDIUM:
-            return std::max(ms * 85 / 100, kMinPulseMs);
-        case EffectStrength::STRONG:
-        default:
-            return ms;
-    }
+// An effect's length, at a strength in percent
+int32_t effectMs(int32_t ms, int32_t percent) {
+    return std::max(ms * percent / 100, kMinPulseMs);
 }
 
 ndk::ScopedAStatus unsupported() {
@@ -319,18 +311,34 @@ ndk::ScopedAStatus Vibrator::on(int32_t timeoutMs,
 ndk::ScopedAStatus Vibrator::perform(Effect effect, EffectStrength strength,
                                      const std::shared_ptr<IVibratorCallback>& callback,
                                      int32_t* _aidl_return) {
-    const int32_t clickMs = effectMs(kClickMs, strength);
+    int32_t percent;
+
+    switch (strength) {
+        case EffectStrength::LIGHT:
+            percent = 70;
+            break;
+        case EffectStrength::MEDIUM:
+            percent = 85;
+            break;
+        case EffectStrength::STRONG:
+            percent = 100;
+            break;
+        default:
+            return unsupported();
+    }
+
+    const int32_t clickMs = effectMs(kClickMs, percent);
     std::vector<Pulse> pulses;
 
     switch (effect) {
         case Effect::TICK:
-            pulses = {{effectMs(kTickMs, strength), 0}};
+            pulses = {{effectMs(kTickMs, percent), 0}};
             break;
         case Effect::CLICK:
             pulses = {{clickMs, 0}};
             break;
         case Effect::HEAVY_CLICK:
-            pulses = {{effectMs(kHeavyClickMs, strength), 0}};
+            pulses = {{effectMs(kHeavyClickMs, percent), 0}};
             break;
         case Effect::DOUBLE_CLICK:
             pulses = {{clickMs, kDoubleClickPauseMs}, {clickMs, 0}};
