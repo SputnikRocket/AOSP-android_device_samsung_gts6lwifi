@@ -19,7 +19,6 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -32,7 +31,6 @@
 #include "GnssDebug.h"
 #include "GnssGeofence.h"
 #include "GnssMeasurementInterface.h"
-#include "GnssPowerIndication.h"
 #include "GnssPsds.h"
 #include "GnssVisibilityControl.h"
 #include "LocEngine.h"
@@ -102,6 +100,7 @@ class Gnss : public aidl::android::hardware::gnss::BnGnss, private LocEngine::Li
                       const std::vector<SatelliteSignal>& used) override;
     void OnNmea(const std::string& sentence) override;
     void OnMeasurements(const MeasurementReport& report) override;
+    void OnExtraMeasurements(const MeasurementReport& report) override;
     void OnSatelliteOrbit(const SatelliteOrbit& orbit) override;
     void OnTimeRequest() override;
     void OnPositionRequest() override;
@@ -110,7 +109,6 @@ class Gnss : public aidl::android::hardware::gnss::BnGnss, private LocEngine::Li
     void OnBatch(const std::vector<PositionReport>& reports) override;
     void OnGeofenceBreach(int id, const GeofenceBreach& breach) override;
     void OnGeofenceAvailability(bool available) override;
-    void OnEnergy(std::optional<double> energy_mj) override;
 
     // Tells the framework of signals that the engine wasn't known to take
     void LearnSignals(const std::vector<SatelliteInfo>& satellites) EXCLUDES(signals_mutex_);
@@ -123,7 +121,6 @@ class Gnss : public aidl::android::hardware::gnss::BnGnss, private LocEngine::Li
     const std::shared_ptr<GnssDebug> debug_;
     const std::shared_ptr<GnssGeofence> geofence_;
     const std::shared_ptr<GnssMeasurementInterface> measurement_;
-    const std::shared_ptr<GnssPowerIndication> power_;
     const std::shared_ptr<GnssPsds> psds_;
 
     std::atomic<bool> has_orbits_ = false;

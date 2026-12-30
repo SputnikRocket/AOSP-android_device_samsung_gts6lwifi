@@ -56,6 +56,13 @@ constexpr uint32_t kDefaultFreq = 2437;
 // In place of an id: a new publish or subscribe session
 constexpr uint16_t kNewSession = 0xffff;
 
+// The HAL's interface has a signed byte for a session, and the service extends
+// its sign in requests to end one: undo that for the numbers from 128 on, which
+// the firmware gives to subscriptions
+constexpr uint16_t sessionOf(uint16_t id) {
+    return id & UINT8_MAX;
+}
+
 /*
  * The firmware's messages: a header, parameters of a fixed length that depend
  * on the message, then TLVs. All little endian, as the CPU is.
@@ -1048,7 +1055,7 @@ wifi_error halNanPublishCancel(transaction_id id, wifi_interface_handle iface,
                                NanPublishCancelRequest* msg) {
     if (!msg) return WIFI_ERROR_INVALID_ARGS;
 
-    Request request(MSG_PUBLISH_CANCEL_REQ, id, msg->publish_id);
+    Request request(MSG_PUBLISH_CANCEL_REQ, id, sessionOf(msg->publish_id));
 
     return send(iface, request);
 }
@@ -1084,7 +1091,7 @@ wifi_error halNanSubscribeCancel(transaction_id id, wifi_interface_handle iface,
                                  NanSubscribeCancelRequest* msg) {
     if (!msg) return WIFI_ERROR_INVALID_ARGS;
 
-    Request request(MSG_SUBSCRIBE_CANCEL_REQ, id, msg->subscribe_id);
+    Request request(MSG_SUBSCRIBE_CANCEL_REQ, id, sessionOf(msg->subscribe_id));
 
     return send(iface, request);
 }

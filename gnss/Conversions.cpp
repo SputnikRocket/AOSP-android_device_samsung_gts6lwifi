@@ -360,9 +360,7 @@ std::vector<IGnssCallback::GnssSvInfo> ToSvInfos(const std::vector<SatelliteInfo
 
 GnssData MeasurementConverter::Convert(const MeasurementReport& report, int64_t elapsed_ns) {
     GnssData data;
-    const int32_t last_discontinuities = discontinuities_;
     data.clock = ConvertClock(report.clock, elapsed_ns);
-    if (discontinuities_ != last_discontinuities) ForgetPhases();
     data.elapsedRealtime = ToElapsedRealtime(elapsed_ns);
     data.isFullTracking = report.full_tracking;
 
@@ -388,6 +386,16 @@ GnssData MeasurementConverter::Convert(const MeasurementReport& report, int64_t 
                  .carrierFrequencyHz = std::llround(ToSignalType(gain.signal).carrierFrequencyHz)});
     }
     return data;
+}
+
+void MeasurementConverter::Skip(const MeasurementReport& report, int64_t elapsed_ns) {
+    ConvertClock(report.clock, elapsed_ns);
+    std::erase_if(phases_, [&report](const Phase& phase) {
+        const auto now = std::ranges::find_if(
+                report.measurements,
+                [&phase](const SignalMeasurement& m) { return m.source == phase.source; });
+        return now == report.measurements.end() || !now->carrier_phase_cycles;
+    });
 }
 
 void MeasurementConverter::SetOrbit(const SatelliteOrbit& orbit) {
@@ -498,12 +506,16 @@ GnssClock MeasurementConverter::ConvertClock(const ReceiverClock& clock, int64_t
     if (clock.counter_ms) {
         result.timeNs = *clock.counter_ms * 1000000LL;
         // The counter restarts with the receiver
-        if (last_counter_ms_ && *clock.counter_ms <= *last_counter_ms_) discontinuities_++;
+        if (last_counter_ms_ && *clock.counter_ms <= *last_counter_ms_) {
+            discontinuities_++;
+            ForgetPhases();
+        }
     } else {
         // Not the receiver's clock: good for this epoch, but not to compare
         // it with others
         result.timeNs = elapsed_ns;
         discontinuities_++;
+        ForgetPhases();
     }
     last_counter_ms_ = clock.counter_ms;
     result.hwClockDiscontinuityCount = discontinuities_;

@@ -1,0 +1,75 @@
+hostapd: Fix the choice of a channel by networks with hw_mode=any
+
+Without enough survey data, automatic channel selection counts the networks on
+each channel instead. It only did for the current mode, which there isn't yet
+if both bands are allowed (hw_mode=any), and crashed at the null pointer. Count
+them in all the modes that the configuration allows.
+
+---
+diff --git a/src/ap/acs.c b/src/ap/acs.c
+index 1966d8e..593f9c9 100644
+--- a/src/ap/acs.c
++++ b/src/ap/acs.c
+@@ -1248,10 +1248,29 @@ static int acs_study_survey_based(struct hostapd_iface *iface)
+ }
+ 
+ 
++static void acs_count_bss_on_chan(struct hostapd_channel_data *chan,
++				  struct wpa_scan_results *scan_res)
++{
++	unsigned int bss_on_ch = 0;
++	size_t i;
++
++	for (i = 0; i < scan_res->num; i++) {
++		if (scan_res->res[i]->freq == chan->freq)
++			bss_on_ch++;
++	}
++
++	wpa_printf(MSG_MSGDUMP, "ACS: Interference on ch %d (%d MHz): %d",
++		   chan->chan, chan->freq, bss_on_ch);
++	chan->interference_factor = bss_on_ch;
++	chan->interference_bss_based = true;
++}
++
++
+ static int acs_study_bss_based(struct hostapd_iface *iface)
+ {
+ 	struct wpa_scan_results *scan_res;
+-	int j;
++	struct hostapd_hw_modes *mode;
++	int i, j;
+ 
+ 	wpa_printf(MSG_DEBUG, "ACS: Trying BSS-based ACS");
+ 
+@@ -1262,24 +1281,14 @@ static int acs_study_bss_based(struct hostapd_iface *iface)
+ 		return -1;
+ 	}
+ 
+-	for (j = 0; j < iface->current_mode->num_channels; j++) {
+-		struct hostapd_channel_data *chan;
+-		unsigned int bss_on_ch = 0;
+-		size_t i;
+-
+-		chan = &iface->current_mode->channels[j];
+-		for (i = 0; i < scan_res->num; i++) {
+-			struct wpa_scan_res *bss = scan_res->res[i];
+-
+-			if (bss->freq == chan->freq)
+-				bss_on_ch++;
+-		}
++	/* There is no current mode yet with hw_mode=any */
++	for (i = 0; i < iface->num_hw_features; i++) {
++		mode = &iface->hw_features[i];
++		if (hostapd_hw_skip_mode(iface, mode))
++			continue;
+ 
+-		wpa_printf(MSG_MSGDUMP,
+-			   "ACS: Interference on ch %d (%d MHz): %d",
+-			   chan->chan, chan->freq, bss_on_ch);
+-		chan->interference_factor = bss_on_ch;
+-		chan->interference_bss_based = true;
++		for (j = 0; j < mode->num_channels; j++)
++			acs_count_bss_on_chan(&mode->channels[j], scan_res);
+ 	}
+ 
+ 	wpa_scan_results_free(scan_res);

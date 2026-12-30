@@ -32,14 +32,11 @@ package {
 // (SoundTrigger.h): hotwords, which the microphones' codec listens for by
 // itself (HotwordDsp.h). USB headphones are AOSP's module's, or with a switch
 // in Settings, the ADSP's to play on (UsbModule.h). The remote submix module
-// is AOSP's. It runs in place of the core service of AOSP's audio APEX
-// (com.android.hardware.audio), which provides the rest: the effects, their
-// service, and the VINTF declarations (see the init script).
+// is AOSP's.
 //
-// It is installed in an APEX of its own, as AOSP's is in its APEX, with the
-// libraries it links: on /vendor, AOSP's Bluetooth audio provider
-// (android.hardware.bluetooth.audio-impl) would install a VINTF declaration
-// of its own, which AOSP's APEX already makes, and check_vintf rejects both.
+// It is installed in an APEX of its own, as AOSP's is in its APEX, with its
+// init script, its VINTF declarations and the libraries it links. The effects
+// come from AOSP's APEX (below).
 apex {
     name: "com.android.hardware.audio.gts6lwifi",
     manifest: "apex_manifest.json",
@@ -49,13 +46,52 @@ apex {
     updatable: false,
     vendor: true,
     binaries: ["android.hardware.audio.service-aidl.gts6lwifi"],
+    prebuilts: [
+        "android.hardware.audio.service-aidl.gts6lwifi.rc",
+        "android.hardware.audio.service-aidl.gts6lwifi.xml",
+        "android.hardware.bluetooth.audio.xml",
+    ],
 }
 
 prebuilt_etc {
     name: "android.hardware.audio.service-aidl.gts6lwifi.rc",
-    vendor: true,
     src: "android.hardware.audio.service-aidl.gts6lwifi.rc",
-    sub_dir: "init",
+    installable: false, // in com.android.hardware.audio.gts6lwifi
+}
+
+prebuilt_etc {
+    name: "android.hardware.audio.service-aidl.gts6lwifi.xml",
+    src: "android.hardware.audio.service-aidl.gts6lwifi.xml",
+    sub_dir: "vintf",
+    installable: false, // in com.android.hardware.audio.gts6lwifi
+}
+
+// AOSP's audio APEX, with only the effects' service started and declared: the
+// core service is this device's (above). Only AOSP's APEX may have the effects'
+// libraries. The other prebuilts are AOSP's. AOSP's APEX looks for its
+// prebuilts outside of this device's Soong namespace, hence the full names.
+override_apex {
+    name: "com.android.hardware.audio.effect.gts6lwifi",
+    base: "com.android.hardware.audio",
+    prebuilts: [
+        "//device/samsung/gts6lwifi/audio:android.hardware.audio.effect.service-aidl.gts6lwifi.rc",
+        "//device/samsung/gts6lwifi/audio:android.hardware.audio.effect.service-aidl.gts6lwifi.xml",
+        "audio_eraser_classifier_model",
+        "audio_eraser_separator_model",
+    ],
+}
+
+prebuilt_etc {
+    name: "android.hardware.audio.effect.service-aidl.gts6lwifi.rc",
+    src: "android.hardware.audio.effect.service-aidl.gts6lwifi.rc",
+    installable: false, // in com.android.hardware.audio.effect.gts6lwifi
+}
+
+prebuilt_etc {
+    name: "android.hardware.audio.effect.service-aidl.gts6lwifi.xml",
+    src: "android.hardware.audio.effect.service-aidl.gts6lwifi.xml",
+    sub_dir: "vintf",
+    installable: false, // in com.android.hardware.audio.effect.gts6lwifi
 }
 
 cc_binary {
@@ -278,10 +314,10 @@ cc_test {
         "HotwordDspTest.cpp",
         "MicInput.cpp",
     ],
+    include_dirs: ["external/tinycompress/include"], // without the library itself
     shared_libs: [
         "libbase",
         "liblog",
-        "libtinycompress",
     ],
     cflags: [
         "-Wall",

@@ -522,6 +522,31 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   Found with the first build with Android since the sound trigger HAL and the
   echo canceller were added.
 
+- 2026-12-30 `172e57b` **audio: Declare the HAL in its own APEX, with the USB module**
+  servicemanager refused the USB module in build 181's logs, as nothing
+  declared it, so Android had no USB audio HAL. AOSP's audio APEX declared the
+  other modules, which run from this device's: 5 tests of
+  vts_treble_vintf_vendor_test failed. Android 17's Soong puts the right files in
+  both APEXes, in a test of its own; not built with Android yet. To be tested:
+  sound at all, sound effects, USB headphones, and vts_treble_vintf_vendor_test.
+
 - 2026-12-29 `23caade` **audio: Fix the distortion's measurement in the speaker tuning's test**
   All of the HAL's tests that run on a PC pass there with Android's kind of C++
   library (libc++) as well now.
+
+- 2026-12-30 `8a0285a` **audio: Give the ADSP 24-bit samples in the upper bytes**
+  Build 181's speakers were 45 dB too quiet, and right with 16 bits. Needs the
+  kernel's change of the same day, and the kernel needs this one: with only one
+  of them, the speakers are silent. To be tested: the speakers' level as with 16
+  bits, a display's direct sound, and a recording in high resolution.
+
+- 2026-12-30 `251ceb4` **audio: Run the hotword DSP's test without libtinycompress**
+  It passes on a PC without the library.
+
+- 2026-12-30 `d119025` **audio: Let the echo canceller's test learn the echo first**
+  The tablet's failure happens on a PC too with Android's kind of C++ library,
+  to the last digit. In a real call, too, a voice that speaks over the other
+  side right from the start can be held back until the echo was heard by itself.
+
+- 2026-12-30 `6e1ffb3` **docs: Correct how to check the sound trigger HAL**
+  "Modules have not yet been enumerated" is no fault.

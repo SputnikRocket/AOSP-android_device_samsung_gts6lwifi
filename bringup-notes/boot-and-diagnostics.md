@@ -155,3 +155,12 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   Permissive until now. The tests on the tablet passed with `setenforce 1`,
   but it hasn't been started this way yet. If it doesn't start, a boot.img
   built with `TARGET_SELINUX_PERMISSIVE=true` goes back.
+
+- 2026-12-30 `1f259c3` **device.mk: Tell Android what the software KeyMint can attest**
+  VtsAidlKeyMintTargetTest failed 30 of its 355 tests on build 181, all for the
+  lack of attestation keys. To be tested again. VbmetaDigest may still fail:
+  Samsung's bootloader doesn't tell Android the digest.
+
+  Expected to fail on this tablet, as Android 17 knows kernels up to 6.18 only:
+  vts_treble_vintf_framework_test's KernelCompatibility and
+  VendorFrameworkCompatibility.

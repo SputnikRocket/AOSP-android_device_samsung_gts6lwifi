@@ -19,3 +19,5 @@ vendor.audio.speaker_tuning	u:object_r:vendor_gts6lwifi_audio_prop:s0
 vendor.audio.mic_tuning	u:object_r:vendor_gts6lwifi_audio_prop:s0
 # The mains' frequency, 50 or 60 Hz, which the camera HAL avoids flicker for
 persist.vendor.gts6lwifi.mains_hz	u:object_r:vendor_gts6lwifi_camera_prop:s0 exact int
+# Set by the USB gadget HAL while the port is a host's
+vendor.sys.usb.adb.disabled	u:object_r:vendor_gts6lwifi_usb_prop:s0 exact bool
