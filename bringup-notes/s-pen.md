@@ -1,10 +1,9 @@
 # S Pen
 
-The pen reaches Android in three ways. On 2026-12-29, with kernel build 181,
-writing worked, and so did the button held over the dark screen. The double
-tap didn't turn the screen on, and the pen wasn't found over Bluetooth: the
-changes since for the second are to be tested, and the first needs the
-kernel's log of the digitizer's messages (see its notes).
+The pen reaches Android in three ways. On 2026-12-30, with kernel build 183,
+writing worked, and so did the button held over the dark screen. The pen still
+wasn't found over Bluetooth. **To be tested**: the search that starts and stops
+the pen's charge, as stock's does (see the kernel's notes).
 
 * **On the screen**, the kernel's digitizer driver (`wacom_w9000`) is an input
   device, a touchscreen with a pen, from which the framework takes position,
@@ -12,12 +11,14 @@ kernel's log of the digitizer's messages (see its notes).
   events. AOSP's defaults show a pointer under a hovering stylus
   (`config_enableStylusPointerIcon`).
 * **On the dark screen**, the button held over the screen opens the default
-  notes app (Settings, Apps, Default apps), also over the lock screen, and a
-  double tap turns the screen on (`input/Wacom_W9021_Digitizer.kl`).
+  notes app (Settings, Apps, Default apps), also over the lock screen
+  (`input/Wacom_W9021_Digitizer.kl`). The pen's double tap does nothing there:
+  the digitizer's firmware doesn't report it.
 * **In the air**, over Bluetooth. The app in [`spen/`](../spen) finds the pen
   when it is put on the tablet's back, pairs with it and stays connected. It
   has the kernel reset the pen's radio for that, without which a pen that was
-  paired with something else, or with stock, isn't found. The
+  paired with something else, or with stock, isn't found, and then start and
+  stop its charge until it shows itself. The
   button's press, double press, hold, and hold with a movement each do what
   Settings, Connected devices, S Pen says. With the camera open, a press takes
   a picture. Bluetooth's page in Settings shows the pen's battery.
@@ -55,8 +56,8 @@ To check:
   pen", or after 70 seconds that it wasn't found. A pen on the back may drop
   the connection, until it is taken off.
 - With the tablet unplugged and asleep: the button held over the screen opens
-  the notes app, a double tap turns the screen on. If either drains the
-  battery, "Use the pen on the dark screen" turns both off.
+  the notes app. If watching for it drains the battery, "Use the pen on the
+  dark screen" turns it off.
 
 See also: the kernel tree's bringup-notes/s-pen.md, which has the driver's changelog.
 
@@ -129,3 +130,13 @@ See also: the kernel tree's bringup-notes/s-pen.md, which has the driver's chang
   name a movement in two ways, by public descriptions of its protocol. The
   app only took one of these, so that it could miss that the button was
   released.
+
+- 2026-12-30 `18f8bb6` **spen: Tell the kernel when the pen was found**
+  The kernel now starts and stops the pen's charge over and over once it is
+  allowed again, as stock does until the pen shows itself. That would cut
+  the pen off while the app connects to it: allow the charge once more when
+  the pen is found, which ends the search.
+
+- 2026-12-30 `789c2d0` **spen: Don't promise a double tap of the pen**
+  The digitizer's firmware has no message for it, so the kernel no longer
+  reports one. The touchscreen's double tap still turns the screen on.
