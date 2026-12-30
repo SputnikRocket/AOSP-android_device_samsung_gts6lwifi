@@ -66,6 +66,8 @@ $(call gts6lwifi-check-patch,external/v4l2_codec2/v4l2/V4L2Device.cpp,V4L2_PIX_F
 $(call gts6lwifi-check-patch,external/v4l2_codec2/v4l2/V4L2Decoder.cpp,DISPLAY_DELAY)
 $(call gts6lwifi-check-patch,external/v4l2_codec2/v4l2/V4L2Decoder.cpp,V4L2_PIX_FMT_QC08C)
 $(call gts6lwifi-check-patch,external/webrtc/Android.bp,//device/samsung/gts6lwifi/audio)
+$(call gts6lwifi-check-patch,external/wpa_supplicant_8/src/ap/acs.c,acs_count_bss_on_chan)
+$(call gts6lwifi-check-patch,external/wpa_supplicant_8/src/ap/hostapd.c,hostapd_set_sta_channel)
 $(call gts6lwifi-check-patch,frameworks/native/opengl/libs/hooks.h,GL_EXTENSIONS 512)
 $(call gts6lwifi-check-patch,frameworks/native/libs/tonemap/Android.bp,libtonemap_srcs)
 $(call gts6lwifi-check-patch,vendor/mesa3d/src/freedreno/vulkan/tu_knl_drm.cc,64 \* 1024)

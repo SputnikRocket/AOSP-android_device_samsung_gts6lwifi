@@ -1,0 +1,386 @@
+hostapd: Share the channel of the radio's station
+
+A radio on two channels at once has to divide its time. On the WCN3998, nobody
+finds an access point then. Do as Qualcomm's driver does on such devices: with
+automatic channel selection, take the station's channel and width, whatever the
+band, and follow the station when it connects elsewhere, roams, or is moved by
+its access point.
+
+The station belongs to wpa_supplicant. nl80211 tells hostapd about it: its
+channel in the dump of the interfaces, and its events in the multicast group
+that hostapd listens to anyway.
+
+An access point on a channel that radar uses, too, would have to look for
+radar, which this radio can't: report an error rather than starting one that
+can't be found.
+
+---
+diff --git a/src/ap/acs.c b/src/ap/acs.c
+index 593f9c9..46e2000 100644
+--- a/src/ap/acs.c
++++ b/src/ap/acs.c
+@@ -1314,6 +1314,13 @@ static void acs_study(struct hostapd_iface *iface)
+ 	struct hostapd_channel_data *ideal_chan;
+ 	int err;
+ 
++	/* A station may have connected during the scans */
++	err = hostapd_set_sta_channel(iface);
++	if (err < 0)
++		goto fail;
++	if (err > 0)
++		goto selected;
++
+ 	err = acs_study_options(iface);
+ 	if (err < 0) {
+ 		wpa_printf(MSG_ERROR, "ACS: All study options have failed");
+@@ -1339,6 +1346,7 @@ static void acs_study(struct hostapd_iface *iface)
+ 		acs_adjust_center_freq(iface);
+ 	}
+ 
++selected:
+ 	err = hostapd_select_hw_mode(iface);
+ 	if (err) {
+ 		wpa_printf(MSG_ERROR,
+diff --git a/src/ap/ap_drv_ops.h b/src/ap/ap_drv_ops.h
+index f09b3ad..9a0655a 100644
+--- a/src/ap/ap_drv_ops.h
++++ b/src/ap/ap_drv_ops.h
+@@ -415,6 +415,14 @@ static inline int hostapd_drv_channel_info(struct hostapd_data *hapd,
+ 	return hapd->driver->channel_info(hapd->drv_priv, ci);
+ }
+ 
++static inline int hostapd_drv_sta_channel_info(struct hostapd_data *hapd,
++					       struct wpa_channel_info *ci)
++{
++	if (!hapd->driver || !hapd->driver->sta_channel_info)
++		return -1;
++	return hapd->driver->sta_channel_info(hapd->drv_priv, ci);
++}
++
+ static inline int
+ hostapd_drv_send_external_auth_status(struct hostapd_data *hapd,
+ 				      struct external_auth *params)
+diff --git a/src/ap/drv_callbacks.c b/src/ap/drv_callbacks.c
+index efb0493..9b7844c 100644
+--- a/src/ap/drv_callbacks.c
++++ b/src/ap/drv_callbacks.c
+@@ -2868,6 +2868,9 @@ void wpa_supplicant_event(void *ctx, enum wpa_event_type event,
+ 					data->ch_switch.punct_bitmap,
+ 					event == EVENT_CH_SWITCH);
+ 		break;
++	case EVENT_STA_CHANNEL:
++		hostapd_event_sta_channel(hapd->iface);
++		break;
+ 	case EVENT_CONNECT_FAILED_REASON:
+ 		if (!data)
+ 			break;
+diff --git a/src/ap/hostapd.c b/src/ap/hostapd.c
+index 12384e7..5446a6b 100644
+--- a/src/ap/hostapd.c
++++ b/src/ap/hostapd.c
+@@ -2298,6 +2298,8 @@ static int setup_interface2(struct hostapd_iface *iface)
+ 		if (iface->conf->acs && !iface->is_ch_switch_dfs) {
+ 			iface->freq = 0;
+ 			iface->conf->channel = 0;
++			if (hostapd_set_sta_channel(iface) < 0)
++				goto fail;
+ 		}
+ 		iface->is_ch_switch_dfs = false;
+ 
+@@ -4896,6 +4898,125 @@ int hostapd_switch_channel(struct hostapd_data *hapd,
+ }
+ 
+ 
++/*
++ * An access point with automatic channel selection shares the channel of the
++ * radio's station interface: a single radio would have to divide its time
++ * between two channels, which not every firmware can do for an access point.
++ *
++ * Returns: 1 if there is such a channel, 0 if not, -1 if it can't be used
++ */
++static int hostapd_sta_freq_params(struct hostapd_iface *iface,
++				   struct hostapd_freq_params *params)
++{
++	struct hostapd_config *conf = iface->conf;
++	struct wpa_channel_info ci;
++
++	if (!conf->acs || hostapd_drv_sta_channel_info(iface->bss[0], &ci))
++		return 0;
++
++	if (ieee80211_is_dfs(ci.frequency, iface->hw_features,
++			     iface->num_hw_features)) {
++		wpa_printf(MSG_ERROR,
++			   "The station's channel (%d MHz) needs radar detection, can't share it",
++			   ci.frequency);
++		return -1;
++	}
++
++	os_memset(params, 0, sizeof(*params));
++	params->freq = ci.frequency;
++	params->channel = hostapd_hw_get_channel(iface->bss[0], params->freq);
++	params->ht_enabled = conf->ieee80211n;
++	params->vht_enabled = conf->ieee80211ac;
++	params->he_enabled = conf->ieee80211ax;
++	params->center_freq1 = ci.frequency;
++	params->bandwidth = 20;
++	params->link_id = -1;
++
++	if (ci.chanwidth == CHAN_WIDTH_40 && conf->ieee80211n)
++		params->bandwidth = 40;
++	else if (ci.chanwidth == CHAN_WIDTH_80 && conf->ieee80211ac)
++		params->bandwidth = 80;
++
++	if (params->bandwidth > 20) {
++		params->center_freq1 = ci.center_frq1;
++		/* The 20 MHz channels of each 40 MHz are a pair */
++		if (params->bandwidth == 40)
++			params->sec_channel_offset =
++				ci.center_frq1 > (int) ci.frequency ? 1 : -1;
++		else
++			params->sec_channel_offset =
++				(ci.center_frq1 - 30 - (int) ci.frequency) %
++				40 ? -1 : 1;
++	}
++
++	return 1;
++}
++
++
++/**
++ * hostapd_set_sta_channel - Set an access point up on the station's channel
++ * @iface: Pointer to interface data
++ * Returns: 1 if the channel was set, 0 if there is none, -1 on failure
++ */
++int hostapd_set_sta_channel(struct hostapd_iface *iface)
++{
++	struct hostapd_freq_params params;
++	int ret;
++
++	ret = hostapd_sta_freq_params(iface, &params);
++	if (ret <= 0)
++		return ret;
++
++	wpa_printf(MSG_INFO, "Sharing the station's channel (%d MHz)",
++		   params.freq);
++
++	iface->freq = params.freq;
++	iface->conf->hw_mode = HOSTAPD_MODE_IEEE80211ANY;
++	iface->current_mode = NULL;
++	if (hostapd_change_config_freq(iface->bss[0], iface->conf, &params,
++				       NULL))
++		return -1;
++
++	return 1;
++}
++
++
++/**
++ * hostapd_event_sta_channel - Follow the station to its new channel
++ * @iface: Pointer to interface data
++ */
++void hostapd_event_sta_channel(struct hostapd_iface *iface)
++{
++	struct csa_settings settings;
++	size_t i;
++	int ret;
++
++	if (iface->state != HAPD_IFACE_ENABLED)
++		return;
++
++	os_memset(&settings, 0, sizeof(settings));
++	ret = hostapd_sta_freq_params(iface, &settings.freq_params);
++	if (!ret || (ret > 0 && settings.freq_params.freq == iface->freq))
++		return;
++
++	/* The radio may no longer be sending beacons on the old channel: don't
++	 * wait for any before the switch */
++	settings.cs_count = 1;
++	settings.link_id = -1;
++	for (i = 0; ret > 0 && i < iface->num_bss; i++) {
++		wpa_printf(MSG_INFO, "Following the station to %d MHz",
++			   settings.freq_params.freq);
++		if (hostapd_switch_channel(iface->bss[i], &settings))
++			ret = -1;
++	}
++
++	if (ret < 0) {
++		wpa_printf(MSG_ERROR, "Can't follow the station's channel");
++		hostapd_disable_iface(iface);
++	}
++}
++
++
+ int hostapd_force_channel_switch(struct hostapd_iface *iface,
+ 				 struct csa_settings *settings)
+ {
+diff --git a/src/ap/hostapd.h b/src/ap/hostapd.h
+index 085b553..522b836 100644
+--- a/src/ap/hostapd.h
++++ b/src/ap/hostapd.h
+@@ -839,6 +839,8 @@ const char * hostapd_state_text(enum hostapd_iface_state s);
+ int hostapd_csa_in_progress(struct hostapd_iface *iface);
+ void hostapd_chan_switch_config(struct hostapd_data *hapd,
+ 				struct hostapd_freq_params *freq_params);
++int hostapd_set_sta_channel(struct hostapd_iface *iface);
++void hostapd_event_sta_channel(struct hostapd_iface *iface);
+ int hostapd_switch_channel(struct hostapd_data *hapd,
+ 			   struct csa_settings *settings);
+ int hostapd_force_channel_switch(struct hostapd_iface *iface,
+diff --git a/src/drivers/driver.h b/src/drivers/driver.h
+index d2c96b6..2bb6d06 100644
+--- a/src/drivers/driver.h
++++ b/src/drivers/driver.h
+@@ -4929,6 +4929,16 @@ struct wpa_driver_ops {
+ 	 */
+ 	int (*channel_info)(void *priv, struct wpa_channel_info *channel_info);
+ 
++	/**
++	 * sta_channel_info - Get the channel of the radio's station interface
++	 * @priv: Private driver interface data
++	 * @channel_info: Channel info structure
++	 * Returns: 0 on success, negative (<0) if no station interface of the
++	 *	same radio, other than this one, is on a channel
++	 */
++	int (*sta_channel_info)(void *priv,
++				struct wpa_channel_info *channel_info);
++
+ #ifdef ANDROID
+ 	/**
+ 	 * driver_cmd - Execute driver-specific command
+@@ -6734,6 +6744,15 @@ enum wpa_event_type {
+ 	 * measurement session identified by the cookie has ended.
+ 	 */
+ 	EVENT_PEER_MEASUREMENT_COMPLETE,
++
++	/**
++	 * EVENT_STA_CHANNEL - A station interface may be on a new channel
++	 *
++	 * This event is used to notify hostapd that a station interface of the
++	 * same radio, which it doesn't control, has connected, roamed or
++	 * switched the channel.
++	 */
++	EVENT_STA_CHANNEL,
+ };
+ 
+ 
+diff --git a/src/drivers/driver_common.c b/src/drivers/driver_common.c
+index b49c853..8b508f8 100644
+--- a/src/drivers/driver_common.c
++++ b/src/drivers/driver_common.c
+@@ -110,6 +110,7 @@ const char * event_to_string(enum wpa_event_type event)
+ 	E2S(NAN_CHAN_EVACUATION);
+ 	E2S(PEER_MEASUREMENT_RESULT);
+ 	E2S(PEER_MEASUREMENT_COMPLETE);
++	E2S(STA_CHANNEL);
+ 	}
+ 
+ 	return "UNKNOWN";
+diff --git a/src/drivers/driver_nl80211.c b/src/drivers/driver_nl80211.c
+index e306102..9f770d5 100644
+--- a/src/drivers/driver_nl80211.c
++++ b/src/drivers/driver_nl80211.c
+@@ -2101,6 +2101,54 @@ static int nl80211_channel_info(void *priv, struct wpa_channel_info *ci)
+ }
+ 
+ 
++struct sta_channel_info_arg {
++	struct i802_bss *bss;
++	struct wpa_channel_info *ci;
++};
++
++
++static int get_sta_channel_info(struct nl_msg *msg, void *arg)
++{
++	struct nlattr *tb[NL80211_ATTR_MAX + 1] = { 0 };
++	struct genlmsghdr *gnlh = nlmsg_data(nlmsg_hdr(msg));
++	struct sta_channel_info_arg *info = arg;
++
++	nla_parse(tb, NL80211_ATTR_MAX, genlmsg_attrdata(gnlh, 0),
++		  genlmsg_attrlen(gnlh, 0), NULL);
++
++	if (!tb[NL80211_ATTR_IFTYPE] || !tb[NL80211_ATTR_IFINDEX] ||
++	    !tb[NL80211_ATTR_WIPHY_FREQ] ||
++	    nla_get_u32(tb[NL80211_ATTR_IFTYPE]) != NL80211_IFTYPE_STATION ||
++	    nla_get_u32(tb[NL80211_ATTR_IFINDEX]) ==
++	    (u32) info->bss->ifindex)
++		return NL_SKIP;
++
++	return get_channel_info(msg, info->ci);
++}
++
++
++static int nl80211_sta_channel_info(void *priv, struct wpa_channel_info *ci)
++{
++	struct i802_bss *bss = priv;
++	struct sta_channel_info_arg arg = {
++		.bss = bss,
++		.ci = ci,
++	};
++	struct nl_msg *msg;
++	int ret;
++
++	os_memset(ci, 0, sizeof(*ci));
++
++	/* The dump has all interfaces of the radio that this one is on */
++	msg = nl80211_bss_msg(bss, NLM_F_DUMP, NL80211_CMD_GET_INTERFACE);
++	ret = send_and_recv_resp(bss->drv, msg, get_sta_channel_info, &arg);
++	if (ret)
++		return ret;
++
++	return ci->frequency ? 0 : -ENOENT;
++}
++
++
+ static void wpa_driver_nl80211_event_receive(int sock, void *eloop_ctx,
+ 					     void *handle)
+ {
+@@ -17122,6 +17170,7 @@ const struct wpa_driver_ops wpa_driver_nl80211_ops = {
+ 	.signal_poll = nl80211_signal_poll,
+ 	.mlo_signal_poll = nl80211_mlo_signal_poll,
+ 	.channel_info = nl80211_channel_info,
++	.sta_channel_info = nl80211_sta_channel_info,
+ 	.set_param = nl80211_set_param,
+ 	.get_radio_name = nl80211_get_radio_name,
+ 	.add_pmkid = nl80211_add_pmkid,
+diff --git a/src/drivers/driver_nl80211_event.c b/src/drivers/driver_nl80211_event.c
+index befbb3a..d52ee1f 100644
+--- a/src/drivers/driver_nl80211_event.c
++++ b/src/drivers/driver_nl80211_event.c
+@@ -5232,6 +5232,29 @@ nl80211_get_event_bss(struct wpa_driver_nl80211_data *drv, int ifidx,
+ }
+ 
+ 
++/* Have the access points of a radio look at its station's channel */
++static void nl80211_foreign_sta_event(struct nl80211_global *global, u8 cmd,
++				      struct nlattr **tb)
++{
++	struct wpa_driver_nl80211_data *drv, *tmp;
++	int wiphy_idx;
++
++	if (!tb[NL80211_ATTR_WIPHY] ||
++	    (cmd != NL80211_CMD_CONNECT && cmd != NL80211_CMD_ROAM &&
++	     cmd != NL80211_CMD_CH_SWITCH_NOTIFY))
++		return;
++
++	wiphy_idx = nla_get_u32(tb[NL80211_ATTR_WIPHY]);
++	dl_list_for_each_safe(drv, tmp, &global->interfaces,
++			      struct wpa_driver_nl80211_data, list) {
++		if (drv->nlmode == NL80211_IFTYPE_AP &&
++		    nl80211_get_wiphy_index(drv->first_bss) == wiphy_idx)
++			wpa_supplicant_event(drv->ctx, EVENT_STA_CHANNEL,
++					     NULL);
++	}
++}
++
++
+ int process_global_event(struct nl_msg *msg, void *arg)
+ {
+ 	struct nl80211_global *global = arg;
+@@ -5325,6 +5348,7 @@ int process_global_event(struct nl_msg *msg, void *arg)
+ 		   "nl80211: Ignored event %d (%s) for foreign interface (ifindex %d wdev 0x%llx wiphy %d)",
+ 		   gnlh->cmd, nl80211_command_to_string(gnlh->cmd),
+ 		   ifidx, (long long unsigned int) wdev_id, wiphy_idx_rx);
++	nl80211_foreign_sta_event(global, gnlh->cmd, tb);
+ 
+ 	return NL_SKIP;
+ }
