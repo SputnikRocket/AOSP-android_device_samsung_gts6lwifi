@@ -66,7 +66,9 @@ Device specifics:
   GPU needs, so libcamera would copy each frame, 16 MB for the largest.
   [`35-debayer-egl-stride.patch`](../../patches/external/libcamera-upstream/35-debayer-egl-stride.patch)
   has the shader find the image's bytes in a texture of another shape
-  instead, and [`30-shader-all-bits.patch`](../../patches/external/libcamera-upstream/30-shader-all-bits.patch)
+  instead, one that Mesa takes for buffers of any size with
+  [`86-debayer-egl-import-lines.patch`](../../patches/external/libcamera-upstream/86-debayer-egl-import-lines.patch),
+  and [`30-shader-all-bits.patch`](../../patches/external/libcamera-upstream/30-shader-all-bits.patch)
   has it use all 10 bits of the pixels, not 8.
 * **Speed.** [`82-debayer-egl-compute.patch`](../../patches/external/libcamera-upstream/82-debayer-egl-compute.patch)
   makes the RGB frames with a compute shader, which takes the Adreno 640 about
