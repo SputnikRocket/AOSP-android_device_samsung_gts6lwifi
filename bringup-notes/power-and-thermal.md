@@ -37,8 +37,10 @@ rest of stock's settings, with the reason:
 
 * memlat (memory speed by cache misses), core_ctl, WALT and hispeed_freq:
   parts of Qualcomm's kernel. The bandwidth monitors and schedutil stand in.
-* msm_irqbalance, which spreads interrupts over the small cores: whether they
-  crowd one core here has to be measured first.
+* msm_irqbalance, which spreads interrupts over the small cores: core 0 takes
+  the devices' interrupts here, but they were only some 530 a second in the
+  first nine minutes after a start (build 181). Spreading them would mostly
+  wake more cores.
 * GPU headroom: the kernel tells how busy the GPU is only in debugfs.
 
 See also: the kernel tree's bringup-notes/power-and-thermal.md, for the other tree's side, where it has one.
@@ -321,3 +323,9 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-28 `ff8c3c2` **power, thermal: Add stock's heat limits for games**
   The configuration was replayed on a PC through the library, warming up and
   cooling down in and out of a game; not run on the tablet yet.
+
+- 2026-12-30 `21f0732` **pixel: power: Skip the tests that override flags where they are read-only**
+
+- 2026-12-30 `af327e3` **pixel: power: Let libadpf_test run on a device that isn't a Pixel**
+  Both only change tests. The tests after the abort have never run on the
+  tablet yet.

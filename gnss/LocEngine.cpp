@@ -185,12 +185,6 @@ void LocEngine::RemoveAllGeofences() {
     });
 }
 
-void LocEngine::ReadEnergy() {
-    client_.Post([this] {
-        if (client_.connected()) RequestEnergy();
-    });
-}
-
 void LocEngine::InjectTime(int64_t utc_ms, int64_t elapsed_ms, uint32_t uncertainty_ms) {
     client_.Post([=, this] {
         client_.Request(
@@ -229,8 +223,6 @@ void LocEngine::OnConnected() {
     Update();
     client_.Request(kLocSetNmeaTypes, EncodeSetNmeaTypes());
     client_.Request(kLocSetMeasurementSystems, EncodeSetMeasurementSystems());
-    EnableSecondBand();
-    RequestEnergy();
     // Even if it's empty: the engine may have kept one
     client_.Request(kLocSetBlocklist, EncodeSetBlocklist(blocklist_));
     batching_.OnConnected();
@@ -242,6 +234,7 @@ void LocEngine::OnDisconnected() {
     events_.reset();
     lock_.reset();
     plain_sessions_only_ = false;
+    orbit_message_ = kLocInjectOrbits;
     assembler_ = {};
     batching_.OnDisconnected();
     geofences_.OnDisconnected();
@@ -257,6 +250,7 @@ void LocEngine::OnIndication(uint16_t message, const QmiFields& fields) {
             break;
         }
         case kLocSatelliteReport:
+            if (!satellite_pacer_.IsDue(ElapsedNs())) return;
             listener_->OnSatellites(DecodeSatelliteReport(fields), signals_used_);
             break;
         case kLocNmea:
@@ -265,7 +259,11 @@ void LocEngine::OnIndication(uint16_t message, const QmiFields& fields) {
         case kLocMeasurementReport:
             if (auto report = assembler_.Add(fields)) {
                 report->full_tracking = session_ && session_->power == PowerMode::kFullTracking;
-                listener_->OnMeasurements(*report);
+                if (measurement_pacer_.IsDue(ElapsedNs())) {
+                    listener_->OnMeasurements(*report);
+                } else {
+                    listener_->OnExtraMeasurements(*report);
+                }
             }
             break;
         case kLocSatelliteOrbit:
@@ -366,6 +364,8 @@ void LocEngine::Update() {
 }
 
 void LocEngine::StartSession(const SessionConfig& config) {
+    satellite_pacer_.SetInterval(config.interval_ms);
+    measurement_pacer_.SetInterval(config.interval_ms);
     client_.Request(kLocSetOperationMode, EncodeSetStandaloneMode());
     client_.Request(kLocStart, EncodeStart(config), [=, this](LocStatus status, const QmiFields&) {
         // Unless another has been asked for since
@@ -380,23 +380,6 @@ void LocEngine::StartSession(const SessionConfig& config) {
         Update();
     });
     session_ = config;
-}
-
-// The modem keeps this setting, so it's only written if it has to be
-void LocEngine::EnableSecondBand() {
-    client_.Request(kLocGetSecondBand, {}, [this](LocStatus status, const QmiFields& fields) {
-        if (status != LocStatus::kSuccess || DecodeGetSecondBand(fields).value_or(true)) return;
-        LOG(INFO) << "Turning on the second band";
-        client_.Request(kLocSetSecondBand, EncodeEnableSecondBand());
-    });
-}
-
-void LocEngine::RequestEnergy() {
-    client_.Request(kLocGetEnergy, {}, [this](LocStatus status, const QmiFields& fields) {
-        // It's asked again when the modem is back
-        if (status == LocStatus::kDisconnected) return;
-        listener_->OnEnergy(status == LocStatus::kSuccess ? DecodeGetEnergy(fields) : std::nullopt);
-    });
 }
 
 void LocEngine::StartOrbitTransfer(std::vector<uint8_t> file) {
@@ -416,7 +399,7 @@ void LocEngine::StartOrbitTransfer(std::vector<uint8_t> file) {
         return;
     }
     orbits_ = std::make_unique<OrbitTransfer>(OrbitTransfer{.file = std::move(file),
-                                                            .message = kLocInjectOrbits,
+                                                            .message = orbit_message_,
                                                             .part_size = part_size,
                                                             .parts = static_cast<uint16_t>(parts)});
     SendOrbitPart();
@@ -441,7 +424,8 @@ void LocEngine::OnOrbitPartDone(LocStatus status) {
     if (orbits_->message == kLocInjectOrbits && orbits_->part == 1 &&
         (status == LocStatus::kUnsupported || status == LocStatus::kRejected)) {
         // Later modems have a message of its own for XTRA data
-        orbits_->message = kLocInjectXtra;
+        orbit_message_ = kLocInjectXtra;
+        orbits_->message = orbit_message_;
         SendOrbitPart();
         return;
     }

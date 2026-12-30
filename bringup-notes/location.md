@@ -21,12 +21,12 @@ The service runs on the tablet and answers, but the tablet was indoors so far:
   it so until a position is handed on. Geofences and full batches only help a
   sleeping tablet if they do wake it;
 * whether this model's antenna and receiver take a second band, such as L5.
-  The HAL has the modem turn it on. The first satellite received on such a
-  signal adds it to those that Android is told of;
-* whether the modem reports the energy that it uses, and where the satellites
-  are. Android is only told of either once the modem did;
-* whether it takes the low power mode and intervals under a second. If it
-  refuses, it gets a session without them;
+  That's up to the modem's firmware, see below. The first satellite received
+  on such a signal adds it to those that Android is told of;
+* whether the modem reports where the satellites are. Android is only told
+  that it does once it did;
+* whether the low power mode and intervals under a second do anything. The
+  modem would get a session without them if it refused them;
 * whether it fills in the carrier's phase, and with which sign: it's taken to
   grow with the distance, like the pseudorange, so it should change at the
   rate of `PseudorangeRateMetersPerSecond`. Stock's open source HAL doesn't
@@ -46,19 +46,15 @@ As stock does it:
   sets everything up again after a restart of the modem.
 * The receiver's gain (AGC) and how far apart it measures the systems' and
   bands' signals come with the raw measurements.
-* Android gets the energy that the engine used since the HAL first asked, for
-  its battery statistics.
 * The time and a rough position go to the engine when it asks, from the
   framework. So does a file with predicted orbits (XTRA) for a faster first
   fix, which the framework downloads from Qualcomm's servers. The addresses
   are in [`gnss/gps_debug.conf`](../gnss/gps_debug.conf): without them, there
   is no download, and a first fix takes longer. The modem's file system is
-  read only here, so it may need the file again after each boot. The servers'
-  files differ, and the modem refuses some with "invalid parameter" after the
-  last part: the HAL then has the framework try the next server, twice at most.
-  With Qualcomm's older servers, it was always the first one's file (about
-  27400 bytes, on 2026-12-27), and the next one's was taken within 0.6 s. Now
-  the first two are stock's, whose file has Galileo and QZSS too.
+  read only here, so it may need the file again after each boot. The modem
+  sometimes refuses a file with "invalid parameter" after the last part: the
+  HAL then has the framework try the next server, twice at most. On 2026-12-29,
+  it took most (about 48000 bytes) at the first try.
 * Raw measurements can be asked for with full tracking, for which the receiver
   stays on between them.
 * Satellites, or whole systems, can be blocklisted, and the engine then does
@@ -72,6 +68,9 @@ Beyond stock:
   them, worked out from the polynomials that the engine makes for its own use
   (message 0x0087). Stock only gives those to Qualcomm's sensor fusion.
 * Android learns which signals the tablet really receives.
+
+The modem reports satellites and raw measurements every second, even in a
+session with a longer interval. The HAL only passes on those that are due.
 
 The modem also works by itself while the tablet sleeps, if Android asks:
 
@@ -91,9 +90,12 @@ Not there, and why:
 * **Assistance over the mobile network (SUPL)**: the messages are known, but
   the modem reaches the server over its own mobile data connection, which this
   model doesn't have. The predicted orbits do the job over Wi-Fi.
-* **Measurement corrections**: the modem may take them (message 0x00d3) from an
-  app that knows the buildings around. No such app is in AOSP, and this modem's
-  features (message 0x00a9), which say whether it does, haven't been read yet.
+* **Turning on the second band**: stock's library has messages for it (0x00e0
+  and 0x00e1), but this modem refuses them (QMI error 57).
+* **The energy that the engine uses**: this modem doesn't support the message
+  for it (0x00cc, QMI error 94).
+* **Measurement corrections**: this modem doesn't take them. Its features
+  (message 0x00a9) are those of the bits 0 to 2 and 4 to 8, and this is bit 11.
 * **Correlation vectors**: the service has none.
 * **Antenna information**: Android wants measurements of this model's antenna.
   Stock's file only has examples.
@@ -114,14 +116,12 @@ To check:
 * `adb shell dumpsys location` has the HAL's capabilities, and what the engine
   last reported; the first fix needs the open sky, and may take minutes
   without the orbits.
-* `adb logcat -s gnss-gts6lwifi` has "Turning on the second band" after the
-  first start only: the modem keeps the setting.
-* `adb shell dumpsys location` has the signal types, the capabilities
-  (`SATELLITE_PVT` once an app for raw measurements ran with the sky in view)
-  and the energy.
+* `adb shell dumpsys location` has the signal types and the capabilities
+  (`SATELLITE_PVT` once an app for raw measurements ran with the sky in view).
 * `adb logcat -s gnss-gts6lwifi` has "The modem batches up to <n> positions":
   with 0, the framework does without batching.
-* `atest VtsHalGnssTargetTest`, with the sky in view.
+* `atest VtsHalGnssTargetTest`, with the sky in view. Without satellites, the
+  18 tests that need a position or measurements fail or wait forever.
 
 ## Changelog
 
@@ -201,3 +201,18 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-28 `c311e44` **gnss: Get the predicted orbits of all systems**
   From stock's servers, whose file has Galileo and QZSS too. The next server
   is also tried if a file is too large.
+
+- 2026-12-30 `fdf3e97` **gnss: Don't ask for the energy that the engine uses**
+  The modem doesn't support it.
+
+- 2026-12-30 `2c13615` **gnss: Don't try to turn on the second band**
+  The modem refuses the messages. Android is still told of the signals
+  received.
+
+- 2026-12-30 `1902fd3` **gnss: Report satellites as often as asked for**
+  The modem reports satellites and measurements every second, even if Android
+  asked for longer intervals.
+
+- 2026-12-30 `e1d6e4a` **gnss: Only use stock's servers for the predicted orbits**
+  The modem takes stock's file. The older one, without Galileo and QZSS, was
+  often used instead.

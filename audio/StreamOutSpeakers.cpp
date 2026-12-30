@@ -261,7 +261,7 @@ void StreamOutSpeakers::openPcm() {
     struct pcm_config config = {};
     config.channels = kSpeakerCount;
     config.rate = mSampleRate;
-    config.format = PCM_FORMAT_S24_LE;  // in 32-bit words, sign-extended
+    config.format = PCM_FORMAT_S32_LE;  // the ADSP uses the upper 24 bits
     config.period_size = mPcmConfig.periodFrames;
     config.period_count = mPcmConfig.periodCount;
     config.start_threshold = mPcmConfig.startFrames;
@@ -347,7 +347,7 @@ void StreamOutSpeakers::reserve(size_t frameCount) {
         mTuner->process(mSpeakerFrames.data(), frameCount,
                         mVolumeStep.load(std::memory_order_relaxed));
     }
-    toInt24(mSpeakerFrames.data(), mBuffer.data(), frameCount * kSpeakerCount);
+    toInt32(mSpeakerFrames.data(), mBuffer.data(), frameCount * kSpeakerCount);
 
     // tinyalsa recovers from underruns itself: the sound card is gone
     if (pcm_writei(mPcm, mBuffer.data(), static_cast<unsigned int>(frameCount)) < 0) {

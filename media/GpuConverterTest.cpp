@@ -113,6 +113,11 @@ struct Yuv {
     double y, u, v;
 };
 
+double chromaRange(const Case& test) {
+    if (test.colors.fullRange) return test.tenBits ? 1023 : 255;
+    return test.tenBits ? 224 * 4 : 224;
+}
+
 // By the standards' formulas, from RGB from 0 to 255
 Yuv toYuv(const double (&rgb)[3], const Case& test) {
     double red = 0.2126, blue = 0.0722;
@@ -121,13 +126,12 @@ Yuv toYuv(const double (&rgb)[3], const Case& test) {
     const double steps = test.tenBits ? 4 : 1;
     const double maximum = test.tenBits ? 1023 : 255;
     const double lumaRange = test.colors.fullRange ? maximum : 219 * steps;
-    const double chromaRange = test.colors.fullRange ? maximum : 224 * steps;
     const double r = rgb[0] / 255, g = rgb[1] / 255, b = rgb[2] / 255;
     const double y = red * r + (1 - red - blue) * g + blue * b;
     return {
             .y = y * lumaRange + (test.colors.fullRange ? 0 : 16 * steps),
-            .u = std::min((b - y) / (1 - blue) / 2 * chromaRange + 128 * steps, maximum),
-            .v = std::min((r - y) / (1 - red) / 2 * chromaRange + 128 * steps, maximum),
+            .u = std::min((b - y) / (1 - blue) / 2 * chromaRange(test) + 128 * steps, maximum),
+            .v = std::min((r - y) / (1 - red) / 2 * chromaRange(test) + 128 * steps, maximum),
     };
 }
 
@@ -169,10 +173,12 @@ void compare(AHardwareBuffer* buffer, const Case& test, const std::vector<uint8_
         }
     }
     EXPECT_EQ(AHardwareBuffer_unlock(buffer, nullptr), 0);
-    // Half a step for the rounding. The texture filter, whose weights have
-    // eight bits, adds the most between the noise's pixels.
+    // Half a step for the rounding. The texture filter's weights have eight
+    // bits: one that is off by the last of them in both directions moves the
+    // average by 1/256 of the difference between two opposite pixels, which is
+    // up to the whole range in the noise.
     EXPECT_LE(luma, 0.6);
-    const double tolerance = test.tenBits ? 3.5 : 1.25;
+    const double tolerance = 0.5 + chromaRange(test) / 256;
     EXPECT_LE(blue, tolerance);
     EXPECT_LE(red, tolerance);
 }

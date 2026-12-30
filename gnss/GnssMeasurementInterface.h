@@ -41,9 +41,13 @@ class GnssMeasurementInterface : public aidl::android::hardware::gnss::BnGnssMea
                     callback,
             const Options& options) override;
 
-    // On the engine's thread, as is Report()
+    // On the engine's thread, as are the two below
     void SetOrbit(const SatelliteOrbit& orbit) { converter_.SetOrbit(orbit); }
     void Report(const MeasurementReport& report, int64_t elapsed_ns);
+    // For those that aren't reported
+    void Skip(const MeasurementReport& report, int64_t elapsed_ns) {
+        converter_.Skip(report, elapsed_ns);
+    }
 
   private:
     LocEngine* const engine_;

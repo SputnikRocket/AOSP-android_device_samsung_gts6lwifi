@@ -227,7 +227,7 @@ void StreamOutDisplayPort::openPcm() {
     struct pcm_config config = {};
     config.channels = static_cast<unsigned int>(mChannels);
     config.rate = static_cast<unsigned int>(mSampleRate);
-    config.format = m16Bit ? PCM_FORMAT_S16_LE : PCM_FORMAT_S24_LE;
+    config.format = m16Bit ? PCM_FORMAT_S16_LE : PCM_FORMAT_S32_LE;
     config.period_size = mPeriodFrames;
     config.period_count = kPeriodCount;
     config.start_threshold = mPeriodFrames * kPeriodCount / 2;
@@ -322,7 +322,7 @@ const void* StreamOutDisplayPort::toDisplay(const void* buffer, size_t frameCoun
     if (m16Bit) {
         toInt16(mOrdered.data(), reinterpret_cast<int16_t*>(mFrames.data()), count);
     } else {
-        toInt24(mOrdered.data(), mFrames.data(), count);
+        toInt32(mOrdered.data(), mFrames.data(), count);
     }
     return mFrames.data();
 }

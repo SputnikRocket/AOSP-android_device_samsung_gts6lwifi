@@ -36,6 +36,10 @@ SELinux policy in [`../sepolicy`](../sepolicy) (`pixel-thermal/`,
   on or off, whichever of the two starts or ends first. The heat limits for
   games need it: libperfmgr's `MaskHint` only holds back hints that start
   later. Neither hint may have a timeout.
+- **Tests that expect a Pixel.** `libperfmgr_test` skips what overrides flags,
+  which are read-only in this build; `libadpf_test` skips the check of the
+  Pixel kernel's `/proc/vendor_sched`, and uses its own ADPF profile rather
+  than this device's, which has no heuristic boost.
 
 The power HAL takes `google.hardware.power.extension.pixel` from
 `hardware/google/interfaces`, which Android 17 still has (imported by this

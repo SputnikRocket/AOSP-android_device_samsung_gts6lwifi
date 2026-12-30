@@ -10,20 +10,20 @@ each. Commits that only edit the documentation are left out.
 | [Display](display.md) | 54 |
 | [Touchscreen](touchscreen.md) | 6 |
 | [S Pen](s-pen.md) | 5 |
-| [GPU](gpu.md) | 16 |
-| [Video codecs](video-codecs.md) | 39 |
+| [GPU](gpu.md) | 17 |
+| [Video codecs](video-codecs.md) | 41 |
 | [Cameras](cameras.md) | 36 |
 | [Audio](audio.md) | 62 |
-| [USB-C and DisplayPort](usb-c-and-displayport.md) | 23 |
+| [USB-C and DisplayPort](usb-c-and-displayport.md) | 25 |
 | [Battery and charging](battery-and-charging.md) | 31 |
 | [Wi-Fi](wifi.md) | 34 |
-| [Bluetooth](bluetooth.md) | 26 |
+| [Bluetooth](bluetooth.md) | 27 |
 | [Remote processors](remote-processors.md) | 12 |
-| [Location](location.md) | 20 |
+| [Location](location.md) | 24 |
 | [Sensors](sensors.md) | 48 |
 | [Vibrator](vibrator.md) | 12 |
 | [Keys and cover](keys-and-cover.md) | 9 |
 | [Storage](storage.md) | 26 |
-| [Power and thermal](power-and-thermal.md) | 46 |
+| [Power and thermal](power-and-thermal.md) | 48 |
 | [Boot and diagnostics](boot-and-diagnostics.md) | 25 |
 | [Build and CI](build-and-ci.md) | 33 |

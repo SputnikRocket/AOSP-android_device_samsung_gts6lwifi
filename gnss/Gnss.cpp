@@ -48,7 +48,6 @@ Gnss::Gnss()
       debug_(ndk::SharedRefBase::make<GnssDebug>()),
       geofence_(ndk::SharedRefBase::make<GnssGeofence>(&engine_)),
       measurement_(ndk::SharedRefBase::make<GnssMeasurementInterface>(&engine_)),
-      power_(ndk::SharedRefBase::make<GnssPowerIndication>(&engine_)),
       psds_(ndk::SharedRefBase::make<GnssPsds>(&engine_)),
       // Those that every receiver of this modem takes. Which others there are
       // depends on the model's antenna and amplifiers, so on what turns up.
@@ -162,7 +161,7 @@ ScopedAStatus Gnss::getExtensionGnssMeasurement(
 
 ScopedAStatus Gnss::getExtensionGnssPowerIndication(
         std::shared_ptr<aidl_gnss::IGnssPowerIndication>* _aidl_return) {
-    *_aidl_return = power_;
+    *_aidl_return = ndk::SharedRefBase::make<GnssPowerIndication>();
     return ScopedAStatus::ok();
 }
 
@@ -244,6 +243,10 @@ void Gnss::OnMeasurements(const MeasurementReport& report) {
     measurement_->Report(report, ElapsedNs());
 }
 
+void Gnss::OnExtraMeasurements(const MeasurementReport& report) {
+    measurement_->Skip(report, ElapsedNs());
+}
+
 void Gnss::OnSatelliteOrbit(const SatelliteOrbit& orbit) {
     measurement_->SetOrbit(orbit);
     // Not every version of the modem has to send them
@@ -277,10 +280,6 @@ void Gnss::OnGeofenceBreach(int id, const GeofenceBreach& breach) {
 
 void Gnss::OnGeofenceAvailability(bool available) {
     geofence_->ReportAvailability(available);
-}
-
-void Gnss::OnEnergy(std::optional<double> energy_mj) {
-    power_->OnEnergy(energy_mj, ElapsedNs());
 }
 
 void Gnss::LearnSignals(const std::vector<SatelliteInfo>& satellites) {

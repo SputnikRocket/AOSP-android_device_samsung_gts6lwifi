@@ -6,8 +6,8 @@ Opus, aptX, aptX HD, aptX Low Latency, aptX Adaptive and Samsung's SSC
 (patches), LDAC and LHDC 5. Calls take their sound over HCI, in CVSD, mSBC or
 LC3 (to be tested). No LE Audio: by the log of build 163, the controller has no
 isochronous channels. Off at first, in the tablet's settings: SBC at a higher
-bit rate, music on two headphones at once, and the tablet as a speaker for other
-devices (all to be tested).
+bit rate (works on build 181), music on two headphones at once, and the tablet as
+a speaker for other devices (both to be tested).
 
 See also: the kernel tree's bringup-notes/bluetooth.md, for the other tree's side, where it has one.
 
@@ -165,3 +165,10 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   net_test_stack_a2dp_codecs_native didn't build with build 179, by a comparison
   in SSC's test. Two more errors of that kind were found with Android's warnings
   turned on on a PC. Only tests change.
+
+- 2026-12-30 `243d466` **bluetooth: Play a phone's sound, and show its media controls**
+  As a Bluetooth speaker, build 181 paused the phone at once: Android 17's new
+  MediaAudioServer doesn't read the overlay's setting for the audio focus. A
+  patch has it read that, and posts a notification, from which SystemUI makes
+  the media controls. To be tested: "canAutomaticallyRequestFocus(): true" in
+  the log, sound, and the controls in the quick settings.
