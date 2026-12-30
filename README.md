@@ -869,9 +869,13 @@ depended on, and the AIDL HALs that replace them here.
   kernel has fixes for both, to be tested. In one of three sleep tests,
   Wi-Fi was gone until it was turned off and on: fixed in the kernel, to be
   tested. Its README has the details.
-* **Hotspot while connected to Wi-Fi**: both share one radio. If the WLAN
-  firmware can't be on two channels at once, the hotspot only starts on the
-  network's own channel. To be tested.
+* **Hotspot while connected to Wi-Fi**: both share one radio, and other
+  devices don't find a hotspot on another channel than the network's. So it
+  takes the network's channel, also if that is in the other band than the one
+  chosen in the settings, and follows it (a patch to hostapd; to be tested on
+  the tablet). On a network in the channels shared with radar (52 to 144),
+  the hotspot reports an error: turn Wi-Fi off first. Stock can share those,
+  too, but the kernel's regulatory rules don't allow it.
 * **5 GHz hotspot**: Android needs a country for it, which a tablet without
   telephony only has from the access points around: right after the
   station stops, it may have none. The Wi-Fi HAL's library tells Android
