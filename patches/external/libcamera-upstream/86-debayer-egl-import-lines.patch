@@ -1,0 +1,90 @@
+From: Claude <noreply@anthropic.com>
+Date: Wed, 30 Dec 2026 04:03:11 +0000
+Subject: [PATCH] software_isp: debayer_egl: Import buffers with any number of pages
+
+Mesa's driver for Adreno GPUs refuses images whose buffer has no room for a
+multiple of four lines. Lines of a page, as DebayerEGL describes raw frames of
+any stride to EGL with, are only a multiple of four for some sizes. It copied
+the frames of the others to a texture. Use lines of a quarter of a page.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/libcamera/software_isp/debayer_egl.cpp | 35 +++++++++++++---------
+ 1 file changed, 21 insertions(+), 14 deletions(-)
+
+diff --git a/src/libcamera/software_isp/debayer_egl.cpp b/src/libcamera/software_isp/debayer_egl.cpp
+index 2b19595..5a7b8aa 100644
+--- a/src/libcamera/software_isp/debayer_egl.cpp
++++ b/src/libcamera/software_isp/debayer_egl.cpp
+@@ -38,12 +38,25 @@ constexpr unsigned int kStrideAlignment = 256;
+ /* The smallest page size, to which the sizes of all dma-bufs are aligned */
+ constexpr unsigned int kPageSize = 4096;
+ 
++/*
++ * The stride to import buffers of any stride with. Four lines are a page, as
++ * Adreno GPUs only import images whose buffers have room for a multiple of four
++ * lines. 16384 lines, the most that common GPUs support, are 16 MiB.
++ */
++constexpr unsigned int kTextureStride = kPageSize / 4;
++
+ /* The bytes that the compute shader reads at once */
+ constexpr unsigned int kComputeTexelSize = 4;
+ 
+ /* The size of the compute shader's work groups, in pixels */
+ constexpr Size kComputeGroupSize{ 32, 16 };
+ 
++/* The lines of kTextureStride bytes in all the pages of a buffer */
++constexpr unsigned int textureLines(unsigned int size)
++{
++	return (size + kPageSize - 1) / kPageSize * (kPageSize / kTextureStride);
++}
++
+ } /* namespace */
+ 
+ /**
+@@ -171,7 +184,7 @@ bool DebayerEGL::canUseComputeShader() const
+ 
+ int DebayerEGL::initComputeShader()
+ {
+-	constexpr unsigned int kTextureWidth = kPageSize / kComputeTexelSize;
++	constexpr unsigned int kTextureWidth = kTextureStride / kComputeTexelSize;
+ 	std::vector<std::string> shaderEnv;
+ 
+ 	egl_.pushEnv(shaderEnv, "#version 310 es");
+@@ -207,13 +220,9 @@ int DebayerEGL::initComputeShader()
+ 
+ 	egl_.dumpShaderSource(shaderId);
+ 
+-	/*
+-	 * Lines of a page have a stride that all GPUs support. The last one
+-	 * ends within the buffer's last page.
+-	 */
+-	const unsigned int size = inputConfig_.stride * height_;
+-	inputTextureSize_ = { kTextureWidth, (size + kPageSize - 1) / kPageSize };
+-	inputTextureStride_ = kPageSize;
++	inputTextureSize_ = { kTextureWidth,
++			      textureLines(inputConfig_.stride * height_) };
++	inputTextureStride_ = kTextureStride;
+ 	glFormat_ = GL_RGBA8;
+ 
+ 	glUseProgram(programId_);
+@@ -362,15 +371,13 @@ int DebayerEGL::initBayerShaders(PixelFormat inputFormat, PixelFormat outputForm
+ 	 * GPUs can't import images with any stride, and not all the capture
+ 	 * devices can align theirs. The shader for the packed formats finds the
+ 	 * image's bytes in a texture with lines of another length, so describe
+-	 * the buffer to EGL with a stride that all GPUs support. The last line
+-	 * ends within the buffer's last page.
++	 * the buffer to EGL with a stride that all GPUs support.
+ 	 */
+ 	if (fragmentShaderData.data() == bayer_1x_packed_frag.data() &&
+ 	    inputConfig_.stride % kStrideAlignment) {
+-		unsigned int size = inputConfig_.stride * height_;
+-
+-		inputTextureSize_ = { kPageSize, (size + kPageSize - 1) / kPageSize };
+-		inputTextureStride_ = kPageSize;
++		inputTextureSize_ = { kTextureStride,
++				      textureLines(inputConfig_.stride * height_) };
++		inputTextureStride_ = kTextureStride;
+ 	}
+ 
+ 	egl_.dumpShaderSource(vertexShaderId_);

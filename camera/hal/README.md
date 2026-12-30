@@ -10,7 +10,7 @@ Android's streams, and the software ISP has one RGB stream.
 | --- | --- | --- | --- |
 | 0, rear | S5K3M5 | 4200x3120, or for wide pictures 4200x2364, and 2096x1184 up to 1920x1080 | 4160x3120, 4192x2358 |
 | 1, front | S5K4HA | 3256x2448, or 3256x1836 for wide pictures | 3256x2442, 3232x1818 |
-| 2, rear ultra wide | S5K5E9 | 2568x1932, or 2568x1446 for wide pictures | 2568x1926, 2560x1440 |
+| 2, rear ultra wide | S5K5E9 | 2568x1932, or 2568x1448 for wide pictures | 2568x1926, 2560x1440 |
 
 ## How a frame goes
 

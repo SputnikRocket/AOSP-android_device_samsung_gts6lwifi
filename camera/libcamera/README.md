@@ -66,7 +66,9 @@ Device specifics:
   GPU needs, so libcamera would copy each frame, 16 MB for the largest.
   [`35-debayer-egl-stride.patch`](../../patches/external/libcamera-upstream/35-debayer-egl-stride.patch)
   has the shader find the image's bytes in a texture of another shape
-  instead, and [`30-shader-all-bits.patch`](../../patches/external/libcamera-upstream/30-shader-all-bits.patch)
+  instead, one that Mesa takes for buffers of any size with
+  [`86-debayer-egl-import-lines.patch`](../../patches/external/libcamera-upstream/86-debayer-egl-import-lines.patch),
+  and [`30-shader-all-bits.patch`](../../patches/external/libcamera-upstream/30-shader-all-bits.patch)
   has it use all 10 bits of the pixels, not 8.
 * **Speed.** [`82-debayer-egl-compute.patch`](../../patches/external/libcamera-upstream/82-debayer-egl-compute.patch)
   makes the RGB frames with a compute shader, which takes the Adreno 640 about
@@ -100,8 +102,11 @@ Device specifics:
 * **Autofocus** for the rear camera, which the software ISP lacks:
   [`50-softisp-autofocus.patch`](../../patches/external/libcamera-upstream/50-softisp-autofocus.patch),
   which `setup.sh` applies. It measures the contrast in the middle of the
-  picture on every fourth frame and searches for the lens position with the
-  most: about 2 to 3 seconds at 30 frames per second. It takes libcamera's
+  picture and searches for the lens position with the most.
+  [`84-softisp-af-sweep.patch`](../../patches/external/libcamera-upstream/84-softisp-af-sweep.patch)
+  has it measure every frame while it does, without waiting for the lens at
+  each step, and find the peak between the steps: in a simulation, it takes
+  0.5 to 1 second at 30 frames per second. It takes libcamera's
   `AfMode` (manual, the default, auto and continuous), `AfTrigger` and
   `AfPause` controls, and reports `AfState`. The kernel needs the lens' driver
   (`CONFIG_VIDEO_DW9768`).
@@ -145,3 +150,11 @@ LIBCAMERA_LOG_LEVELS='AfContrast:DEBUG' cam -c 1 -C150 --metadata --script=af.ya
 
 The log has the contrast and the lens position of each scan, and the
 metadata `AfState`: 1 while it scans, 2 when focused, 3 if it failed.
+
+`cam` doesn't limit the exposure time, so in the dark it gets about one frame
+per second. For 15 to 30 frames per second, as the HAL asks for, add this line
+to the script's first frame:
+
+```yaml
+      FrameDurationLimits: [ 33333, 66667 ]
+```

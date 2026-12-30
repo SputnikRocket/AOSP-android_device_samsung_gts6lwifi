@@ -245,7 +245,7 @@ def generate(d, sensor, source):
     w('  - Adjust:')
     w('  - Agc:')
 
-    # Autofocus: steps within the range of those of stock's contrast search
+    # Autofocus
     lens = LENS_POSITIONS.get(model)
     if lens is not None:
         (far, far_dioptres), (near, near_dioptres) = LENS_CALIBRATION[model]
@@ -260,8 +260,9 @@ def generate(d, sensor, source):
         w('          dioptres: %.4f' % near_dioptres)
         w('      defaultPosition: %d' % lens[0])
         w('      maxPosition: %d' % lens[1])
-        w('      coarseStep: 32')
-        w('      fineStep: 8')
+        w('      coarseStep: 16')
+        w('      fineStep: 4')
+        w('      minPeakRatio: 1.1')
     w('...')
     return '\n'.join(lines) + '\n'
 

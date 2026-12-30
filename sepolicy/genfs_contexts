@@ -112,6 +112,8 @@ genfscon sysfs   /devices/platform/i2c-grip						u:object_r:sysfs_gts6lwifi_grip
 genfscon sysfs   /devices/platform/soc@0/acb3000.isp					u:object_r:sysfs_gts6lwifi_camera:s0
 genfscon sysfs   /devices/platform/soc@0/ac4a000.cci					u:object_r:sysfs_gts6lwifi_camera:s0
 genfscon sysfs   /devices/platform/soc@0/ac4b000.cci					u:object_r:sysfs_gts6lwifi_camera:s0
+# The front camera's EEPROM is on another bus, which has nothing else
+genfscon sysfs   /devices/platform/soc@0/ac0000.geniqup/a84000.i2c			u:object_r:sysfs_gts6lwifi_camera:s0
 # The wakeup source of the SLPI's sleep state, through which it announces a
 # sensor's event that wakes the tablet
 genfscon sysfs   /devices/platform/slpi-sleepstate/wakeup				u:object_r:sysfs_wakeup:s0

@@ -195,10 +195,10 @@ bool isWide(Size size) {
     return size.width * 9 >= size.height * 16;
 }
 
-// The middle of a frame that wide streams show, with an even height as the ISP
-// needs
+// The middle of a frame that wide streams show. The ISP needs an even height,
+// and the GPU's driver a multiple of 4: it refuses buffers without room for one.
 Size widePartOf(Size frame) {
-    return {frame.width, (frame.width * 9 + 31) / 32 * 2};
+    return {frame.width, (frame.width * 9 + 63) / 64 * 4};
 }
 
 bool fits(Size size, Size within) {

@@ -381,6 +381,7 @@ algorithms:
           dioptres: 10.0000
       defaultPosition: 299
       maxPosition: 399
-      coarseStep: 32
-      fineStep: 8
+      coarseStep: 16
+      fineStep: 4
+      minPeakRatio: 1.1
 ...

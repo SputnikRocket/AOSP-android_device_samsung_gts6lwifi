@@ -1,0 +1,28 @@
+CameraFilmstripDataAdapter: Keep the photo of a duplicate item
+
+The filmstrip has an item for each photo that is being taken, which becomes the
+photo's own when it is saved. If the search for new photos finds the photo just
+before that, it has two. The adapter took one out the way it does when the user
+deletes a photo: its file was deleted as soon as the next item was taken out.
+
+Only take the item out.
+
+---
+diff --git a/src/com/android/camera/data/CameraFilmstripDataAdapter.java b/src/com/android/camera/data/CameraFilmstripDataAdapter.java
+index c26c4e0..0564b12 100644
+--- a/src/com/android/camera/data/CameraFilmstripDataAdapter.java
++++ b/src/com/android/camera/data/CameraFilmstripDataAdapter.java
+@@ -248,7 +248,12 @@ public class CameraFilmstripDataAdapter implements LocalFilmstripDataAdapter {
+ 
+         if ((oldPos != -1) && (oldPos != pos)) {
+             Log.v(TAG, "found duplicate data: " + uri);
+-            removeAt(oldPos);
++            // Both items are the same photo, which stays. removeAt() would have
++            // its file deleted.
++            FilmstripItem duplicate = mFilmstripItems.remove(oldPos);
++            if (mListener != null) {
++                mListener.onFilmstripItemRemoved(oldPos, duplicate);
++            }
+         }
+     }
+ 
