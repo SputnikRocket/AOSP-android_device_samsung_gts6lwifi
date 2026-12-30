@@ -101,6 +101,9 @@ constexpr int64_t kFlushTimeoutMs = 1000;
 // not a gesture
 constexpr int64_t kGestureSettleNs = 1000000000;
 
+// Stock's auto_rotation algorithm's value for a tablet that lies flat
+constexpr float kFlat = 255;
+
 // The first of the sensors' handles. AOSP's HAL proxy passes any sub-HAL's
 // sensor's direct reports, without the sub-HAL's index in the handle, to this
 // one, which has the direct channels: none of the others' handles may be one of
@@ -220,11 +223,10 @@ const Mapping kStandard[] = {
          true},
         {"tilt", SensorType::TILT_DETECTOR, "Tilt detector", Kind::kTrigger, nullptr, kSpecial,
          true},
-        // Stock's lift gesture, or Qualcomm's
-        {"pickup", SensorType::WAKE_GESTURE, "Lift to wake", Kind::kTrigger, nullptr, kOneShot,
-         true},
-        {"tilt_to_wake", SensorType::WAKE_GESTURE, "Lift to wake", Kind::kTrigger, nullptr,
-         kOneShot, true},
+        // Stock has a gesture for it (pickup, below), of which the tablet has
+        // never logged an event: go by the orientation, which works
+        {"auto_rotation", SensorType::WAKE_GESTURE, "Lift to wake", Kind::kLift, nullptr, kOneShot,
+         true, "", 10},
 };
 
 // The others: Qualcomm's algorithms and sensors with no Android type, and
@@ -288,6 +290,9 @@ const VendorSensor kVendor[] = {
         {"interrupt_gyro"},
         {"activity_tracker", kActivityPermission, 100},
         {"change_location_trigger", "", 16},
+        {"pickup"},
+        // Qualcomm's
+        {"tilt_to_wake"},
 };
 
 std::vector<Mapping> AllMappings() {
@@ -550,7 +555,8 @@ void SensorsSubHal::BuildSensors(const std::vector<SscSensorInfo>& found) {
         if (resolution <= 0) {
             resolution = m.kind == Kind::kRotation ? 1e-6f
                          : m.kind == Kind::kTrigger || m.kind == Kind::kStepCounter ||
-                                         m.kind == Kind::kProximity || m.kind == Kind::kOrientation
+                                         m.kind == Kind::kProximity ||
+                                         m.kind == Kind::kOrientation || m.kind == Kind::kLift
                                  ? 1.0f
                                  : 0.01f;
         }
@@ -763,6 +769,7 @@ Return<Result> SensorsSubHal::activate(int32_t sensorHandle, bool enabled) {
     if (enabled) {
         // Sensors that report changes report their state when activated
         sensor->has_last = false;
+        sensor->was_flat = false;
         sensor->activated_ns = BoottimeNs();
     }
     UpdateStreamLocked(sensor->stream);
@@ -1318,12 +1325,20 @@ void SensorsSubHal::MakeEventLocked(Sensor* sensor, const SscEvent& event, const
                 e.u.data[4] = values.size() > 4 ? values[4] : -1.0f;
             break;
         case Kind::kOrientation: {
-            // The quarter turns, { 0 to 3, 0 }. Others are 255, for a tablet
-            // that lies flat, which keeps its orientation, and what the
-            // algorithm says of itself, with a second value.
+            // The quarter turns, { 0 to 3, 0 }. Others are kFlat, which keeps
+            // the orientation, and what the algorithm says of itself, with a
+            // second value.
             float turns = value(0);
             if (values.empty() || value(1) != 0 || turns < 0 || turns > 3) return;
             e.u.scalar = static_cast<float>(ToAndroidOrientation(static_cast<int>(turns)));
+            break;
+        }
+        case Kind::kLift: {
+            // As above
+            if (values.empty() || value(1) != 0) return;
+            const bool was_flat = std::exchange(sensor->was_flat, value(0) == kFlat);
+            if (!was_flat || sensor->was_flat) return;
+            e.u.scalar = 1.0f;
             break;
         }
         case Kind::kTrigger:

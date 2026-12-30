@@ -54,6 +54,7 @@ enum class Kind {
     kProximity,         // near or far
     kRotation,          // a quaternion, and the heading's accuracy
     kOrientation,       // the quarter turns from the natural orientation
+    kLift,              // the same value: once the device, which lay flat, is held up
     kTrigger,           // each event is one occurrence
     kStepCounter,       // the steps since boot, while it was active
     kBytes,             // a vendor sensor: the event's bytes as values
@@ -118,6 +119,8 @@ struct Sensor {
     // The last event posted, for sensors that report changes only
     bool has_last = false;
     std::array<float, 16> last = {};
+    // The lift gesture: the device was last lying flat
+    bool was_flat = false;
     // The step counter's steps before its stream's request, and in total
     uint64_t steps_base = 0;
     uint64_t steps = 0;
