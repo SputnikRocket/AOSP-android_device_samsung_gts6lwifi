@@ -26,6 +26,7 @@
 #include "LocClient.h"
 #include "LocGeofences.h"
 #include "LocProtocol.h"
+#include "ReportPacer.h"
 
 namespace gts6lwifi::gnss {
 
@@ -60,6 +61,8 @@ class LocEngine {
                                   const std::vector<SatelliteSignal>& used) = 0;
         virtual void OnNmea(const std::string& sentence) = 0;
         virtual void OnMeasurements(const MeasurementReport& report) = 0;
+        // Those that came sooner than asked for
+        virtual void OnExtraMeasurements(const MeasurementReport& report) = 0;
         // While there are measurements to report
         virtual void OnSatelliteOrbit(const SatelliteOrbit& orbit) = 0;
         // The engine would start faster with these
@@ -168,6 +171,8 @@ class LocEngine {
     // It refused a session with a mode or an interval of its own
     bool plain_sessions_only_ = false;
 
+    ReportPacer satellite_pacer_;
+    ReportPacer measurement_pacer_;
     std::vector<SatelliteSignal> signals_used_;
     MeasurementAssembler assembler_;
     OrbitLimits orbit_limits_;

@@ -100,6 +100,7 @@ class Gnss : public aidl::android::hardware::gnss::BnGnss, private LocEngine::Li
                       const std::vector<SatelliteSignal>& used) override;
     void OnNmea(const std::string& sentence) override;
     void OnMeasurements(const MeasurementReport& report) override;
+    void OnExtraMeasurements(const MeasurementReport& report) override;
     void OnSatelliteOrbit(const SatelliteOrbit& orbit) override;
     void OnTimeRequest() override;
     void OnPositionRequest() override;

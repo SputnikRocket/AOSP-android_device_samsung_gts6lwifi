@@ -243,6 +243,10 @@ void Gnss::OnMeasurements(const MeasurementReport& report) {
     measurement_->Report(report, ElapsedNs());
 }
 
+void Gnss::OnExtraMeasurements(const MeasurementReport& report) {
+    measurement_->Skip(report, ElapsedNs());
+}
+
 void Gnss::OnSatelliteOrbit(const SatelliteOrbit& orbit) {
     measurement_->SetOrbit(orbit);
     // Not every version of the modem has to send them

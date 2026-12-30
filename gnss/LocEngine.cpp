@@ -249,6 +249,7 @@ void LocEngine::OnIndication(uint16_t message, const QmiFields& fields) {
             break;
         }
         case kLocSatelliteReport:
+            if (!satellite_pacer_.IsDue(ElapsedNs())) return;
             listener_->OnSatellites(DecodeSatelliteReport(fields), signals_used_);
             break;
         case kLocNmea:
@@ -257,7 +258,11 @@ void LocEngine::OnIndication(uint16_t message, const QmiFields& fields) {
         case kLocMeasurementReport:
             if (auto report = assembler_.Add(fields)) {
                 report->full_tracking = session_ && session_->power == PowerMode::kFullTracking;
-                listener_->OnMeasurements(*report);
+                if (measurement_pacer_.IsDue(ElapsedNs())) {
+                    listener_->OnMeasurements(*report);
+                } else {
+                    listener_->OnExtraMeasurements(*report);
+                }
             }
             break;
         case kLocSatelliteOrbit:
@@ -358,6 +363,8 @@ void LocEngine::Update() {
 }
 
 void LocEngine::StartSession(const SessionConfig& config) {
+    satellite_pacer_.SetInterval(config.interval_ms);
+    measurement_pacer_.SetInterval(config.interval_ms);
     client_.Request(kLocSetOperationMode, EncodeSetStandaloneMode());
     client_.Request(kLocStart, EncodeStart(config), [=, this](LocStatus status, const QmiFields&) {
         // Unless another has been asked for since

@@ -72,5 +72,6 @@ cc_test {
         "LocProtocol.cpp",
         "LocProtocolTest.cpp",
         "QmiMessage.cpp",
+        "ReportPacerTest.cpp",
     ],
 }
