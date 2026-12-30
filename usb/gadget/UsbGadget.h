@@ -62,6 +62,8 @@ class UsbGadget : public ::aidl::android::hardware::usb::gadget::BnUsbGadget {
     // Whether the host sees the functions, or will as soon as the tablet is a
     // device again
     bool applied() const REQUIRES(lock_);
+    // Has adbd wait while there is no controller
+    void pauseAdb() REQUIRES(lock_);
     // Shows the gadget to the host, if it isn't yet and can be
     void update() REQUIRES(lock_);
     void listen();
@@ -78,6 +80,8 @@ class UsbGadget : public ::aidl::android::hardware::usb::gadget::BnUsbGadget {
     int64_t functions_ GUARDED_BY(lock_) = 0;
     // The gadget is off for the host to see it go
     bool paused_ GUARDED_BY(lock_) = false;
+    // What adbd was told last
+    std::optional<bool> adb_paused_ GUARDED_BY(lock_);
     // When to go on without the control function
     std::optional<Clock::time_point> control_deadline_ GUARDED_BY(lock_);
 };
