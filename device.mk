@@ -239,6 +239,12 @@ PRODUCT_VENDOR_PROPERTIES += \
 PRODUCT_VENDOR_PROPERTIES += \
     ro.vendor.hwc.drm.backlight_lit_at_zero=true
 
+# The circles that show touches have a white square around them when the
+# display controller draws them (cause unknown), so leave them, and the mouse
+# pointer, to the GPU. To compare, set it to 0: it takes effect at once.
+PRODUCT_VENDOR_PROPERTIES += \
+    vendor.hwc.drm.compose_cursor_with_gpu=1
+
 # 2560x1600 on 10.5": 287 dpi
 PRODUCT_VENDOR_PROPERTIES += \
     ro.sf.lcd_density=320
