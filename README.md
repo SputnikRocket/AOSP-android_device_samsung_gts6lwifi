@@ -380,7 +380,7 @@ tested. aptX Adaptive is its first release, up to 48 kHz and 437 kbit/s: no
 audio codec picks another.
 
 Settings, Connected devices, Connection preferences, Bluetooth audio has three
-switches, all off at first and to be tested:
+switches, all off at first. Build 181 passed the test of the first:
 
 * High quality SBC, for headphones and speakers with nothing better than SBC:
   up to 552 kbit/s instead of 328, in SBC's Dual Channel mode (a patch).
@@ -388,7 +388,8 @@ switches, all off at first and to be tested:
   does (a patch). The volume keys change the active device's volume only.
 * Use tablet as a Bluetooth speaker: AOSP's A2DP sink and AVRCP controller.
   Phones and computers send their music in SBC or AAC, and the tablet plays it
-  as an app's, shows what is playing and controls the player. Calls stay on the phone: Android's hands-free client leaves their
+  as an app's, shows what is playing and controls the player (a patch, to be
+  tested). Calls stay on the phone: Android's hands-free client leaves their
   sound to a link between the controller and the ADSP, which isn't there.
 
 Calls, and apps that record from a headset, use LC3 (32 kHz), mSBC (16 kHz) or
