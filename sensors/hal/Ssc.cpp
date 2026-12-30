@@ -20,7 +20,6 @@
 
 #include <endian.h>
 #include <errno.h>
-#include <fcntl.h>
 #include <linux/qrtr.h>
 #include <poll.h>
 #include <sys/socket.h>
@@ -618,7 +617,7 @@ void SscSample::Decode(std::string_view payload) {
 }
 
 bool SleepStateShared() {
-    return faccessat(AT_FDCWD, kSleepStateDevice, F_OK, AT_SYMLINK_NOFOLLOW) == 0;
+    return access(kSleepStateDevice, F_OK) == 0;
 }
 
 int64_t BoottimeNs() {
