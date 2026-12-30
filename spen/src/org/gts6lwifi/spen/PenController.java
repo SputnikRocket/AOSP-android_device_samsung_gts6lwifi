@@ -66,10 +66,13 @@ class PenController implements PenConnection.Listener, SensorEventListener {
     static final String SENSOR_DETECTOR = "com.samsung.sensor.spen_detector";
     static final String SENSOR_BATTERY = "com.samsung.sensor.spen_battery";
 
-    /** How long a pen can be found once it starts to be charged, with some to spare */
-    private static final long SCAN_MS = 30_000;
+    /**
+     * How long a pen can be found: a minute from when it starts to be charged,
+     * about ten seconds after it is told to
+     */
+    private static final long SCAN_MS = 70_000;
     /** A pen on the tablet's back is no further away than this, in dBm */
-    private static final int MIN_RSSI = -70;
+    private static final int MIN_RSSI = -80;
 
     /** What to call on the interface: does nothing if that isn't there */
     private interface PenCall {
@@ -82,12 +85,14 @@ class PenController implements PenConnection.Listener, SensorEventListener {
     private final Handler mHandler;
     private final ButtonGestures mGestures = new ButtonGestures(this::onGesture);
     private final Runnable mButtonTimeout = this::onButtonTimeout;
-    private final Runnable mStopScan = this::stopScan;
+    private final Runnable mScanTimeout = this::onScanTimeout;
 
     private PenActionPerformer mPerformer;
     private ISPen mPen;
     private PenConnection mConnection;
     private BluetoothLeScanner mScanner;
+    /** The strongest signal of a pen that isn't on the tablet's back, in dBm */
+    private int mStrayRssi;
     /** On the tablet's back; null until the sensor has said it */
     private Boolean mAttached;
     /** What the button does now is for the app that is written in */
@@ -268,11 +273,17 @@ class PenController implements PenConnection.Listener, SensorEventListener {
         final BluetoothLeScanner scanner = mAdapter.getBluetoothLeScanner();
         if (scanner == null) return;
 
-        // A pen can only be found for a while after it starts to be charged
+        // Allowed again, the kernel resets the pen's radio, and starts to
+        // charge it: a pen that is paired with something else can only be found
+        // after that
         callPen(pen -> pen.setChargingAllowed(false));
         callPen(pen -> pen.setChargingAllowed(true));
 
+        // Not all pens advertise their service
         final List<ScanFilter> filters = new ArrayList<>();
+        filters.add(new ScanFilter.Builder()
+                .setManufacturerData(PenConnection.MANUFACTURER, PenConnection.MANUFACTURER_DATA)
+                .build());
         PenConnection.SERVICES.forEach(uuid -> filters.add(
                 new ScanFilter.Builder().setServiceUuid(new ParcelUuid(uuid)).build()));
         scanner.startScan(filters,
@@ -281,21 +292,32 @@ class PenController implements PenConnection.Listener, SensorEventListener {
                         .build(),
                 mScanCallback);
         mScanner = scanner;
-        mHandler.postDelayed(mStopScan, SCAN_MS);
+        mStrayRssi = Integer.MIN_VALUE;
+        mHandler.postDelayed(mScanTimeout, SCAN_MS);
     }
 
     private void stopScan() {
         if (mScanner == null) return;
-        mHandler.removeCallbacks(mStopScan);
+        mHandler.removeCallbacks(mScanTimeout);
         if (mAdapter.getState() == BluetoothAdapter.STATE_ON) mScanner.stopScan(mScanCallback);
         mScanner = null;
     }
 
+    private void onScanTimeout() {
+        Log.w(TAG, "The pen on the tablet's back wasn't found, "
+                + (mStrayRssi == Integer.MIN_VALUE ? "nor any other"
+                        : "only one too far away: " + mStrayRssi + " dBm"));
+        stopScan();
+    }
+
     private void onPenFound(ScanResult result) {
         // Not one that is taken off meanwhile, nor somebody else's
-        if (mScanner == null || !Boolean.TRUE.equals(mAttached) || result.getRssi() < MIN_RSSI) {
+        if (mScanner == null || !Boolean.TRUE.equals(mAttached)) return;
+        if (result.getRssi() < MIN_RSSI) {
+            mStrayRssi = Math.max(mStrayRssi, result.getRssi());
             return;
         }
+        Log.i(TAG, "Found the pen, at " + result.getRssi() + " dBm");
         stopScan();
         final BluetoothDevice device = result.getDevice();
         // Its observer connects to it
