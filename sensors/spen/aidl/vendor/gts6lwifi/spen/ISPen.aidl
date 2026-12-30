@@ -31,16 +31,18 @@ interface ISPen {
     boolean isCharging();
 
     /**
-     * Whether the pen may be charged. It is by default. A pen that starts to
-     * be charged can be found over Bluetooth for a while.
+     * Whether the pen may be charged. It is by default. Allowed again, a pen on
+     * the tablet's back can be found over Bluetooth for about a minute, but its
+     * charge is interrupted meanwhile. Allowed once more, it no longer is: call
+     * that when the pen was found.
      *
      * @throws EX_SERVICE_SPECIFIC with an errno if the digitizer can't be set
      */
     void setChargingAllowed(in boolean allowed);
 
     /**
-     * Whether the pen may wake the tablet, by a double tap on the dark screen
-     * or with its button held over it. It may by default.
+     * Whether the pen may wake the tablet, with its button held over the dark
+     * screen. It may by default.
      *
      * @throws EX_SERVICE_SPECIFIC with an errno if the digitizer can't be set
      */
