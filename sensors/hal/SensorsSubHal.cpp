@@ -101,6 +101,12 @@ constexpr int64_t kFlushTimeoutMs = 1000;
 // not a gesture
 constexpr int64_t kGestureSettleNs = 1000000000;
 
+// The first of the sensors' handles. AOSP's HAL proxy passes any sub-HAL's
+// sensor's direct reports, without the sub-HAL's index in the handle, to this
+// one, which has the direct channels: none of the others' handles may be one of
+// these. The dynamic sensors' count from 1.
+constexpr int32_t kFirstHandle = 0x10001;
+
 // How many of its sockets the loop handles at once
 constexpr int kMaxPollEvents = 16;
 
@@ -550,7 +556,7 @@ void SensorsSubHal::BuildSensors(const std::vector<SscSensorInfo>& found) {
         }
 
         V2_1::SensorInfo& si = sensor->info;
-        si.sensorHandle = static_cast<int32_t>(sensors_.size() + 1);
+        si.sensorHandle = kFirstHandle + static_cast<int32_t>(sensors_.size());
         std::string name = info->name.empty() ? m.data_type : info->name;
         if (m.label)
             name += std::string(" ") + m.label;
@@ -621,8 +627,9 @@ void SensorsSubHal::BuildSensors(const std::vector<SscSensorInfo>& found) {
 }
 
 Sensor* SensorsSubHal::FindSensor(int32_t handle) {
-    if (handle < 1 || handle > static_cast<int32_t>(sensors_.size())) return nullptr;
-    return sensors_[handle - 1].get();
+    if (handle < kFirstHandle) return nullptr;
+    const size_t index = static_cast<size_t>(handle - kFirstHandle);
+    return index < sensors_.size() ? sensors_[index].get() : nullptr;
 }
 
 // Only wake-up sensors' events wake the tablet: others' wait in the sensor
