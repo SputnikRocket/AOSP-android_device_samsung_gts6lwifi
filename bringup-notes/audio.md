@@ -522,6 +522,14 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   Found with the first build with Android since the sound trigger HAL and the
   echo canceller were added.
 
+- 2026-12-30 `172e57b` **audio: Declare the HAL in its own APEX, with the USB module**
+  servicemanager refused the USB module in build 181's logs, as nothing
+  declared it, so Android had no USB audio HAL. AOSP's audio APEX declared the
+  other modules, which run from this device's: 5 tests of
+  vts_treble_vintf_vendor_test failed. Android 17's Soong puts the right files in
+  both APEXes, in a test of its own; not built with Android yet. To be tested:
+  sound at all, sound effects, USB headphones, and vts_treble_vintf_vendor_test.
+
 - 2026-12-29 `23caade` **audio: Fix the distortion's measurement in the speaker tuning's test**
   All of the HAL's tests that run on a PC pass there with Android's kind of C++
   library (libc++) as well now.

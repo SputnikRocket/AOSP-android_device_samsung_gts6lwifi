@@ -76,3 +76,7 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-25 `72b2deb` **vibrator: A setting for the keyboard's vibration**
   Apart from touch feedback's. The motor is on or off, so there is no
   strength.
+
+- 2026-12-30 `a0d56a5` **vibrator: Refuse strengths that Android doesn't have**
+  For VtsHalVibratorTargetTest's InvalidEffectsUnsupported. Its 17 skipped tests
+  are for vibrators that play compositions and frequencies: a coin motor can't.
