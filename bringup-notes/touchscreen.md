@@ -14,8 +14,10 @@ kernel that has them: `glove_mode`, `external_display` and `single_tap` in
 glove mode: stock never offered it on this tablet.
 
 The kernel reports a contact that the controller takes for a palm as
-MT_TOOL_PALM, for which the framework cancels that touch, not the others. To be
-tested, with the S Pen, and in games, for fingers taken for a palm.
+MT_TOOL_PALM, for which the framework cancels that touch, not the others. With
+the S Pen this works (build 181). A finger's touch was lost along with the
+palm's; the kernel's driver has a likely fix (to be tested). Also to be tested
+in games, for fingers taken for a palm.
 
 See also: the kernel tree's bringup-notes/touchscreen.md, for the other tree's side, where it has one.
 

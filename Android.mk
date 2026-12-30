@@ -53,6 +53,7 @@ $(call gts6lwifi-check-patch,external/drm_hwcomposer/drm/DrmDisplayPipeline.cpp,
 $(call gts6lwifi-check-patch,external/drm_hwcomposer/utils/properties.cpp,convert_layer_colors)
 $(call gts6lwifi-check-patch,external/drm_hwcomposer/Android.bp,libtonemap_srcs)
 $(call gts6lwifi-check-patch,external/drm_hwcomposer/utils/properties.cpp,backlight_lit_at_zero)
+$(call gts6lwifi-check-patch,external/drm_hwcomposer/utils/properties.cpp,compose_cursor_with_gpu)
 $(call gts6lwifi-check-patch,external/minigbm/msm.c,MSM_BO_CACHED_COHERENT)
 $(call gts6lwifi-check-patch,external/minigbm/msm.c,video encoder take the 10 bit)
 $(call gts6lwifi-check-patch,external/minigbm/msm.c,PROP_NV12_UBWC)

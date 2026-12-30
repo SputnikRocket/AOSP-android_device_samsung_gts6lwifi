@@ -1,0 +1,59 @@
+drm_hwcomposer: Allow the client to compose the cursor
+
+SurfaceFlinger asks for a cursor plane for the mouse pointer, and for the
+circles that show touches. A display controller may show such a layer wrongly
+even though it accepts it. Add a property that has the client compose it.
+
+---
+diff --git a/compositor/GenericCompositionPlanner.cpp b/compositor/GenericCompositionPlanner.cpp
+index 17e45a4..e7910f0 100644
+--- a/compositor/GenericCompositionPlanner.cpp
++++ b/compositor/GenericCompositionPlanner.cpp
+@@ -31,6 +31,7 @@
+ #include "drm/DrmPlane.h"
+ #include "hwc/HwcLayer.h"
+ #include "utils/log.h"
++#include "utils/properties.h"
+ 
+ namespace android::drm_hwcomposer {
+ 
+@@ -173,6 +174,8 @@ bool GenericCompositionPlanner::IsClientLayer(const ICompositorDisplay* display,
+   return !HardwareSupportsLayerType(layer->GetSfType()) ||
+          !layer->IsLayerUsableAsDevice() || display->CtmByGpu() ||
+          display->LayerNeedsClientColorConversion(*layer) ||
++         (layer->GetSfType() == CompositionType::kCursor &&
++          Properties::ComposeCursorWithGpu()) ||
+          (layer->GetLayerData().pi.RequireScalingOrPhasing() &&
+           display->ForcedScalingWithGpu());
+ }
+diff --git a/utils/properties.cpp b/utils/properties.cpp
+index b512d1d..2d853e6 100644
+--- a/utils/properties.cpp
++++ b/utils/properties.cpp
+@@ -235,6 +235,14 @@ auto Properties::BugfixCursorCtmOffset() -> bool {
+                             kDefault) != 0);
+ }
+ 
++/**
++ * Have the client compose the cursor, and touch circles, which SurfaceFlinger
++ * asks a cursor plane for as well. For displays whose planes show them wrongly.
++ */
++auto Properties::ComposeCursorWithGpu() -> bool {
++  return (property_get_bool("vendor.hwc.drm.compose_cursor_with_gpu", 0) != 0);
++}
++
+ auto Properties::GetBackendOverride() -> std::string {
+   char backend_override[PROPERTY_VALUE_MAX];
+   property_get("vendor.hwc.backend_override", backend_override, "");
+diff --git a/utils/properties.h b/utils/properties.h
+index cc93671..e97aae8 100644
+--- a/utils/properties.h
++++ b/utils/properties.h
+@@ -37,6 +37,7 @@ class Properties {
+   static auto EnableHdcpOnHotplug() -> bool;
+   static auto GetCtmHandling() -> CtmHandling;
+   static auto BugfixCursorCtmOffset() -> bool;
++  static auto ComposeCursorWithGpu() -> bool;
+   static auto GetBackendOverride() -> std::string;
+   static auto GetDevicePath() -> std::string;
+   static auto UseColorPipeline() -> bool;
