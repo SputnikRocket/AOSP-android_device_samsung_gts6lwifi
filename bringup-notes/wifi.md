@@ -212,3 +212,6 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-28 `f8f8b73` **wifi/hal: Log how many Wi-Fi Aware data connections the firmware can have**
   In the log as Aware starts: "Wi-Fi Aware: the firmware could have N data
   interfaces". If N isn't 0, the data connections can be added to ath10k.
+
+- 2026-12-30 `8388adc` **sepolicy: Quieten the Wi-Fi HAL on loading modules**
+  Harmless, but logged all day on build 181.

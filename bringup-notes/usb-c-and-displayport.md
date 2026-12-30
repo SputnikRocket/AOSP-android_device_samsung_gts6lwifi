@@ -152,3 +152,7 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-29 `cd49810` **sepolicy: Let the USB gadget HAL find the USB device controller**
   With SELinux enforcing, the tablet never showed up on a computer.
+
+- 2026-12-30 `28532f5` **sepolicy: Label the devices on the USB port**
+  system_server was denied the numbers of the devices plugged in on build 181.
+  Not run on the tablet yet.

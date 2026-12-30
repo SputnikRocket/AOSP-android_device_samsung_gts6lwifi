@@ -231,3 +231,7 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-28 `4c223f2` **media: Let videos keep the decoder's compressed pictures**
   Off by default. The patches apply and their syntax was checked; to be tried on
   the tablet, as should 10-bit videos in apps that take 8 bits.
+
+- 2026-12-30 `a933b5c` **sepolicy: Let the media server read Mesa's options**
+  Denied on build 181, when it took a picture from an HDR video for its
+  thumbnail. Not run on the tablet yet.
