@@ -26,6 +26,7 @@
 #include "LocClient.h"
 #include "LocGeofences.h"
 #include "LocProtocol.h"
+#include "ReportPacer.h"
 
 namespace gts6lwifi::gnss {
 
@@ -60,6 +61,8 @@ class LocEngine {
                                   const std::vector<SatelliteSignal>& used) = 0;
         virtual void OnNmea(const std::string& sentence) = 0;
         virtual void OnMeasurements(const MeasurementReport& report) = 0;
+        // Those that came sooner than asked for
+        virtual void OnExtraMeasurements(const MeasurementReport& report) = 0;
         // While there are measurements to report
         virtual void OnSatelliteOrbit(const SatelliteOrbit& orbit) = 0;
         // The engine would start faster with these
@@ -74,10 +77,6 @@ class LocEngine {
         virtual void OnGeofenceBreach(int id, const GeofenceBreach& breach) = 0;
         // Whether geofences are watched
         virtual void OnGeofenceAvailability(bool available) = 0;
-        // What the engine has used, since long ago, in millijoules: when the
-        // modem starts, and as the answer to each ReadEnergy(). Nothing if
-        // the modem doesn't tell.
-        virtual void OnEnergy(std::optional<double> energy_mj) = 0;
     };
 
     // The listener has to outlive the engine
@@ -122,9 +121,6 @@ class LocEngine {
     void RemoveGeofence(int id, Done done);
     void RemoveAllGeofences();
 
-    // Without the modem, the answer comes once it's there
-    void ReadEnergy();
-
     // utc_ms was the time at elapsed_ms, on the clock that counts since boot
     void InjectTime(int64_t utc_ms, int64_t elapsed_ms, uint32_t uncertainty_ms);
     void InjectPosition(double latitude, double longitude, float accuracy_m);
@@ -151,8 +147,6 @@ class LocEngine {
     uint64_t WantedEvents() const;
     void Update();
     void StartSession(const SessionConfig& config);
-    void EnableSecondBand();
-    void RequestEnergy();
     void StartOrbitTransfer(std::vector<uint8_t> file);
     void SendOrbitPart();
     void OnOrbitPartDone(LocStatus status);
@@ -177,9 +171,13 @@ class LocEngine {
     // It refused a session with a mode or an interval of its own
     bool plain_sessions_only_ = false;
 
+    ReportPacer satellite_pacer_;
+    ReportPacer measurement_pacer_;
     std::vector<SatelliteSignal> signals_used_;
     MeasurementAssembler assembler_;
     OrbitLimits orbit_limits_;
+    // The one of two that the modem supports, once that's known
+    LocMessage orbit_message_ = kLocInjectOrbits;
     std::unique_ptr<OrbitTransfer> orbits_;
     // Sent after the one that's underway
     std::vector<uint8_t> next_orbits_;

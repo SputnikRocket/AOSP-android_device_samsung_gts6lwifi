@@ -39,7 +39,7 @@ and the kernel tree has its own.
 | Keys and cover | Work; the cover puts the tablet to sleep and wakes it. The keyboard cover (EF-DT860), with its touchpad and its keys for DeX, the on-screen keyboard and the touchpad, is written, to be tested | [keys and cover](bringup-notes/keys-and-cover.md) |
 | KeyMint, Gatekeeper | Software implementations: the mainline kernel has no Qualcomm TEE (qseecom) driver (see [Security](#security)) | |
 | S Pen (Wacom W9021) | To be tested: position, pressure, tilt, hovering and the side button, through the kernel's input driver; notes and a double tap on the dark screen; the button and its gestures in the air, over Bluetooth, with a page in Settings; and whether the pen is on the back, its battery, button and movement as sensors | [S Pen](bringup-notes/s-pen.md) |
-| Location (GNSS) | To be tested: positions, satellites, NMEA, raw measurements (with full tracking, and the satellites' positions), the second band (L5), a low power mode, up to 10 reports per second, energy use, geofences, batches and a satellite blocklist from the modem's GNSS engine, through this device's HAL, with predicted orbits from Qualcomm's servers for a faster first fix | [location](bringup-notes/location.md) |
+| Location (GNSS) | To be tested: positions, satellites, NMEA, raw measurements (with full tracking, and the satellites' positions), a low power mode, up to 10 reports per second, geofences, batches and a satellite blocklist from the modem's GNSS engine, through this device's HAL, with predicted orbits from Qualcomm's servers for a faster first fix | [location](bringup-notes/location.md) |
 | Fingerprint | Not yet | |
 
 ## Partitions
