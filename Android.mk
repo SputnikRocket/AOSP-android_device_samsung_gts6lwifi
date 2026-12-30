@@ -45,6 +45,7 @@ $(call gts6lwifi-check-patch,packages/modules/Bluetooth/system/stack/a2dp/a2dp_s
 $(call gts6lwifi-check-patch,packages/modules/Bluetooth/system/include/hardware/bt_av.h,SOURCE_SSC)
 $(call gts6lwifi-check-patch,packages/modules/Bluetooth/system/include/hardware/bt_av.h,SOURCE_APTX_ADAPTIVE)
 $(call gts6lwifi-check-patch,packages/modules/Bluetooth/system/btif/src/btif_av.cc,btif_av_is_dual_audio_enabled)
+$(call gts6lwifi-check-patch,packages/apps/Camera2/src/com/android/camera/data/CameraFilmstripDataAdapter.java,FilmstripItem duplicate)
 $(call gts6lwifi-check-patch,external/drm_hwcomposer/compositor/CompositionPlanner.h,LayersUseDifferentColorGamuts)
 $(call gts6lwifi-check-patch,external/drm_hwcomposer/utils/properties.cpp,panel_color_mode_path)
 $(call gts6lwifi-check-patch,external/drm_hwcomposer/drm/DrmDisplayPipeline.cpp,CanClone)
