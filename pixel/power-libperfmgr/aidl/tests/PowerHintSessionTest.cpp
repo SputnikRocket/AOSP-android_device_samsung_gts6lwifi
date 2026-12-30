@@ -20,6 +20,7 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include <sys/syscall.h>
+#include <unistd.h>
 
 #include <chrono>
 #include <iostream>
@@ -110,6 +111,7 @@ class PowerHintSessionTest : public ::testing::Test {
     }
 
   protected:
+    static constexpr char kSchedDumpPath[] = "/proc/vendor_sched/dump_task";
     static const int numOfThreads = 3;
     std::vector<std::thread> threadList;
     std::unordered_map<int, int32_t> threadIds;
@@ -138,8 +140,8 @@ class PowerHintSessionTest : public ::testing::Test {
         *isActive = false;
 
         // Store the SchedDump into a string.
-        if (!ReadFileToString("/proc/vendor_sched/dump_task", &schedDump)) {
-            std::cerr << "Error: Could not read /proc/vendor_sched/dump_task." << std::endl;
+        if (!ReadFileToString(kSchedDumpPath, &schedDump)) {
+            std::cerr << "Error: Could not read " << kSchedDumpPath << "." << std::endl;
             return false;
         }
 
@@ -192,6 +194,9 @@ class PowerHintSessionMockedTest : public Test {
         mMockPowerSessionManager = NiceMock<mock::pixel::MockPowerSessionManager>::getInstance();
         mHintSession = ndk::SharedRefBase::make<TestingPowerHintSession>(mTgid, mUid, mTids, 1,
                                                                          SessionTag::OTHER);
+        // The session takes its profile from the real HintManager, and so from this device's
+        // powerhint.json, whatever its HintManagerT is
+        mHintSession->setAdpfProfile(mTestConfig);
     }
 
     void TearDown() {
@@ -296,6 +301,10 @@ TEST_F(PowerHintSessionTest, pauseResumeSession) {
 }
 
 TEST_F(PowerHintSessionTest, checkPauseResumeTag) {
+    if (access(kSchedDumpPath, F_OK) != 0) {
+        GTEST_SKIP() << "Only the kernels of Google's own devices have " << kSchedDumpPath;
+    }
+
     auto sessManager = sess1->mPSManager;
     bool isActive;
 
