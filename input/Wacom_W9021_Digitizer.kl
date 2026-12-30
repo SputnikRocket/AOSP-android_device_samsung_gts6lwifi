@@ -17,11 +17,9 @@
 #
 # The S Pen's digitizer. With the screen off, the kernel reports the pen's
 # button pressed over it as a memo key, which is Android's stylus button that
-# opens the notes app, also over the lock screen, and a double tap as a wakeup
-# key.
+# opens the notes app, also over the lock screen.
 #
 
-key 143   WAKEUP              WAKE
 key 331   STYLUS_BUTTON_PRIMARY
 key 332   STYLUS_BUTTON_SECONDARY
 key 396   STYLUS_BUTTON_TAIL  WAKE

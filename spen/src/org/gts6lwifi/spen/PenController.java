@@ -67,8 +67,8 @@ class PenController implements PenConnection.Listener, SensorEventListener {
     static final String SENSOR_BATTERY = "com.samsung.sensor.spen_battery";
 
     /**
-     * How long a pen can be found: a minute from when it starts to be charged,
-     * about ten seconds after it is told to
+     * How long the kernel has the pen show itself, by starting its charge over
+     * and over, and then some
      */
     private static final long SCAN_MS = 70_000;
     /** A pen on the tablet's back is no further away than this, in dBm */
@@ -273,9 +273,10 @@ class PenController implements PenConnection.Listener, SensorEventListener {
         final BluetoothLeScanner scanner = mAdapter.getBluetoothLeScanner();
         if (scanner == null) return;
 
-        // Allowed again, the kernel resets the pen's radio, and starts to
-        // charge it: a pen that is paired with something else can only be found
-        // after that
+        // Allowed again, the kernel resets the pen's radio, and then starts and
+        // stops its charge until told that the pen was found: only a pen that
+        // starts to be charged shows itself, also if it is paired with
+        // something else
         callPen(pen -> pen.setChargingAllowed(false));
         callPen(pen -> pen.setChargingAllowed(true));
 
@@ -319,6 +320,8 @@ class PenController implements PenConnection.Listener, SensorEventListener {
         }
         Log.i(TAG, "Found the pen, at " + result.getRssi() + " dBm");
         stopScan();
+        // Allowed once more, the charge goes on, and with it the pen's radio
+        callPen(pen -> pen.setChargingAllowed(true));
         final BluetoothDevice device = result.getDevice();
         // Its observer connects to it
         mSettings.putString(PenSettings.PEN, device.getAddressType() + "/" + device.getAddress());

@@ -54,7 +54,7 @@
 
     <string name="tablet">Tablet</string>
     <string name="wakeup">Use the pen on the dark screen</string>
-    <string name="wakeup_summary">Hold the button over the screen to write a note, or tap twice to turn the screen on</string>
+    <string name="wakeup_summary">Hold the button over the screen to write a note</string>
     <string name="notes_on_removal">Open the notes app when the pen is taken off</string>
     <string name="forget">Connect to another pen</string>
     <string name="forget_summary">Put it on the back of the tablet first</string>
