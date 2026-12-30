@@ -2,8 +2,8 @@
 
 A camera HAL of our own (camera/hal) over upstream libcamera, whose software
 ISP runs on the GPU with stock's ISP tuning, decoded (camera/). It passes
-Android's tests with simulated cameras. On the tablet, the front and ultra wide
-cameras give pictures; the main rear one doesn't yet.
+Android's tests with simulated cameras. On the tablet, all three cameras give
+pictures. Video recording waits for the video encoder.
 
 See also: the kernel tree's bringup-notes/cameras.md, for the other tree's side, where it has one.
 
@@ -169,3 +169,23 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-29 `452cdbf` **camera/libcamera: Link the library with the compute shaders' functions**
   They are in libGLESv3, so libcamera didn't link in an Android build.
+
+- 2026-12-30 `a41e376` **patches: Camera2: Keep photos that it finds twice**
+  It took them for deleted if its search for new photos found them before it
+  was done saving them. About one in five was lost in a test.
+
+- 2026-12-30 `2ca2a83` **sepolicy: Let the camera HAL read the front camera's calibration**
+  Its EEPROM isn't on the camera subsystem's buses, so SELinux denied it.
+
+- 2026-12-30 `cf88c66` **camera/hal: Give wide frames a height that the GPU driver takes**
+  Mesa refused buffers of 1446 lines, so wide streams of the ultra wide camera
+  failed, and with them 10 tests of the VTS.
+
+- 2026-12-30 `c143f24` **camera: Faster and finer autofocus**
+  A measurement on every frame of a scan, not on every fourth, and the peak
+  between the steps, which are finer. In a simulation, 0.5 to 1 second at 30
+  frames per second, not 3; and within 1 step of the lens, not 4.
+
+- 2026-12-30 `3708e18` **camera/libcamera: Import raw frames of any size into the GPU**
+  Mesa refused those of the ultra wide and the front camera, and the main one's
+  largest, so each was copied first.
