@@ -17,6 +17,8 @@
 #include <gtest/gtest.h>
 #include <perfmgr/FlagProvider.h>
 
+#include "FlagTestHelper.h"
+
 namespace android::perfmgr {
 
 class FlagProviderTest : public ::testing::Test {
@@ -31,12 +33,14 @@ class FlagProviderTest : public ::testing::Test {
 TEST_F(FlagProviderTest, initializeProvider) {}
 
 TEST_F(FlagProviderTest, overrideValue) {
+    SKIP_IF_FLAGS_ARE_READ_ONLY();
     bool baseValue = powerhal::flags::test_flag();
     mProvider->OverrideValue(powerhal::flags::test_flag, !baseValue);
     EXPECT_EQ(powerhal::flags::test_flag(), !baseValue);
 }
 
 TEST_F(FlagProviderTest, overrideValueDroppable) {
+    SKIP_IF_FLAGS_ARE_READ_ONLY();
     bool baseValue = powerhal::flags::test_flag();
     mProvider->OverrideValue(powerhal::flags::test_flag, !baseValue);
     EXPECT_EQ(powerhal::flags::test_flag(), !baseValue);
@@ -54,6 +58,7 @@ TEST_F(FlagProviderTest, acquireGetterFromString) {
 }
 
 TEST_F(FlagProviderTest, setUpTearDown) {
+    SKIP_IF_FLAGS_ARE_READ_ONLY();
     bool baseValue = powerhal::flags::test_flag();
     mProvider->OverrideValue(powerhal::flags::test_flag, !baseValue);
     FlagProvider::TearDown();

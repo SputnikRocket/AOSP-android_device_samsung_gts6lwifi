@@ -23,6 +23,7 @@
 #include <aidl/android/hardware/gnss/BnAGnss.h>
 #include <aidl/android/hardware/gnss/BnAGnssRil.h>
 #include <aidl/android/hardware/gnss/BnGnssAntennaInfo.h>
+#include <aidl/android/hardware/gnss/BnGnssPowerIndication.h>
 #include <aidl/android/hardware/gnss/IGnss.h>
 
 /*
@@ -76,6 +77,17 @@ class GnssAntennaInfo : public aidl_gnss::BnGnssAntennaInfo {
         return ndk::ScopedAStatus::ok();
     }
     ndk::ScopedAStatus close() override { return ndk::ScopedAStatus::ok(); }
+};
+
+class GnssPowerIndication : public aidl_gnss::BnGnssPowerIndication {
+  public:
+    ndk::ScopedAStatus setCallback(
+            const std::shared_ptr<aidl_gnss::IGnssPowerIndicationCallback>& callback) override {
+        // The modem has a message for the energy that it used (0x00cc), but
+        // answers that it doesn't support it
+        return callback ? callback->setCapabilitiesCb(0) : ndk::ScopedAStatus::ok();
+    }
+    ndk::ScopedAStatus requestGnssPowerStats() override { return ndk::ScopedAStatus::ok(); }
 };
 
 }  // namespace gts6lwifi::gnss

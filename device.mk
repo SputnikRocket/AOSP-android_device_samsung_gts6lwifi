@@ -279,7 +279,14 @@ PRODUCT_PACKAGES += \
     com.android.hardware.gatekeeper.nonsecure
 
 PRODUCT_COPY_FILES += \
-    frameworks/native/data/etc/android.hardware.keystore.app_attest_key.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.keystore.app_attest_key.xml
+    frameworks/native/data/etc/android.hardware.keystore.app_attest_key.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.keystore.app_attest_key.xml \
+    frameworks/native/data/etc/android.software.device_id_attestation.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.device_id_attestation.xml
+
+# This KeyMint has no attestation keys of its own, and leaves them to remote
+# provisioning. No server is set, as none would vouch for a software KeyMint:
+# apps can only have keys attested by a key of their own.
+PRODUCT_VENDOR_PROPERTIES += \
+    remote_provisioning.tee.rkp_only=true
 
 # Health: AOSP's HAL, which reads the power supplies: the battery's fuel
 # gauge (the SM5705's), and the USB port (the SM5705 MUIC's). This tablet's
@@ -353,13 +360,12 @@ PRODUCT_PACKAGES += \
 # like, as the screen is turned. Android
 # reports the screen's rotation to the HAL when ro.audio.monitorRotation is
 # set. The Bluetooth, USB and remote submix modules, and the effects (in
-# AOSP's audio APEX, whose core service this device's replaces), are AOSP's:
+# AOSP's audio APEX, here without its core service), are AOSP's:
 # headphones play without the speakers' tuning; Bluetooth ones with the surround
 # sound, and USB ones by the ADSP, if the user turned that on.
 PRODUCT_PACKAGES += \
-    com.android.hardware.audio \
+    com.android.hardware.audio.effect.gts6lwifi \
     com.android.hardware.audio.gts6lwifi \
-    android.hardware.audio.service-aidl.gts6lwifi.rc \
     gts6lwifi_audio_policy_configuration.xml
 
 # Music plays from the deep buffer output, which the audio policy only picks

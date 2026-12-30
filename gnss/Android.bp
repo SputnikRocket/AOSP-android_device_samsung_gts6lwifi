@@ -51,7 +51,6 @@ cc_binary {
         "GnssDebug.cpp",
         "GnssGeofence.cpp",
         "GnssMeasurementInterface.cpp",
-        "GnssPowerIndication.cpp",
         "GnssPsds.cpp",
         "LocBatching.cpp",
         "LocClient.cpp",
@@ -73,5 +72,6 @@ cc_test {
         "LocProtocol.cpp",
         "LocProtocolTest.cpp",
         "QmiMessage.cpp",
+        "ReportPacerTest.cpp",
     ],
 }

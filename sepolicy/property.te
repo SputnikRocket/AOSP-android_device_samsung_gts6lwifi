@@ -13,3 +13,7 @@ vendor_internal_prop(vendor_gts6lwifi_audio_prop)
 
 # The camera HAL's setting for the mains' frequency
 vendor_internal_prop(vendor_gts6lwifi_camera_prop)
+
+# Whether adbd leaves USB alone (vendor.sys.usb.adb.disabled), which init copies
+# to the property that adbd reads
+vendor_internal_prop(vendor_gts6lwifi_usb_prop)

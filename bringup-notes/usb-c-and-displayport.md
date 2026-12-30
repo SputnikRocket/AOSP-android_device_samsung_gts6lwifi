@@ -33,7 +33,14 @@ video device: if it hangs, so does the change, until the app is stopped.
 
 While nothing is plugged in, the USB controller sleeps. This needs the kernel
 with the controller at /devices/platform/soc@0/a600000.usb: with an older one, it
-stays awake, and USB sticks aren't mounted. Not tested on the tablet.
+stays awake, and USB sticks aren't mounted. It worked on the tablet with build
+181, but for displays, which stayed dark after an unplug until a restart. The
+kernel's fix puts the PHY in the controller's power domain, so the PHY has to be
+allowed to sleep as well (88e8000.phy). Not tested yet.
+
+While the tablet is a USB host, the gadget HAL has adbd wait, through
+vendor.sys.usb.adb.disabled. If adb doesn't come back on the cable after an
+adapter was in, look at that property: it should be 0.
 
 VTS: dpAltModeValues may fail with a display on two lanes, or on pins C to E, as
 the test compares the pin assignment with the link training's values.
@@ -152,6 +159,12 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 
 - 2026-12-29 `cd49810` **sepolicy: Let the USB gadget HAL find the USB device controller**
   With SELinux enforcing, the tablet never showed up on a computer.
+
+- 2026-12-30 `3a4cc7d` **usb: Have adbd wait while the tablet is a USB host**
+  It set its USB function up again every second with an adapter plugged in.
+
+- 2026-12-30 `2fd3944` **usb: Let the USB PHY sleep with the controller**
+  The kernel now has the PHY in the controller's power domain.
 
 - 2026-12-30 `28532f5` **sepolicy: Label the devices on the USB port**
   system_server was denied the numbers of the devices plugged in on build 181.

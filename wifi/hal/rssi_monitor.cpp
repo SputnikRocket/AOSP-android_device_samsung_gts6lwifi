@@ -133,7 +133,7 @@ wifi_error RssiMonitor::start(wifi_request_id id, wifi_interface_handle iface, s
     if (!sock_ || group_ < 0) return WIFI_ERROR_NOT_SUPPORTED;
 
     const unsigned int ifindex = if_nametoindex(iface->name.c_str());
-    if (!ifindex) return WIFI_ERROR_NOT_AVAILABLE;
+    if (!ifindex || !getStationInfo(ifindex)) return WIFI_ERROR_NOT_AVAILABLE;
 
     std::vector<int32_t> thresholds = {std::min<int32_t>(min_rssi, -1)};
     if (max_rssi > thresholds[0] && max_rssi < 0) thresholds.push_back(max_rssi);

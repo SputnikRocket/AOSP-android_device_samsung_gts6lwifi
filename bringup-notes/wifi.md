@@ -213,5 +213,30 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   In the log as Aware starts: "Wi-Fi Aware: the firmware could have N data
   interfaces". If N isn't 0, the data connections can be added to ath10k.
 
-- 2026-12-30 `8388adc` **sepolicy: Quieten the Wi-Fi HAL on loading modules**
-  Harmless, but logged all day on build 181.
+- 2026-12-30 `c693731` **firmware: Take the WLAN description for firmware with one channel report each**
+  The survey had numbers for the channel in use only, and hostapd couldn't
+  compare the channels for the hotspot. To be tested: `iw dev wlan0 survey
+  dump` after a scan has noise and times for every scanned channel, and "chan
+  info: invalid frequency 0" is gone from the kernel's log.
+
+- 2026-12-30 `e600aea` **wifi/hal: Take Wi-Fi Aware's session numbers as the bytes that they are**
+  No subscription could be ended, as numbers from 128 on reached the firmware
+  with their sign extended. VTS's StartSubscribeRequest should pass now.
+
+- 2026-12-30 `d68976f` **wifi/hal: Only watch the signal of a connection**
+  Android expects an error without one: VTS's RSSIMonitoring should pass now.
+
+- 2026-12-30 `d23da1d` **sepolicy: Don't log the Wi-Fi HAL's looks for interfaces that aren't there**
+  Nothing was broken: the kernel looks for a module named like the interface.
+
+- 2026-12-30 `5b28311` **patches: Fix hostapd's crash with both bands allowed**
+  The hotspot on "2.4 and 5 GHz" took Wi-Fi down with it. It happened without
+  survey data for the channels, which there is now, too. Tried on simulated
+  radios; to be tested on the tablet.
+
+- 2026-12-30 `f5dd028` **patches: Put the hotspot on the channel of the Wi-Fi connection**
+  Build 181's hotspot was invisible next to a connection on another channel.
+  Now it shares the connection's channel, as on stock, except for radar
+  channels, where it reports an error. Tried on simulated radios; to be tested
+  on the tablet: another device finds the hotspot while the tablet is
+  connected, and again after the tablet changes networks.

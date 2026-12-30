@@ -102,3 +102,11 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-27 `e92f23e` **patches: mesa3d: Let turnip sample P010**
   Linear pictures only, as the video codec gives them. To be tested on the
   tablet.
+
+- 2026-12-30 `fcc73b6` **media: Let the GPU conversion's test take the texture filter's precision**
+  The pictures were right: the largest differences were 1.39 steps of 8 bits and
+  3.62 of 10, in noise.
+
+- 2026-12-30 `a933b5c` **sepolicy: Let the media server read Mesa's options**
+  Denied on build 181, when it took a picture from an HDR video for its
+  thumbnail. Not run on the tablet yet.

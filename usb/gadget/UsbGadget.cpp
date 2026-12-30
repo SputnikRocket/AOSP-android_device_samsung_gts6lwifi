@@ -31,6 +31,7 @@
 #include <aidl/android/hardware/usb/gadget/GadgetFunction.h>
 #include <aidl/android/hardware/usb/gadget/UsbSpeed.h>
 #include <android-base/logging.h>
+#include <android-base/properties.h>
 #include <cutils/uevent.h>
 
 using namespace std::chrono_literals;
@@ -54,6 +55,9 @@ constexpr auto kDisconnectTime = 500ms;
 // For aoad to write its descriptors after a start. adb shouldn't be lost with
 // it.
 constexpr auto kControlTimeout = 5s;
+
+// init copies it to adbd's sys.usb.adb.disabled
+constexpr char kAdbDisabledProperty[] = "vendor.sys.usb.adb.disabled";
 
 constexpr int kUeventBufferSize = 64 * 1024;
 constexpr size_t kEventSize = 4096;
@@ -154,7 +158,20 @@ bool UsbGadget::applied() const {
            (gadget_.bound() || !gadget_.hasController());
 }
 
+void UsbGadget::pauseAdb() {
+    // While the port is a host's, no gadget can be bound. adbd would write its
+    // descriptors again each second.
+    const bool paused = !gadget_.hasController();
+    if (adb_paused_ == paused) return;
+    if (!::android::base::SetProperty(kAdbDisabledProperty, paused ? "1" : "0")) {
+        LOG(ERROR) << "Cannot set " << kAdbDisabledProperty;
+        return;
+    }
+    adb_paused_ = paused;
+}
+
 void UsbGadget::update() {
+    pauseAdb();
     if (functions_ == 0 || paused_ || gadget_.bound()) return;
 
     if (control_deadline_) {
