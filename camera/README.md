@@ -91,9 +91,10 @@ flash).
   starts the lens at, 299 of 1023, which is where it stays in manual mode and
   returns to if focusing fails, without a calibration (with one, it is the
   position for 1.2 m); and the end of stock's search, 399
-  (`AFAlgoTuning`). The steps of the scan, 32 and then 8, are within the range
-  of stock's (14 to 37, and 5 to 14). The software ISP has no autofocus of its own: it comes from
-  [a patch](../patches/external/libcamera-upstream/50-softisp-autofocus.patch).
+  (`AFAlgoTuning`). The steps of the scan are 16 and then 4, where stock's are
+  14 to 37, and 5 to 14: a step of 1 blurs a point by about a pixel. The
+  software ISP has no autofocus of its own: it comes from
+  [patches](libcamera/README.md).
 
 ## What they don't
 
