@@ -183,21 +183,6 @@ void toFloat24(const uint8_t* samples, float* out, size_t count) {
     }
 }
 
-void toInt24(const float* samples, int32_t* out, size_t count) {
-    for (size_t i = 0; i < count; i++) {
-        out[i] = static_cast<int32_t>(
-                std::lrint(std::clamp(samples[i] * kFullScale24, -kFullScale24, kFullScale24 - 1)));
-    }
-}
-
-void toFloat24(const int32_t* samples, float* out, size_t count) {
-    for (size_t i = 0; i < count; i++) {
-        // In the upper bytes, for the sign
-        const auto sample = static_cast<int32_t>(static_cast<uint32_t>(samples[i]) << 8);
-        out[i] = static_cast<float>(sample) / kFullScale32;
-    }
-}
-
 void toInt32(const float* samples, int32_t* out, size_t count) {
     // The largest float below full scale
     constexpr float kMax = kFullScale32 - 128;

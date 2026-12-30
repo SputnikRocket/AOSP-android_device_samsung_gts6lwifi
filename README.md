@@ -424,7 +424,8 @@ reads) a period at a time. Android's low-latency audio feature isn't declared
 until the round trip is measured on the tablet.
 
 The speakers get 24 bits a sample, from AudioFlinger's mix in floating point
-to the amplifiers, where stock plays 16.
+to the amplifiers, where stock plays 16. The ADSP takes them in the upper bytes
+of 32-bit words (S32_LE), and gives them so for recordings in high resolution.
 
 If the ADSP crashes, the kernel restarts it, and the sound card goes and comes
 back with it. A stream then plays nothing, or records silence, until it can
