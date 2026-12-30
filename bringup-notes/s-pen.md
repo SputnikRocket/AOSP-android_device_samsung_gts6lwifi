@@ -1,6 +1,10 @@
 # S Pen
 
-The pen reaches Android in three ways, all of it to be tested on the tablet:
+The pen reaches Android in three ways. On 2026-12-29, with kernel build 181,
+writing worked, and so did the button held over the dark screen. The double
+tap didn't turn the screen on, and the pen wasn't found over Bluetooth: the
+changes since for the second are to be tested, and the first needs the
+kernel's log of the digitizer's messages (see its notes).
 
 * **On the screen**, the kernel's digitizer driver (`wacom_w9000`) is an input
   device, a touchscreen with a pen, from which the framework takes position,
@@ -11,7 +15,9 @@ The pen reaches Android in three ways, all of it to be tested on the tablet:
   notes app (Settings, Apps, Default apps), also over the lock screen, and a
   double tap turns the screen on (`input/Wacom_W9021_Digitizer.kl`).
 * **In the air**, over Bluetooth. The app in [`spen/`](../spen) finds the pen
-  when it is put on the tablet's back, pairs with it and stays connected. The
+  when it is put on the tablet's back, pairs with it and stays connected. It
+  has the kernel reset the pen's radio for that, without which a pen that was
+  paired with something else, or with stock, isn't found. The
   button's press, double press, hold, and hold with a movement each do what
   Settings, Connected devices, S Pen says. With the camera open, a press takes
   a picture. Bluetooth's page in Settings shows the pen's battery.
@@ -45,7 +51,9 @@ To check:
 - `adb shell dumpsys sensorservice` lists the four sensors, and has their last
   events as the pen is put on the back, taken off, and its button pressed.
 - Settings, Connected devices, S Pen says "Connected" within a minute of the
-  pen being put on the back, with the battery's level.
+  pen being put on the back, with the battery's level. The log has "Found the
+  pen", or after 70 seconds that it wasn't found. A pen on the back may drop
+  the connection, until it is taken off.
 - With the tablet unplugged and asleep: the button held over the screen opens
   the notes app, a double tap turns the screen on. If either drains the
   battery, "Use the pen on the dark screen" turns both off.
@@ -106,3 +114,18 @@ See also: the kernel tree's bringup-notes/s-pen.md, which has the driver's chang
 
 - 2026-12-29 `cdf08c0` **sensors: Enable the S Pen's wakeup only if it isn't**
   Enabling it again made a wakeup source come and go each time.
+
+- 2026-12-30 `97a8df7` **spen: Find a pen by what it says of its maker, too**
+  On the tablet, the app looked for the pen each time it was put on the
+  back, and found none. The pen may leave its service out of its
+  advertisements, which have Samsung's company ID and a name that stock
+  looks for: take either. The kernel now resets the pen's radio before it
+  charges it, which takes ten seconds: look for longer. Accept a weaker
+  signal, as the tablet lies between its antenna and the pen, and say in the
+  log how a search ended.
+
+- 2026-12-30 `f223770` **spen: Read every kind of event in a batch**
+  The pen's messages can mix the button with its movements in one batch, and
+  name a movement in two ways, by public descriptions of its protocol. The
+  app only took one of these, so that it could miss that the button was
+  released.

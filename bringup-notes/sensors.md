@@ -3,21 +3,30 @@
 hexagonrpcd serves the SLPI its registry and files from the persist partition,
 and a sensors sub-HAL talks to Qualcomm's sensor core over QMI: accelerometer,
 gyroscope, magnetometer and light, restarting with the SLPI, with batching,
-flushes, direct channels, and lift to wake from Samsung's pickup gesture. A
+flushes, direct channels, and lift to wake. A
 second sub-HAL has the two grip sensors, from the kernel's IIO driver.
 
 On 2026-12-27, with kernel build 161, all of the sensors were there and both
 grip chips had values. VTS (VtsAidlHalSensorsTargetTest) passed 11 of 14
 tests. The commits of that day fix the other three, NoStaleEvents,
-DirectChannelAshmem and DirectChannelGralloc. **To be tested**: run it again.
+DirectChannelAshmem and DirectChannelGralloc. On 2026-12-29, with kernel build
+181, 13 passed; DirectChannelAshmem failed for the Dynamic Sensor Manager's
+handle, since fixed. **To be tested**: run it again.
 
 Only wake-up sensors (significant motion, tilt, lift to wake, and the vendor
 gestures) wake the tablet. The others' events wait in the sensor core while it
 sleeps, which the kernel's `qcom_smp2p_sleepstate` driver tells the SLPI.
 **To be tested**: with a step counter app running and the tablet unplugged,
-steps don't wake it, and are all counted once it wakes; lift to wake still
-turns the screen on. "dumpsys sensorservice" says of each stream whether it
-wakes the tablet.
+steps don't wake it, and are all counted once it wakes. "dumpsys
+sensorservice" says of each stream whether it wakes the tablet. Up to build
+181 every sensor's events did, as the HAL failed to see the driver: if events
+go missing after a sleep, suspect this first.
+
+Lift to wake goes by Samsung's `auto_rotation`, as does the screen's rotation:
+the tablet is lifted when it is held up after it lay flat. The sensor core
+sent nothing for Samsung's own gesture, `pickup`, in the tests of build 181,
+though the request is stock's; it is left as a vendor sensor. A tablet that
+already stands doesn't turn on when it is picked up. **To be tested**.
 
 Android rotates the screen by Samsung's `auto_rotation` algorithm on the SLPI,
 as on stock, rather than by the accelerometer. On the tablet, Android uses it
@@ -34,7 +43,8 @@ back to the accelerometer.
 Since 2026-12-28, all **to be tested**:
 - `psmd` is Android's stationary and motion detectors. It refused every
   request on the tablet before (error 0802), as it has to be told which. The
-  log has "psmd: first event 768" once the tablet has lain still for a while.
+  log has "psmd: first event 768" once an app has asked for one of them, and
+  the tablet has lain still for a while. Nothing in Android asks by itself.
 - `light_cct` has the light's colour temperature in its second value (3624 K
   in the log of 2026-12-27). It is also a sensor of its own,
   `org.gts6lwifi.sensor.color_temperature`, by which Android matches the
@@ -367,3 +377,25 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
   Add AOSP's dynamic sensors HAL to the multi-HAL. Headphones with a head
   tracker, and other HID devices with sensors, then appear as Android
   sensors while they are connected.
+
+- 2026-12-30 `04e4227` **sensors: See that the SLPI is told when the tablet sleeps**
+  Android's C library refuses faccessat() with AT_SYMLINK_NOFOLLOW, so that
+  the HAL never found the kernel's sleep state device: its log said at each
+  start that the SLPI isn't told when the tablet sleeps, and all sensors'
+  events woke the tablet. Use access(): the link's target is always there
+  with the link.
+
+- 2026-12-30 `64a6aff` **sensors: Keep the handles apart from the dynamic sensors'**
+  AOSP's HAL proxy passes direct reports for any sub-HAL's sensor to the one
+  sub-HAL that has direct channels, without the sub-HAL's index. The Dynamic
+  Sensor Manager's handle was then the accelerometer's, whose report it
+  started, where VTS (DirectChannelAshmem) wants an error. Start the
+  sensors' handles where no other sub-HAL has any.
+
+- 2026-12-30 `44cee0c` **sensors: Wake on lifting by the tablet's orientation**
+  Lift to wake did nothing. It waited for Samsung's pickup gesture, asked
+  for as stock's HAL does, but the sensor core has sent none in any test so
+  far, also not while the tablet was picked up to put the pen on its back.
+  Samsung's auto_rotation algorithm, by which the screen turns, does work,
+  and says when the tablet lies flat: being held up after that is the lift.
+  The pickup gesture stays, as a vendor sensor.
