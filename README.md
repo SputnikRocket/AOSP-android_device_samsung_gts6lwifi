@@ -571,9 +571,10 @@ DSP takes one model, in Google's format for DSPs (vendor UUID
 `7038ddc8-30f2-11e6-b0ac-40a8f03d3f15`). Its firmware has a second detector, for
 Samsung's Bixby, which is left out, as there is no Bixby to use it.
 
-`dumpsys soundtrigger_middleware` shows the HAL and its models, and
-`atest gts6lwifi_hotword_dsp_test` checks how the DSP is driven, against a
-stand-in for it.
+`dumpsys -l | grep soundtrigger3` lists the HAL. `dumpsys
+soundtrigger_middleware` shows its models, once an app has asked for it: until
+then, "Modules have not yet been enumerated". `atest gts6lwifi_hotword_dsp_test`
+checks how the DSP is driven, against a stand-in for it.
 
 ### Speaker tuning
 
