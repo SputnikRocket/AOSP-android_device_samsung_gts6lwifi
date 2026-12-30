@@ -6,8 +6,7 @@ CPU read the encoders' input, which they convert from RGB for screen
 recordings. The decoders don't know the allocator that a surface's buffers
 come from with an AIDL service, and stopped there: the service now presents
 the buffers as BufferQueue's, which they do know. H.264, HEVC, VP8 and VP9
-play, with seeking. The first video opened in Gallery after a restart may stay
-black until it is opened again (open). 10-bit HEVC and VP9 are decoded to P010
+play, with seeking, also the first one after a restart. 10-bit HEVC and VP9 are decoded to P010
 and keep their HDR10 metadata, for the composer's and the GPU's tone mapping
 (to be tested; needs the patches to v4l2_codec2, minigbm and Mesa, and the
 kernel's HEVC controls).
@@ -15,8 +14,12 @@ The encoders are H.264, VP8 and HEVC, the last with 10 bits per sample for HDR10
 and HLG, too, which stock doesn't have. The streams say which colours they
 have, and an app's bounds for the quantization and intra refresh reach the
 driver (to be tested; needs the patches and the kernel's encoder controls).
-MPEG-2 is decoded too, and apps can ask the other decoders for a low latency
-(to be tested).
+MPEG-2 hung Venus after about two seconds, so Android's software decoder takes
+it (to be tested); Venus's is left for tests. Apps can ask the hardware decoders
+for a low latency (to be tested).
+Of the decoder's VTS tests, 48 failed for one reason: the driver refuses input
+buffers that are smaller than the format's size, which VTS uses. Their data is
+now copied to larger ones (to be tested).
 The decoder's compressed pictures (UBWC) can go to the GPU and the display as
 they are, instead of a linear copy: off, to be tried with
 persist.vendor.gts6lwifi.video_ubwc at 1 and a restart (needs the kernel's
@@ -231,3 +234,10 @@ Every commit in this tree that adds or fixes it, oldest first, and what it adds 
 - 2026-12-28 `4c223f2` **media: Let videos keep the decoder's compressed pictures**
   Off by default. The patches apply and their syntax was checked; to be tried on
   the tablet, as should 10-bit videos in apps that take 8 bits.
+
+- 2026-12-30 `0cfb1dc` **media: Decode MPEG-2 in software**
+  The software decoder takes up to 1920x1088, as the hardware one's entry did.
+
+- 2026-12-30 `adab684` **patches: Take small input buffers in the video decoders**
+  The patch applies and its syntax was checked. For VTS, and for apps that hand
+  the decoder their own small buffers.
